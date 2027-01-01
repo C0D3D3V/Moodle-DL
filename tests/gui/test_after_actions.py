@@ -11,8 +11,14 @@ from PySide6.QtWidgets import QLabel  # noqa: E402
 from moodle_dl.core.site_check import SiteCheckError, SiteCheckKind  # noqa: E402
 from moodle_dl.gui.dialogs.course_options_dialog import CourseOptionsDialog  # noqa: E402
 from moodle_dl.gui.widgets.adaptive import TextLabel  # noqa: E402
+from moodle_dl.gui.widgets.info import Explanation, InfoButton  # noqa: E402
 from tests.gui.helpers import WAIT_MS, let_qt_finish, shot  # noqa: E402
-from tests.gui.layout_checks import cut_off_texts, is_in_sight, pages_that_scroll_sideways  # noqa: E402
+from tests.gui.layout_checks import (  # noqa: E402
+    can_be_read_with_the_keyboard,
+    cut_off_texts,
+    is_in_sight,
+    pages_that_scroll_sideways,
+)
 
 pytestmark = pytest.mark.gui
 
@@ -30,7 +36,6 @@ def small_german_window(request, german, qtbot):
         request.getfixturevalue('large_font')
     main_window = request.getfixturevalue('window_with_courses')
     main_window.resize(800, 600)
-    main_window.name_of_the_font = request.param
     with qtbot.waitActive(main_window, timeout=WAIT_MS):
         main_window.activateWindow()
     return main_window
@@ -38,7 +43,7 @@ def small_german_window(request, german, qtbot):
 
 def problems_after(main_window, qtbot, name: str) -> list[str]:
     let_qt_finish()
-    shot(main_window, f'after-{name}-{main_window.name_of_the_font}')
+    shot(main_window, f'after-{name}')
     return cut_off_texts(main_window) + pages_that_scroll_sideways(main_window)
 
 
@@ -267,3 +272,49 @@ def test_a_normal_word_is_never_broken(qtbot):
     whole = label.fontMetrics().horizontalAdvance(label.text())
 
     assert label.minimumSizeHint().width() >= whole
+
+
+def test_the_option_for_open_attempts_fits_with_its_explanation(small_german_window, qtbot):
+    page = small_german_window.config_page
+    small_german_window.act_config.trigger()
+    page.tabs.setCurrentWidget(page.options_tab)
+    page.opt_quizzes.setChecked(True)
+    let_qt_finish()
+
+    info_button = page.findChild(InfoButton, 'info_download_open_quiz_attempts')
+    # Like a click with the mouse
+    info_button.setFocus()
+    info_button.click()
+    let_qt_finish()
+    explanation = next(text for text in page.findChildren(Explanation) if text.isVisible())
+    assert is_in_sight(explanation.label, below=info_button)
+    shot(small_german_window, 'open-attempts')
+    assert can_be_read_with_the_keyboard(explanation.label, qtbot)
+
+    assert page.opt_open_attempts.text() == 'Auch offene Versuche'
+    assert cut_off_texts(page) == []
+    assert pages_that_scroll_sideways(page) == []
+
+
+def test_the_choice_for_open_attempts_fits_into_the_options_of_a_course(small_german_window, qtbot):
+    dialog = CourseOptionsDialog(small_german_window.config, small_german_window.opts, 303, 'Databases')
+    qtbot.addWidget(dialog)
+    dialog.show()
+    let_qt_finish()
+    shot(dialog, 'course-options-open-attempts')
+    info_button = dialog.findChild(InfoButton, 'info_download_open_quiz_attempts')
+    # Like a click with the mouse
+    info_button.setFocus()
+    info_button.click()
+    let_qt_finish()
+    explanation = dialog.findChild(Explanation)
+    assert is_in_sight(explanation.label, below=info_button)
+    shot(dialog, 'course-options-open-attempts-info')
+    assert can_be_read_with_the_keyboard(explanation.label, qtbot)
+
+    assert dialog.no_quizzes_message.isVisible()
+    page = small_german_window.config_page
+    # Both explain the same risk.
+    assert explanation.label.text() in [text.label.text() for text in page.findChildren(Explanation)]
+    assert cut_off_texts(dialog) == []
+    assert pages_that_scroll_sideways(dialog) == []

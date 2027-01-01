@@ -42,13 +42,13 @@ gh api repos/C0D3D3V/Moodle-DL/dependabot/alerts --jq '.[] | select(.state=="ope
 ```
 
 - The last run of every workflow on `main` is green. A red run: read `gh run view <id> --log-failed`; a
-  real failure becomes a ticket, a flaky one a note.
+  real failure is proposed to the user as a ticket, a flaky one becomes a note.
 - Every open issue is named in the "GitHub" line of a ticket, or listed for the user as unmapped.
 - An issue whose ticket is done stays open until a release contains the fix; list those for the user
   after a release.
 - Open pull requests: Dependabot PRs that `main` already supersedes, and contributor PRs a ticket
   covers, are listed. Closing is the orchestrator's or the user's (AGENTS.md section 6 rule 7).
-- Open Dependabot alerts become a ticket (or join an open one), with the severity.
+- Open Dependabot alerts join an open ticket, or are proposed to the user as a new one, with the severity.
 
 ## Step 3: Plan consistency
 

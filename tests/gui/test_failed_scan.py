@@ -154,7 +154,7 @@ def test_the_longest_advice_fits_into_a_small_window(german, request, font, monk
     page._show_scan_error(RequestRejectedError('x', 'forcepasswordchangenotice'), is_full=True)
     page.open_moodle_btn.click()
     let_qt_finish()
-    shot(window, f'download-scan-needs-the-browser-de-{font}')
+    shot(window, 'download-scan-needs-the-browser-de')
 
     assert cut_off_texts(window) == []
     assert pages_that_scroll_sideways(window) == []

@@ -19,6 +19,7 @@ QT_QPA_PLATFORM=offscreen MOODLE_DL_UI_SHOTS=/tmp/shots uv run pytest tests/gui 
 | Embedded files | `tests/core/test_embedded_files.py` | files shown or linked in labels, section summaries, pages and forum posts arrive once, also in an older archive; the token goes only to files of the site |
 | Errors instead of files | `tests/core/test_error_answers.py` | an error of Moodle never becomes a file and arrives as a file later, real JSON and HTML files stay unchanged, one message when Moodle refuses all files, a passing error costs no file, error texts in older archives are replaced, also after a run that was killed |
 | Moved files | `tests/core/test_moved_files.py` | a file that moved on Moodle moves once on disk, similar files are told apart, nothing of the student is overwritten, archives of older versions are repaired |
+| Subsections | `tests/core/test_subsections.py` | a subsection has its folder inside that of its section, an older archive moves without a download or a second copy, a damaged course page moves, repeats and deletes nothing, and an excluded section stays out |
 | Files of forums and calendars | `tests/core/test_pending_files.py` | a file, post or event that failed, was stopped or was killed arrives in the next run, without reading a forum again |
 | New forum posts | `tests/core/test_new_forum_posts.py` | a normal sync finds each new post once below pinned, starred and scheduled discussions, also what an older version missed; without news it asks for no more than the first page; also with Moodle before 3.7 and damaged answers |
 | Hidden answers | `tests/core/test_hidden_answers.py` | answers in question and answer forums arrive with their files when Moodle shows them, in older archives with a full sync; a normal sync does not search those; a student who never answers costs no requests for discussions; a page or discussion that Moodle refuses costs no other post and is not asked for for ever; saved placeholders become old versions |
@@ -45,6 +46,7 @@ QT_QPA_PLATFORM=offscreen MOODLE_DL_UI_SHOTS=/tmp/shots uv run pytest tests/gui 
 | Functions of the site | `tests/core/test_offered_functions.py` | a function that the site does not offer is named once in the log, a missing type of activity is normal |
 | Unusable numbers | `tests/core/test_unusable_numbers.py` | a file whose size or time is null, a text or far too big is downloaded once and costs no other file |
 | List of quizzes | `tests/core/test_quiz_list.py` | a course with an exam is asked only if a quiz is new, changed or gone and in a full sync, all others in every sync; introductions still arrive; a refused list deletes nothing |
+| Rules of blocked quizzes | `tests/core/test_quiz_rules.py` | how many entries "access prevented" each kind of blocked quiz costs, per change, per opening date and per failed question; with the option for open attempts off not one more; a course is read only if no rule can log |
 | Submissions and lessons | `tests/core/test_remembered_answers.py` | they are read again only after a change that Moodle reports; new feedback, grades and pages arrive, also after a failed or interrupted sync; an activity that can not be read keeps its files |
 | Behaviour of libraries | `tests/core/test_library_compatibility.py` | what an upgrade can silently change: cookies sent per host and path, content of Sentry reports, nothing of Sentry in other requests, a video through yt-dlp, no import that yt-dlp has deprecated |
 | The cookie file | `tests/core/test_cookie_file.py` | odd lines are repaired or skipped, a file that can not be read costs no normal download, values are censored |
@@ -61,6 +63,7 @@ QT_QPA_PLATFORM=offscreen MOODLE_DL_UI_SHOTS=/tmp/shots uv run pytest tests/gui 
 | Texts of posts and pages in notifications | `tests/core/test_readable_text.py`, `tests/core/test_notification_of_a_sync.py` | formulas, code, names and addresses arrive unchanged, markup does not, long and odd texts cost no time, a real sync finds author, subject and text |
 | Language and kinds of failures | `tests/core/test_language.py`, `tests/core/test_failures.py`, `tests/tools/test_core_translations.py` | the language of runs without a desktop, failures are told apart without their text, no text without a translation |
 | Redirects to another server | `tests/core/test_login_guard.py` | token, password, autologin key and cookies are sent to no other host or port and not from https to http, with each status and each client; no server of a video and no program learns the token; the message names only the host |
+| Servers without encryption that the user allows | `tests/core/test_unencrypted_servers.py`, `tests/gui/test_unencrypted_servers.py` | only exactly the named host and port gets the token, only for listed files; no redirect, cookie, activity or web service call goes there; a broken value allows nothing; the window offers it only where it helps and asks first |
 | A Moodle that has moved | `tests/core/test_moved_moodle.py` | after a login at the new address the same user is no other account if there is evidence |
 | The Moodle behind an address | `tests/core/test_site_check.py` | any copied page, `www.` and redirects lead to it with few requests, nothing goes over http before the user agrees except one question for the public settings, each failure has its kind |
 | Login and logout on this computer | `tests/core/test_login.py` | a token is tested before it is saved, nothing of another account stays, exactly the cookies go that a browser would send to the Moodle, also those that a run writes at the same moment, a failed logout leaves the login |
@@ -71,7 +74,7 @@ QT_QPA_PLATFORM=offscreen MOODLE_DL_UI_SHOTS=/tmp/shots uv run pytest tests/gui 
 | Start of the built-in browser | `tests/gui/test_browser_check.py` | the second process that tries it: it fails, hangs, is stopped or can not start, and its answer is remembered |
 | Program icon | `tests/gui/test_app_icon.py` | the window has the icon in all sizes, the PNG files belong to the drawings |
 | No fixed waits | `tests/tools/test_no_fixed_waits.py` | no test sleeps to give something enough time (see "Waiting" below) |
-| The packages | `packaging/smoke_test.py`, `tests/tools/test_packaging.py` | the finished package, without Python and ffmpeg in the PATH: the window opens and answers, the built-in browser shows a login page over https, an unsigned certificate is refused, a sync over https brings a file and a joined lecture; an update and the removal on Windows leave the files of the user and change nothing while Moodle-DL runs; the window gets an update for videos, both programs use it, and with a damaged one they use the included part; a file without a known licence stops the build; a foreign file with a wrong checksum is refused |
+| The packages | `packaging/smoke_test.py`, `tests/tools/test_packaging.py` | the finished package, without Python and ffmpeg in the PATH: the window opens and answers, or the log of the test says where it hangs, the built-in browser shows a login page over https, an unsigned certificate is refused, a sync over https brings a file and a joined lecture; an update and the removal on Windows leave the files of the user and change nothing while Moodle-DL runs; the window gets an update for videos, both programs use it, and with a damaged one they use the included part; a file without a known licence stops the build; a foreign file with a wrong checksum is refused |
 | The quality gate | `tests/tools/test_ci.py` | gates run at the same time, a red gate names itself and shows its output, a crash after the last test is red, an interrupted run leaves no process behind |
 | Background threads of the GUI | `tests/gui/test_workers.py` | a thread runs to its end without its window, and closing the window while Moodle answers slowly is no crash; a finished worker is deleted at once |
 | Paused channels | `tests/core/test_paused_channels.py`, `tests/gui/test_notifications_page.py` | a paused channel keeps its settings and gets nothing, also not from a run on the command line; what the wizard asks; damaged settings |
@@ -79,31 +82,33 @@ QT_QPA_PLATFORM=offscreen MOODLE_DL_UI_SHOTS=/tmp/shots uv run pytest tests/gui 
 | Writing config.json | `tests/core/test_config_file.py` | after a failed write at any point, the file and the program have the old options and nothing is left over; the file keeps its rights, its group and a link to it; copies of damaged files are private, and there is one for each content; changes that belong together are written once |
 | Info icon | `tests/gui/test_info.py` | keyboard, Escape in a dialog, what a screen reader hears |
 | Look of the GUI | `tests/gui/test_theme.py` | colours reach the contrast of WCAG 2.2 AA in the light, dark and high contrast theme, computed for the colours of the theme and read from enlarged pictures of buttons, controls, lists, messages and pages; the focus of every kind of control can be seen; only `gui/theme.py` has colours, icons and fonts follow the system |
-| Pages after an action | `tests/gui/test_after_actions.py` | after a failed scan, test or save, a pause and a save: no page scrolls sideways, also with a long error, and the message is in sight, in German at 800 x 600 with both font sizes |
+| Pages after an action | `tests/gui/test_after_actions.py` | after a failed scan, test or save, a pause and a save: no page scrolls sideways, also with a long error, and the message is in sight, in German at 800 x 600 with both font sizes; a long explanation can be read to its end with Page Down, whatever the font (`tests/gui/test_page_scroll.py` too) |
 | Icons beside texts | `tests/gui/test_forms.py` | the icon of a heading stands beside its first line, the info icon grows with the font |
 | Accessibility of the GUI | `tests/gui/test_accessibility.py` | every control has a name, the keyboard reaches every control in a fixed order, the keys of long lists, click targets are at least 24 x 24, German texts are not cut off at 800 x 600, also with a large font |
 | Unsaved changes | `tests/gui/test_unsaved_changes.py` | leaving a page or a channel, closing, a restart and the log out ask exactly once, each answer does what it says, a failed save closes nothing, and nobody is asked without a change |
 | Stopping a scan in the window | `tests/gui/test_stop_a_scan.py` | the page does not wait for a Moodle that does not answer, a late result changes nothing, a double click stops nothing, coming back starts no scan unless something was saved |
 | Pages that follow a message | `tests/gui/test_page_scroll.py` | a message stays in sight while the layout changes, until the user scrolls, the focus moves or it is closed |
+| Questions on a low screen | `tests/gui/test_confirm.py` | a long text scrolls, also with the keyboard, the buttons stay in sight, the safe answer stays the default; a question that fits does not scroll |
 | A scan that fails | `tests/gui/test_failed_scan.py` | the advice and the main button for each kind of error |
 | Counts and advice | `tests/gui/test_counts_and_advice.py` | moved files count like in the download, the list has the order of the page Courses, the advice after failed files fits their reasons |
 | Download page | `tests/gui/test_download_page.py` | what a tick does, which buttons each state offers, the final state of every file stays until the next scan |
 | No course is ticked | `tests/gui/test_no_chosen_course.py` | a choice without a course can be saved, both pages say what it means, courses that Moodle does not list are counted, and the files stay |
+| Courses that are left out | `tests/core/test_left_out_courses.py`, `tests/gui/test_left_out_courses.py` | a course that Moodle refuses or does not show costs only itself and deletes nothing, one gone course does not take the other public ones with it, a fault of the server at one course is only told after a day and three runs, a server that fails gets few more requests, it is told once until it works again, also over a restart and between the window and the command line; a course in both lists is loaded once |
 | Chosen courses | `tests/core/test_chosen_courses.py` | a save keeps the choice for courses that Moodle does not list at the moment |
 | Settings of a course on the command line | `tests/cli/test_config_wizard.py` | Enter keeps every saved setting, an error of Moodle costs only the question it belongs to |
 | Options of a course | `tests/gui/test_course_options_dialog.py` | saving changes only what the user changed |
-| Pictures of the GUI | `tests/gui/test_gui_pictures.py` | the scripts for the guide and the design book work, every state has a text, README and guide use their addresses with an alternative text, and no picture lies in `docs/` |
+| Design guide | `tests/gui/test_design_guide.py` | the components that docs/gui-design.md names exist and each one of the program is named, the words and their German are those of the catalog, each page has its section, and the guide stays short enough to be read in one go |
+| Pictures of the GUI | `tests/gui/test_gui_pictures.py` | the scripts for the user guide, the design guide and single pages work, a single page brings only its own pictures, every state is in the list, README and guide use their addresses with an alternative text, and no picture lies in `docs/` |
 | GUI | `tests/gui/test_main_window.py` | `MainWindow` on the offscreen platform: locked navigation without config, password login against the fake site saves the token and lists courses, scan and download from the Download page |
 
-The gate runs the tests without GUI in several processes at once, and gates of other worktrees may run at the same
+The gate runs the tests in several processes at once, and gates of other worktrees may run at the same
 time. A test therefore shares nothing with others: servers listen on port 0 (the system picks a free port), files
-live in `tmp_path`, no test depends on the order, and time limits have a wide margin. The neighbours of a test
+live in `tmp_path`, `httpserver` is a web server of its own for each test (pytest-httpserver itself shares one), no test depends on the order, and time limits have a wide margin. The neighbours of a test
 change with every run, so state that leaks from one test to the next can stay hidden. CI works the same way, with one
-worker per core. Only after a push of `main` one more job runs these tests in one process, to find such leaks. Do the
-same with `uv run pytest -p no:pytest-qt -m "not gui"`.
-The GUI tests always run in one process: `QT_QPA_PLATFORM=offscreen uv run pytest -m gui`. pytest-xdist does not
-notice a worker that crashes after its last test; the plugin `tests/worker_exits.py`, which the gate and CI load,
-turns such a run red.
+worker per core. Only after a push of `main` two more jobs run the tests without GUI and those with GUI in one process each, to find such leaks. Do the
+same with `uv run pytest -p no:pytest-qt -m "not gui"`, and with `QT_QPA_PLATFORM=offscreen uv run pytest -m gui` for those
+with GUI. pytest-xdist does not notice a worker that crashes after its last test, for example in Qt; the plugin
+`tests/worker_exits.py`, which the gate and CI load, turns such a run red. If you start workers yourself, load it too.
 
 `tests/conftest.py` keeps the tests fast in two ways: test servers stop at once, and databases in the test process do
 not wait for the disk. Programs that a test starts, like `moodle-dl` itself, use the database as always. To find slow
@@ -116,6 +121,8 @@ the fixer removes the marker.
 
 A test waits for an event that really happens, never for a fixed time. A fixed time is too short on a busy computer and
 wasted on a fast one. A time limit only ends a test that hangs, so it has a wide margin (`LIMIT_SECONDS`, `WAIT_MS`).
+If a test replaces `asyncio.sleep` by a wait of 0 to repeat requests at once, switch off what repeats itself until the end, like
+`DownloadService.log_download_status`: without its pause it keeps the processor busy.
 
 ```python
 # A thread or another program: an event that it sets, a file that it writes, any condition
@@ -204,7 +211,8 @@ and assert on widgets, `config.json` and files. Call `shot(main_window, '<name>'
 `MOODLE_DL_UI_SHOTS=<dir>` the PNGs are written there, and CI uploads them.
 
 A test checks what the user notices: in sight, readable, usable, nothing cut off. It never compares exact sizes, places or pixels, because each system has
-other fonts and smooths letters in another way. A rough limit with a clear reason is fine. A new pair of colours belongs into `TEXT_PAIRS` or
+other fonts and smooths letters in another way. A long text may need more room than the page has: use `is_in_sight(text, below=button)` and
+`can_be_read_with_the_keyboard()` of `layout_checks.py`. A rough limit with a clear reason is fine. A new pair of colours belongs into `TEXT_PAIRS` or
 `CONTROL_PAIRS` of `gui/theme.py`. Whether a control really uses readable colours in each state is checked with `drawn_contrast()` in `test_theme.py`. It enlarges
 the picture, so that letters of every font are areas in the colour that the program has chosen.
 

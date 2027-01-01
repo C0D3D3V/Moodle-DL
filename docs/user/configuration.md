@@ -24,7 +24,7 @@ These keys apply to all channels (Telegram, Discord, mail, ntfy and XMPP). In th
 If you use Moodle-DL only on the command line and want German messages from cron, add `"language": "de"`. The log and the output on the
 command line are always in English.
 
-Each channel has the key `send_error_msg`: `true` also reports failed downloads and errors that stop a run. If the key is missing, Telegram, mail
+Each channel has the key `send_error_msg`: `true` also reports failed downloads, courses that are left out and errors that stop a run. If the key is missing, Telegram, mail
 and XMPP report them, Discord and ntfy do not. The GUI and the wizard always write the key.
 
 A paused channel stands with all its settings in `paused_notifications` and no longer under its own key, for example
@@ -74,6 +74,9 @@ size of 10485760 bytes.
 | `use_all_ciphers` | `--use-all-ciphers`, `--no-use-all-ciphers` | false |
 | `skip_cert_verify` | `--skip-cert-verify`, `--no-skip-cert-verify` | false |
 | `verbose` | `--verbose`, `--no-verbose` (`--quiet` also wins over the saved value) | false |
+
+`--send-token-unencrypted-to SERVER` is different: it can be given several times and counts for this run in addition to the servers in
+`send_token_unencrypted_to`. If this list is damaged, Moodle-DL reports it and allows none of its servers. In the window, the flag counts only until another account logs in, another folder is opened or Moodle-DL restarts itself.
 
 If a server answers that it is overloaded (HTTP status 503), a download is tried up to three times. While Moodle stays overloaded, each
 further file is asked for only once. If only some files are refused, the run takes about a second longer for each of them. A linked file on your Moodle is asked for once. The next run
@@ -201,6 +204,7 @@ A complete `config.json` can look like this:
     "download_all_lesson_pages": false,
     "download_forums": true,
     "download_quizzes": true,
+    "download_open_quiz_attempts": false,
     "download_workshops": true,
     "download_books": true,
     "download_calendars": true,
@@ -235,6 +239,7 @@ The following snippet provides the above config file with comments for each opti
     "token": "BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB", # authentication token
     "privatetoken": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA", # authentication token
     "moodle_domain": "moodle.ruhr-uni-bochum.de", # the domain / url of your moodle server
+    "moodle_moved_from": "https://moodle.old.example/", # normally missing. Written if you say that your Moodle has moved or if only http or www. changes, and removed by the next run
     "use_http": false, # can be true or false. Specifies whether http or https is used
     "moodle_path": "/m/", # specifies the path / subdirectory of the url. 
     "download_path": "C:\PATH\TO\DOWNLOAD\LOCATION", # specifies the download path of the files on moodle itself
@@ -280,14 +285,15 @@ The following snippet provides the above config file with comments for each opti
         27288,
         23569
     ],
-    "download_public_course_ids": [ # ?
+    "download_public_course_ids": [ # courses that you can open without being enrolled, see public-courses.md
         123
     ],
     "options_of_courses": { # further options for the courses that are downloaded. 
         "27288": {
             "original_name": "Netzsicherheit 2 (141243-SoSe20)", # original name of the course. This is optional
             "overwrite_name_with": "NetzSec 2", # folder name of the downloaded course
-            "create_directory_structure": true # can be true or false. Determines whether to create subfolders within the folder of a course.
+            "create_directory_structure": true, # can be true or false. Determines whether to create subfolders within the folder of a course.
+            "download_open_quiz_attempts": false # can be true or false. For this course, it takes the place of the option with the same name below. Without it, the course follows that option.
         },
         "23569": {
             "original_name": "Einf\u00fchrung in die Kryptographie (141022-WiSe19/20)",
@@ -336,10 +342,12 @@ The following snippet provides the above config file with comments for each opti
     "download_lessons": true, # can be true or false, default false. Determines whether lessons are being downloaded: of each lesson you have started, the pages you have reached. The grade also needs "download_descriptions". Teachers see a view, and the activity may count as completed. This is logged again only after the activity changed. See cookies.md
     "download_all_lesson_pages": false, # can be true or false, default false. Only has an effect if "download_lessons" is true. Example: you started a lesson with 10 pages and stopped at page 4. With false, only the pages you have reached are saved, and the others follow as you go on. With true, the whole lesson is saved. Teachers then also see views of pages you never opened, the activity may count as completed, and these pages can give away answers to questions you have not worked on yet. Lessons you never started are not saved either way. See cookies.md
     "download_forums": true,
-    "download_quizzes": true, # can be true or false, default false. Determines whether your quiz attempts are being downloaded. An attempt arrives after it is finished, and only if the teacher allows you to review it.
+    "download_quizzes": true, # can be true or false, default false. Determines whether your quiz attempts are being downloaded. An attempt arrives after it is finished (for open ones see download_open_quiz_attempts), and only if the teacher allows you to review it.
+    "download_open_quiz_attempts": false, # can be true or false, default false. Only has an effect if "download_quizzes" is true. Also saves attempts that are still open, with the questions and your answers so far, in every run. Each run that finds new saved answers keeps the page from before as an old version, usually with the ending `_old`. Risk: if the time of an attempt is over, Moodle can hand it in because Moodle-DL reads it. Moodle-DL avoids this, but can not rule it out: a teacher can change the time during a run. An attempt that is handed in stays handed in. Attempts with less than ten minutes left are left out, and also all open attempts of a course that has an exam with the Safe Exam Browser. The same holds for a quiz with an access rule that does not come with Moodle (a plugin of your university), and for its whole course while the quiz can not be opened. Teachers can see two more entries "access prevented" for such an exam, see cookies.md. Can also be set for one course in "options_of_courses".
     "download_workshops": true,
     "download_books": true,
     "download_calendars": true,
+    "send_token_unencrypted_to": [], # default empty. Servers without encryption that get your token, for example ["files.uni.example"]. Only needed if your Moodle has https, but lists files at another server with http. Otherwise Moodle-DL refuses these files and names the server. Dangerous: others in the same network can read the token, and with it they can see your courses, grades and messages, and act in your name. They could also replace the files. Only exactly these servers are allowed, with their port if it is a special one. Redirects and cookies stay refused. If another account logs in, or nobody knows whose the login before was, for example after a log out, Moodle-DL empties the list. A new login of the same account keeps it.
     "restricted_filenames": false, # can be true or false. Restricts characters in filenames to the ASCII charset. If false, Unicode characters U+29F8 "⧸" (BIG SOLIDUS), U+29F9 "⧹" (BIG REVERSE SOLIDUS), U+2026 "…" (HORIZONTAL ELLIPSIS), U+FF1F "？" (FULLWIDTH QUESTION MARK) and U+FF1A "：" (FULLWIDTH COLON) will be used in place of "/", "\" (or "\\"), "...", "?" and ":" in file paths, and other Unicode within course/module/content titles will not be replaced. 
     "yt_dlp_options": { # further options for the YouTube downloader. 
         "noplaylist": true # can be true or false. If a link points to a YouTube playlist, this option determines whether to download the whole playlist. 

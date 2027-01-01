@@ -17,8 +17,10 @@ from moodle_dl.failures import (
     describe_for_a_bug_report,
 )
 from moodle_dl.language import N_
+from moodle_dl.left_out_courses import LeftOutCourse, Reason
 from moodle_dl.notifications.message import Entry, Group, Link, Message, MessageKind, Room
 from moodle_dl.notifications.news import Change, CourseNews, State
+from moodle_dl.types import SEPARATOR_OF_SECTIONS
 
 BUG_TRACKER = 'https://github.com/C0D3D3V/Moodle-DL/issues'
 
@@ -28,6 +30,7 @@ _COURSE_IN_TEXT = 120
 _NAME_IN_TITLE = 60
 _NAME_IN_LIST = 80
 _PLACE_IN_LIST = 80
+_SHORTEST_PARENT = 20
 _PERSON = 60
 _PREVIEW = 140
 _ERROR_TEXT = 200
@@ -46,6 +49,17 @@ _LOG_OUT_AND_IN = N_('Log out and in again in the program, or run {command}.')
 _MOODLE_WANTS_SOMETHING = N_('Moodle wants something from you first, for example a new password.')
 _OPEN_MOODLE = N_('Log in to Moodle in your browser and do what it asks for. Then Moodle-DL works again.')
 _OPEN_THE_FILE = N_('Try to open the file on Moodle in your browser. If that does not work either, ask your teacher.')
+_TELL_THE_SUPPORT = N_(
+    'Tell the support of your university. If you open the file in your browser, do not log in on a page without https.'
+)
+_ALLOW_THE_SERVER = N_(
+    'Moodle-DL can load it all the same, but then others could read the key to your account. The program offers this'
+    ' after a download, and the command line has {command}.'
+)
+_ALLOW_SOME_SERVERS = N_(
+    'Moodle-DL can load some of these files all the same, but then others could read the key to your account. The'
+    ' program offers this after a download, and the command line has {command}.'
+)
 _FOUND_NOTHING = N_('Moodle-DL could not look for new files. It tries again next time.')
 
 # In Chinese or Japanese, the text goes on without a space.
@@ -93,7 +107,7 @@ _ADVICE = {
     DownloadFailureKind.BAD_STATUS: (_OPEN_THE_FILE, ''),
     DownloadFailureKind.WEB_PAGE: (_OPEN_THE_FILE, ''),
     DownloadFailureKind.ELSEWHERE: (_OPEN_THE_FILE, ''),
-    DownloadFailureKind.UNENCRYPTED: (_OPEN_THE_FILE, ''),
+    DownloadFailureKind.UNENCRYPTED: (_TELL_THE_SUPPORT, ''),
     DownloadFailureKind.VIDEO: (
         N_('If it never works, run {command} once. Then Moodle-DL stops trying.'),
         'moodle-dl --ignore-ytdl-errors',
@@ -122,7 +136,10 @@ _RUN_FAILURES = {
     RunFailureKind.LOGIN: (N_('Moodle-DL needs you to log in again'), _LOGIN_IS_REFUSED, _LOG_IN_AGAIN),
     RunFailureKind.MOVED: (
         N_('Your Moodle has probably moved'),
-        N_('Your Moodle is now probably at {host}. Nothing was sent there, so Moodle-DL finds no new files.'),
+        N_(
+            'Your Moodle is now probably at {host}. Nothing was sent there, so Moodle-DL finds no new files.'
+            ' Your files stay.'
+        ),
         _LOG_IN_AND_CHECK_THE_ADDRESS,
     ),
     RunFailureKind.MOVED_FOR_NOW: (
@@ -275,7 +292,7 @@ class MessageBuilder:
     ) -> Message:
         full_text = _clean(change.text)
         text = _cut_text(full_text, room.text_length)
-        place = one_line(change.section, _PLACE_IN_LIST)
+        place = _shorten_place(change.section)
         if change.author:
             place = self._gettext('{author} in {forum}').format(
                 author=one_line(change.author, _PERSON), forum=one_line(change.forum, _PLACE_IN_LIST)
@@ -384,7 +401,7 @@ class MessageBuilder:
         name = _file_name(change.name, _NAME_IN_LIST)
         if change.author:
             name = self._gettext('Post "{name}" by {author}').format(name=name, author=one_line(change.author, _PERSON))
-        place = one_line(change.section, _PLACE_IN_LIST)
+        place = _shorten_place(change.section)
         return Entry(
             name=name,
             note=self._note_of(change),
@@ -409,7 +426,7 @@ class MessageBuilder:
         if change.state == State.RENAMED:
             return self._gettext('renamed, was {name}').format(name=_file_name(change.old_name, _NAME_IN_LIST))
         if change.old_place:
-            return self._gettext('moved, was in {place}').format(place=one_line(change.old_place, _PLACE_IN_LIST))
+            return self._gettext('moved, was in {place}').format(place=_shorten_place(change.old_place))
         return ''
 
     def _note_beside_state(self, change: Change) -> str:
@@ -417,7 +434,7 @@ class MessageBuilder:
         if change.old_name:
             return self._gettext('was {name}').format(name=_file_name(change.old_name, _NAME_IN_LIST))
         if change.old_place:
-            return self._gettext('was in {place}').format(place=one_line(change.old_place, _PLACE_IN_LIST))
+            return self._gettext('was in {place}').format(place=_shorten_place(change.old_place))
         return ''
 
     def _link_to_course(self, course: CourseNews) -> Link | None:
@@ -468,6 +485,10 @@ class MessageBuilder:
         kind = files[0].failure.kind
         advice, command = _ADVICE.get(kind, ('', ''))
         advice = self._gettext(advice).format(command=command) if advice else ''
+        helped_by_a_permission = [bool(file.failure.server_to_allow) for file in files]
+        if any(helped_by_a_permission):
+            way = _ALLOW_THE_SERVER if all(helped_by_a_permission) else _ALLOW_SOME_SERVERS
+            advice += ' ' + self._gettext(way).format(command='--send-token-unencrypted-to')
         if NEXT_TRIES[kind] is not NextTry.NEEDS_THE_USER:
             advice = f'{retry} {advice}'.strip()
         return Group(
@@ -482,6 +503,131 @@ class MessageBuilder:
                 for file in shown
             ],
             more=self._more(hidden + sum(file.other_files for file in files)),
+            advice=advice,
+        )
+
+    def build_left_out_courses(self, courses: list[LeftOutCourse], room: Room) -> Message:
+        "@param courses: At least one"
+        lasting = [course for course in courses if course.reason is Reason.SERVER_FAILS]
+        others = [course for course in courses if course.reason is not Reason.SERVER_FAILS]
+        own = [course for course in others if course.is_own]
+        groups = [self._group_of_own_courses(own, room)] if own else []
+        for reason in Reason:
+            public = [course for course in others if course.reason is reason and not course.is_own]
+            if public:
+                groups.append(self._group_of_public_courses(reason, public, room))
+        removable = [course for course in others if not course.is_own and course.reason is not Reason.LIST_REFUSED]
+        if removable:
+            # LIST_REFUSED never comes together with another reason of a public course.
+            groups[-1] = replace(groups[-1], advice=self._explain_how_to_remove(removable))
+        if lasting:
+            groups.append(self._group_of_courses_with_a_lasting_fault(lasting, room))
+        promise = self._gettext('Your files stay. Moodle-DL tries again each time, and tells you only once.')
+        return self._create_message(
+            MessageKind.PROBLEM,
+            self._title_of_left_out_courses(courses, sum(course.is_own for course in courses)),
+            f'{groups[0].heading} {promise}',
+            groups=groups,
+            more=promise,
+        )
+
+    def _title_of_left_out_courses(self, courses: list[LeftOutCourse], number_of_own: int) -> str:
+        count = len(courses)
+        if any(course.reason is Reason.LIST_REFUSED for course in courses):
+            if number_of_own:
+                return self._gettext('Courses left out')
+            return self._gettext('Your public courses are left out')
+        if count == 1:
+            title = (
+                self._gettext('Course left out: {name}')
+                if number_of_own
+                else self._gettext('Public course left out: {name}')
+            )
+            return title.format(name=self._name_of_left_out_course(courses[0], _COURSE_IN_TITLE))
+        if number_of_own:
+            return self._ngettext('{n} course left out', '{n} courses left out', count).format(n=count)
+        return self._ngettext('{n} public course left out', '{n} public courses left out', count).format(n=count)
+
+    def _name_of_left_out_course(self, course: LeftOutCourse, max_length: int) -> str:
+        return one_line(course.name, max_length) or self._gettext('course {id}').format(id=course.course_id)
+
+    def _group_of_own_courses(self, courses: list[LeftOutCourse], room: Room) -> Group:
+        count = len(courses)
+        return self._group_of_left_out_courses(
+            self._ngettext(
+                'Moodle does not give the content of your course.',
+                'Moodle does not give the content of these courses of yours.',
+                count,
+            ),
+            courses,
+            room,
+            advice=self._ngettext(
+                'If it stays like that, open it in your browser and tell the support of your university.',
+                'If it stays like that, open them in your browser and tell the support of your university.',
+                count,
+            ),
+        )
+
+    def _group_of_courses_with_a_lasting_fault(self, courses: list[LeftOutCourse], room: Room) -> Group:
+        count = len(courses)
+        return self._group_of_left_out_courses(
+            self._ngettext(
+                'Moodle has had a problem with this course for more than a day.',
+                'Moodle has had a problem with these courses for more than a day.',
+                count,
+            ),
+            courses,
+            room,
+            advice=self._ngettext(
+                'Open it in your browser and tell the support of your university.',
+                'Open them in your browser and tell the support of your university.',
+                count,
+            ),
+        )
+
+    def _group_of_public_courses(self, reason: Reason, courses: list[LeftOutCourse], room: Room) -> Group:
+        count = len(courses)
+        if reason is Reason.LIST_REFUSED:
+            return Group(heading=self._gettext('Moodle does not answer the question about public courses.'))
+        if reason is Reason.NOT_SHOWN:
+            heading = self._ngettext(
+                'Moodle does not show it. It is gone, or you may not see it.',
+                'Moodle does not show them. They are gone, or you may not see them.',
+                count,
+            )
+        elif reason is Reason.NO_ACCESS:
+            heading = self._ngettext(
+                'Moodle does not let you see its content.', 'Moodle does not let you see their content.', count
+            )
+        else:
+            heading = self._ngettext('Moodle does not give its content.', 'Moodle does not give their content.', count)
+        return self._group_of_left_out_courses(heading, courses, room)
+
+    def _explain_how_to_remove(self, courses: list[LeftOutCourse]) -> str:
+        number = courses[0].course_id if len(courses) == 1 else 'NUMBER'
+        return self._ngettext(
+            'If you do not want it any more, remove it in Moodle-DL under Courses, or run {command}.',
+            'If you do not want them any more, remove them in Moodle-DL under Courses, or run {command}.',
+            len(courses),
+        ).format(command=f'moodle-dl --remove-public-course {number}')
+
+    def _group_of_left_out_courses(
+        self, heading: str, courses: list[LeftOutCourse], room: Room, advice: str = ''
+    ) -> Group:
+        shown, hidden = _first_ones(courses, room.files_per_problem)
+        return Group(
+            heading=heading,
+            entries=[
+                Entry(
+                    self._gettext('{name} (ID {id})').format(
+                        name=one_line(course.name, _NAME_IN_LIST), id=course.course_id
+                    )
+                    if course.name
+                    else self._gettext('ID {id}').format(id=course.course_id)
+                )
+                for course in shown
+            ],
+            more=self._more(hidden),
             advice=advice,
         )
 
@@ -523,6 +669,16 @@ def one_line(text: str, max_length: int | None = None) -> str:
     if max_length is None or len(text) <= max_length:
         return text
     return _cut_between_emoji(text, max_length - 3).rstrip(' ,') + '...'
+
+
+def _shorten_place(place: str) -> str:
+    "The name of a subsection is cut last. Otherwise all those of a section with a long name would look the same."
+    place = one_line(place)
+    parent, separator, name = place.rpartition(SEPARATOR_OF_SECTIONS)
+    if len(place) <= _PLACE_IN_LIST or not parent:
+        return one_line(place, _PLACE_IN_LIST)
+    name = one_line(name, _PLACE_IN_LIST - _SHORTEST_PARENT - len(separator))
+    return one_line(parent, _PLACE_IN_LIST - len(separator) - len(name)) + separator + name
 
 
 def _cut_between_emoji(text: str, length: int) -> str:

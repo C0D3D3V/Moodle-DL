@@ -8,8 +8,7 @@ A missing field and a scalar that is null are allowed. Moodle never sends null o
 from collections.abc import Mapping
 
 from moodle_dl.moodle.request_helper import RequestRejectedError
-
-LARGEST_NUMBER_IN_DATABASE = 2**63 - 1
+from moodle_dl.sqlite_transaction import LARGEST_NUMBER_IN_DATABASE
 
 
 class MalformedAnswerError(RequestRejectedError):
@@ -69,3 +68,10 @@ def _get(answer: Mapping, key: str, expected_type: type | tuple[type, ...], defa
     if isinstance(value, expected_type) or (value is None and is_null_allowed):
         return value
     raise MalformedAnswerError(f'The field {key!r} in the answer of Moodle has the wrong type.')
+
+
+class DamagedAnswerError(RuntimeError):
+    """
+    The answer as a whole is not what was asked for, so the course or the list is left out. MalformedAnswerError is for
+    an answer about one activity, and counts as a refusal of Moodle.
+    """

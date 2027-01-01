@@ -34,3 +34,16 @@ The result is an array of elements that looks like this:
 	"enddate":1600984800
 }
 ```
+
+### Which courses are missing, and which are listed but refused
+
+Tried as a student with Moodle 4.5 and 5.3, both answer the same.
+
+- **Not listed at all:** a hidden course, and one whose enrolment is suspended, has ended or has not begun, or whose enrolment method is switched off. `core_course_get_contents` refuses them too
+  (`errorcoursecontextnotvalid`). The start date and the end date of the course itself change nothing.
+- **Listed, but `core_course_get_contents` refuses the content:** something in the course is damaged. Tried: a broken access restriction of one activity, a course format or a type of activity that is not installed any more (each
+  `codingerror`), and a course without its context (`invalidrecord`, in 5.3 `invalidrecordunknown`). The user can do nothing about that, only the university can.
+- A course that is closed between the two requests is refused as well.
+
+A refusal is always a JSON answer with the HTTP status 200. Moodle itself sends a 403 only if the REST protocol is switched off (`webservice/rest/server.php`), and a 503 during maintenance (`lib/setup.php`, 4.5).
+Every other status comes from PHP, the web server, a proxy or a firewall, so it says nothing about the course.

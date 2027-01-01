@@ -702,9 +702,11 @@ def test_logout_in_a_copy_with_a_damaged_database_leaves_the_first_folder_alone(
     assert 'MoodleSession' not in (copy / 'Cookies.txt').read_text(encoding='utf-8')
 
 
-def test_locked_database_of_a_copy_does_not_lead_to_the_first_folder(archive, tmp_path):
+def test_locked_database_of_a_copy_does_not_lead_to_the_first_folder(archive, tmp_path, monkeypatch):
     change_config(archive, misc_files_path=str(archive))
     copy = Path(shutil.copytree(archive, tmp_path / 'copy'))
+    connect = sqlite3.connect
+    monkeypatch.setattr(sqlite3, 'connect', lambda *args, **options: connect(*args, **(options | {'timeout': 0.1})))
 
     with contextlib.closing(sqlite3.connect(copy / 'moodle_state.db')) as other_program:
         other_program.execute('BEGIN EXCLUSIVE')
@@ -812,7 +814,8 @@ def test_older_version_can_read_the_database_afterwards(archive, tmp_path):
 def test_database_of_an_older_version_is_followed(archive, tmp_path):
     "Without the columns that came later. Opening it brings it to the current version."
     columns = [name for (_, name, *_) in execute(archive, 'PRAGMA table_info(files)')]
-    kept = ', '.join(name for name in columns if name not in ('file_id', 'section_id', 'old_file_id', 'moved', 'hash'))
+    later = ('file_id', 'section_id', 'parent_section_name', 'old_file_id', 'moved', 'hash')
+    kept = ', '.join(name for name in columns if name not in later)
     # A gap in the numbers of the rows
     execute(archive, "DELETE FROM files WHERE content_filename = 'sheet2.pdf'")
     execute(archive, f'CREATE TABLE older AS SELECT {kept} FROM files')

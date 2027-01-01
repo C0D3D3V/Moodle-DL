@@ -119,18 +119,24 @@ def test_what_is_saved_of_an_open_attempt_stays(workdir, site, configured, state
 @pytest.mark.usefixtures('archive_with_open_attempt')
 def test_the_finished_attempt_takes_the_place_of_the_open_one(workdir, site, configured):
     files = saved_files(workdir)
-    add_quiz(site, attempt(2, 'finished'), attempt(3, 'finished'))
+    add_quiz(site, attempt(2, 'finished'), attempt(3, 'finished', timemodified=1_790_000_500))
 
-    sync(*configured)
+    changes, _ = sync(*configured)
 
     assert set(saved_files(workdir)) == {
-        *files,
+        *files.keys() - {'Quiz (attempt 3 inprogress).html'},
+        'Quiz (attempt 3 inprogress)_old.html',
         'Quiz (attempt 3 finished).html',
         'attempt 3/question 1/solution.pdf',
         'attempt 3/question 2/solution.pdf',
     }
+    assert [file.old_file.content_filename for file in changed_files(changes) if file.modified] == [
+        'Quiz (attempt 3 inprogress)'
+    ]
     assert len(site.downloads) == 2
-    assert deleted_names(workdir) == {'Quiz (attempt 3 inprogress)'}
+    assert deleted_names(workdir) == set()
+
+    assert changed_files(sync(*configured)[0]) == []
 
 
 def test_the_folder_has_the_number_that_the_student_sees(workdir, site, configured):
@@ -180,6 +186,16 @@ def test_a_damaged_question_costs_only_its_attempt(workdir, site, configured, qu
     assert set(files) < set(saved_files(workdir))
     assert 'Quiz (attempt 4 finished).html' in saved_files(workdir)
     assert deleted_names(workdir) == set()
+
+
+def test_an_answer_that_is_no_object_costs_only_its_attempt(workdir, site, configured):
+    good_answer = site.ws[REVIEW]
+    site.ws[REVIEW] = lambda form: 'no object' if form['attemptid'] == '2' else good_answer(form)
+
+    _, failed = sync(*configured)
+
+    assert failed == []
+    assert 'Quiz (attempt 3 abandoned).html' in saved_files(workdir)
 
 
 @pytest.mark.parametrize('missing', ['filename', 'fileurl'])

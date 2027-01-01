@@ -178,8 +178,13 @@ def test_closing_the_window_while_moodle_answers_slowly_is_no_crash(
     program_has_ended = threading.Event()
     answer = fake_moodle.ws['core_webservice_get_site_info']
 
+    requests = []
+
     def answer_late(form):
-        is_asked.touch()
+        requests.append(form)
+        # The scan at the start asks too, and it can be the first one.
+        if len(requests) == 2:
+            is_asked.touch()
         if answers:
             wait_until(is_closed.exists)
         else:

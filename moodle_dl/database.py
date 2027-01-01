@@ -18,7 +18,7 @@ from moodle_dl.file_comparison import (
 )
 from moodle_dl.file_naming import NAMING_IN_LISTS, FileNaming
 from moodle_dl.path_identity import PathsInUse
-from moodle_dl.sqlite_transaction import transaction
+from moodle_dl.sqlite_transaction import fits_into_database, transaction
 from moodle_dl.types import Course, File, MoodleDlOpts, MovedFile
 from moodle_dl.utils import PathTools as PT
 
@@ -66,7 +66,7 @@ class StateRecorder:
         next_try integer DEFAULT 0 NOT NULL
         );"""
 
-    _CURRENT_VERSION = 5
+    _CURRENT_VERSION = 6
     # What _create_or_update_tables() creates
     _NAMES_IN_DATABASE = frozenset(
         ('files', 'idx_module_id', 'idx_course_id', 'moves_with_outdated_links', 'documents_with_updated_links')
@@ -255,6 +255,16 @@ class StateRecorder:
             c.execute('PRAGMA user_version = 5;')
             current_version = 5
 
+        if current_version == 5:
+            # Add parent_section_name Column
+            sql_create_parent_section_name_column = """ALTER TABLE files
+            ADD COLUMN parent_section_name text DEFAULT '' NOT NULL;
+            """
+            c.execute(sql_create_parent_section_name_column)
+
+            c.execute('PRAGMA user_version = 6;')
+            current_version = 6
+
         logging.debug('Database Version: %s', str(current_version))
 
     def get_stored_files(self, naming: FileNaming | None = None) -> list[Course]:
@@ -298,6 +308,18 @@ class StateRecorder:
 
         conn.close()
         return stored_courses
+
+    def get_name_of_course(self, course_id: int) -> str:
+        "@return: The latest one, empty if the course has no files"
+        if not fits_into_database(course_id):
+            return ''
+        with self._transaction() as cursor:
+            cursor.execute(
+                'SELECT course_fullname FROM files WHERE course_id = ? ORDER BY file_id DESC LIMIT 1;', (course_id,)
+            )
+            row = cursor.fetchone()
+        # SQLite makes a number of a name like "2024".
+        return str(row[0]) if row else ''
 
     def get_deleted_moodle_files_on_disk(self) -> list[Course]:
         """
@@ -381,6 +403,8 @@ class StateRecorder:
         content = json.loads(row['content'])
         if not isinstance(content['module_modname'], str) or not isinstance(content['old_file_id'], int | None):
             raise TypeError('A field has the wrong type')
+        # Notes of older versions do not have it.
+        content.setdefault('parent_section_name', '')
         file = File.fromRow(content)
         file.pending_id = row['pending_id']
         file.text_content = content['text_content']
@@ -451,7 +475,8 @@ class StateRecorder:
         with self._transaction() as cursor:
             cursor.execute(
                 """UPDATE files SET deleted = 0, notified = 1, module_id = :module_id, section_name = :section_name,
-                section_id = :section_id, module_name = :module_name, module_modname = :module_modname,
+                section_id = :section_id, parent_section_name = :parent_section_name,
+                module_name = :module_name, module_modname = :module_modname,
                 content_filepath = :content_filepath, content_filename = :content_filename,
                 content_fileurl = :content_fileurl, content_type = :content_type,
                 content_isexternalfile = :content_isexternalfile
@@ -459,6 +484,14 @@ class StateRecorder:
                 {**file.getMap(), 'link_id': link.file_id},
             )
             self._add_older_versions(cursor, link)
+
+    def store_sections(self, files: Iterable[File]):
+        with self._transaction() as cursor:
+            cursor.executemany(
+                """UPDATE files SET section_id = :section_id, section_name = :section_name,
+                parent_section_name = :parent_section_name WHERE file_id = :file_id;""",
+                [file.getMap() for file in files],
+            )
 
     def store_new_path(self, file: File):
         with self._transaction() as cursor:
@@ -565,7 +598,7 @@ class StateRecorder:
         "@return: Another value after each change of a file that Moodle lists. Outdated copies do not count."
         with self._transaction() as cursor:
             rows = cursor.execute(
-                """SELECT file_id, time_stamp, saved_to FROM files
+                """SELECT file_id, time_stamp, saved_to, content_fileurl FROM files
                 WHERE deleted = 0 AND modified = 0 AND moved = 0 ORDER BY file_id;"""
             )
             return hashlib.sha256('\n'.join(map(repr, rows)).encode()).hexdigest()
@@ -720,6 +753,7 @@ class StateRecorder:
             for current_course in current_courses:
                 if current_course.id == stored_course.id:
                     names_of_kept_activities |= take_over_stored_versions(stored_course.files, current_course.files)
+                    current_course.drop_unread_parts_that_do_not_count(stored_course.files)
         comparisons = self._compare_courses(stored_courses, current_courses)
 
         changed_courses = self._get_modified_files(

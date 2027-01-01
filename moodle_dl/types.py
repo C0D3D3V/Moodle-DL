@@ -6,7 +6,7 @@ from enum import Enum
 from typing import Any
 
 from moodle_dl.error_text import describe_error
-from moodle_dl.file_naming import FileNaming
+from moodle_dl.file_naming import FileNaming, clean_section_name
 
 # Activity types (modname) that can only be downloaded through a page that logs a view, and what they contain.
 VIEW_LOGGING_MODS = {
@@ -18,12 +18,21 @@ VIEW_LOGGING_MODS = {
 # The label of every option whose downloads log a view.
 VIEW_LOGGING_WARNING = 'Teachers see a view, and the activity may count as completed'
 
+# The hint beside the option for open quiz attempts, the same in all front ends
+OPEN_ATTEMPTS_WARNING = (
+    'Risk: if the time of an attempt is over, Moodle can hand it in because Moodle-DL reads it.'
+    ' Moodle-DL avoids this, but can not rule it out.'
+)
+
 # Section ids that are not from Moodle. An entry with SECTION_ID_WITH_INSTANCE_ID can also be from Moodle, see
 # File.has_instance_id.
 SECTION_ID_WITH_INSTANCE_ID = -1
 SECTION_ID_OF_EVENTS = -2
 SECTION_ID_OFF_COURSE_PAGE = -3
 SECTION_NAME_OFF_COURSE_PAGE = '{} not on main page'
+
+# Between the names of a section and its subsection, for people
+SEPARATOR_OF_SECTIONS = ' / '
 
 
 def is_off_course_page_excluded(excluded_section_ids: list[int]) -> bool:
@@ -58,12 +67,15 @@ class File:
         file_hash: str = None,
         file_id: int = None,
         old_file_id: int = None,
+        parent_section_name: str = '',
     ):
         self.file_id = file_id
 
         self.module_id = module_id
         self.section_name = section_name
         self.section_id = section_id
+        # Only for a file in a subsection
+        self.parent_section_name = parent_section_name
         self.module_name = module_name
 
         self.content_filepath = content_filepath
@@ -110,6 +122,8 @@ class File:
             self.notified = False
 
         self.hash = file_hash
+        # Hash and size of the same text at the former addresses of the Moodle, for a text that Moodle lists now
+        self.texts_before_a_move: list[tuple[str | None, int]] = []
 
         # For text label
         self.text_content = None
@@ -121,6 +135,8 @@ class File:
         self.oldest_omitted_part = None
         # Whether another time with the same text is no change
         self.ignores_time = False
+        # Under these names, the archive can hold an earlier version of the file
+        self.former_filenames = ()
         # An embedded file belongs to a text that is saved only if the user wants descriptions
         self.has_optional_text = False
         # Moodle did not list the file, so it can be gone. Then this is no failure.
@@ -147,6 +163,7 @@ class File:
             'module_id': self.module_id,
             'section_name': self.section_name,
             'section_id': self.section_id,
+            'parent_section_name': self.parent_section_name,
             'module_name': self.module_name,
             'content_filepath': self.content_filepath,
             'content_filename': self.content_filename,
@@ -173,6 +190,7 @@ class File:
             module_id=row['module_id'],
             section_name=row['section_name'],
             section_id=row['section_id'],
+            parent_section_name=row['parent_section_name'],
             module_name=row['module_name'],
             content_filepath=row['content_filepath'],
             content_filename=row['content_filename'],
@@ -191,6 +209,21 @@ class File:
             file_hash=row['hash'],
             old_file_id=row['old_file_id'],
         )
+
+    @property
+    def section_path(self) -> tuple[str, ...]:
+        "The names of the sections the file lies in, the outer one first"
+        return tuple(name for name in (self.parent_section_name, self.section_name) if name)
+
+    @property
+    def section_title(self) -> str:
+        "For people. Entries of older versions have the name of a subsection as Moodle sends it."
+        return SEPARATOR_OF_SECTIONS.join(clean_section_name(name) for name in self.section_path)
+
+    @property
+    def has_section_name_of_older_version(self) -> bool:
+        "Whether it lies in a subsection, and its name still has the tag of Moodle"
+        return clean_section_name(self.section_name) != self.section_name
 
     @property
     def has_instance_id(self) -> bool:
@@ -224,13 +257,13 @@ class File:
 
     INSERT = """INSERT INTO files
             (course_id, course_fullname, module_id, section_name, section_id,
-            module_name, content_filepath, content_filename,
+            parent_section_name, module_name, content_filepath, content_filename,
             content_fileurl, content_filesize, content_timemodified,
             module_modname, content_type, content_isexternalfile,
             saved_to, time_stamp, modified, moved, deleted, notified,
             hash, old_file_id)
             VALUES (:course_id, :course_fullname, :module_id,
-            :section_name, :section_id, :module_name, :content_filepath,
+            :section_name, :section_id, :parent_section_name, :module_name, :content_filepath,
             :content_filename, :content_fileurl, :content_filesize,
             :content_timemodified, :module_modname, :content_type,
             :content_isexternalfile, :saved_to, :time_stamp,
@@ -245,6 +278,7 @@ class File:
 
         message += f'module_id: {self.module_id}'
         message += f', section_name: "{naming.to_valid_name(self.section_name, is_file=False)}"'
+        message += f', parent_section_name: "{naming.to_valid_name(self.parent_section_name, is_file=False)}"'
         message += f', section_id: "{self.section_id}"'
         message += f', module_name: "{naming.to_valid_name(self.module_name, is_file=False)}"'
         message += f', content_filepath: {self.content_filepath}'
@@ -256,13 +290,12 @@ class File:
             )
         else:
             message += f', content_filename: "{valid_content_filename}"'
-        if len(self.content_fileurl) > 256:
-            message += (
-                f', content_fileurl (longer then 256 chars): "{self.content_fileurl[:200]}[...]'
-                + f'{self.content_fileurl[-50:]}"'
-            )
+        # Moodle can send values of any type.
+        address = str(self.content_fileurl)
+        if len(address) > 256:
+            message += f', content_fileurl (longer then 256 chars): "{address[:200]}[...]{address[-50:]}"'
         else:
-            message += f', content_fileurl: "{self.content_fileurl}"'
+            message += f', content_fileurl: "{address}"'
         message += f', content_filesize: {self.content_filesize}'
         message += f', content_timemodified: {self.content_timemodified}'
         message += f', module_modname: {self.module_modname}'
@@ -291,14 +324,22 @@ class UnreadPart:
     # None for all activities of this type in the course
     module_id: int | None
     contains: Callable[[File], bool]
+    # The part counts as unread only if the archive has such a file of the activity. None means always.
+    only_if_stored: Callable[[File], bool] | None = None
 
     def covers(self, file: File) -> bool:
-        return (
-            (self.module_id is None or file.activity_key == ('module', self.module_id))
-            # The modname of links has a prefix, for example cookie_mod-description-assign
-            and file.module_modname.endswith(self.module_modname)
-            and self.contains(file)
+        return self._is_of_same_activity(file) and self.contains(file)
+
+    def counts_with(self, stored_files: list[File]) -> bool:
+        return self.only_if_stored is None or any(
+            self._is_of_same_activity(file) and self.only_if_stored(file) for file in stored_files
         )
+
+    def _is_of_same_activity(self, file: File) -> bool:
+        if self.module_id is not None and file.activity_key != ('module', self.module_id):
+            return False
+        # The modname of links has a prefix, for example cookie_mod-description-assign
+        return file.module_modname.endswith(self.module_modname)
 
 
 class Course:
@@ -319,6 +360,10 @@ class Course:
 
     def is_unread(self, stored_file: File) -> bool:
         return any(part.covers(stored_file) for part in self.unread_parts)
+
+    def drop_unread_parts_that_do_not_count(self, stored_files: list[File]) -> None:
+        "Call it before is_unread(), see UnreadPart.only_if_stored."
+        self.unread_parts = [part for part in self.unread_parts if part.counts_with(stored_files)]
 
     def __str__(self):
         message = 'Course ('
@@ -368,10 +413,14 @@ class MoodleDlOpts:
     delete_old_files: bool
     log_responses: bool
     add_all_visible_courses: bool
+    add_public_courses: list[str] | None
+    remove_public_courses: list[int] | None
     sso: bool
     username: str
     password: str
     token: str
+    # The address that the Moodle had before, for a run without a person
+    moodle_moved_from: str | None
     # None only until the window has asked for a folder, see start_window_program() in main.py
     path: str | None
     max_parallel_api_calls: int
@@ -386,6 +435,8 @@ class MoodleDlOpts:
     allow_insecure_ssl: bool
     use_all_ciphers: bool
     skip_cert_verify: bool
+    # Only for this run, in addition to those in config.json. Of read_unencrypted_server()
+    send_token_unencrypted_to: list[str]
     verbose: bool
     quiet: bool
     log_to_file: bool
@@ -462,6 +513,7 @@ class DlEvent(Enum):
     OLD_FILE_RENAMED = 'OLD_FILE_RENAMED'
     WILL_REPLACE_ERROR_ANSWER = 'WILL_REPLACE_ERROR_ANSWER'
     ERROR_ANSWER_STAYS = 'ERROR_ANSWER_STAYS'
+    SENDS_TOKEN_UNENCRYPTED = 'SENDS_TOKEN_UNENCRYPTED'
 
 
 @dataclass
@@ -481,6 +533,8 @@ class DownloadOptions:
     global_opts: MoodleDlOpts
     # Bytes, 0 for no limit
     max_file_size: int = 0
+    # Of read_unencrypted_server()
+    servers_allowed_without_encryption: frozenset[str] = frozenset()
 
 
 @dataclass

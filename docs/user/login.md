@@ -6,6 +6,7 @@ a login page of your university (single sign on, SSO). You do not need a token f
 - [In the window](#in-the-window) (`moodle-dl --gui`)
 - [On the command line](#on-the-command-line)
 - [A second account](#a-second-account), [a second factor](#a-second-factor), [log in again and log out](#log-in-again-and-log-out)
+- [Your Moodle has a new address](#your-moodle-has-a-new-address)
 - [If it does not work](#if-it-does-not-work)
 
 ## In the window
@@ -87,6 +88,8 @@ Some options skip the menu:
 The history of your terminal keeps what you type as an option. Without a terminal, for example in a script, there is no menu: Moodle-DL asks for user name and
 password, unless an option says something else, and it asks only once. A login that fails there ends with a message and the exit code 1.
 
+If you have a file `~/.netrc`, the login and the notifications send the password for a server in it to that server, and an entry `default` counts for every server, also for your Moodle; downloads do not use the file.
+
 ### With your normal browser
 
 The browser can also run on another computer, so this works for a server too.
@@ -133,6 +136,33 @@ A login can expire after some weeks. That is normal, and your files and settings
 **Log out** at the bottom left of the window, or `moodle-dl --logout`, removes the login and the cookies of your Moodle from this computer. The token itself stays
 valid, because the Moodle app on your phone uses the same one. If you log in as somebody else without a logout, Moodle-DL removes the cookies of the login
 before.
+
+## Your Moodle has a new address
+
+Sometimes a university gives its Moodle a new address. If you log in there, Moodle-DL asks **Has your Moodle moved?**, because only you can know it:
+
+- **Yes, it has moved:** it is the same Moodle with the same courses. The next scan goes on with your files, and what you already have does not arrive again.
+- **Another Moodle:** for example the archive of an old semester. Better use a folder of its own for it, otherwise the files of both get mixed.
+- **Do not log in**, if you are not sure. Nothing is changed. Ask the support of your university.
+
+You are not asked if the folder has no files of the old address yet, or if you log in with another account. You are also not asked if only `http` became `https` or the other way round, or if only
+`www.` was added or went away: that is the same Moodle, and the next scan goes on with your files. It also keeps a copy of the list of your files first. You can delete such copies
+(`moodle_state.before_move_...`) if everything is there.
+
+**You said yes, and it was wrong?** First log in at the old address again and say yes once more. The next scan takes the wrong answer back.
+It can report links to the other Moodle once more. If a scan has already brought files of the other Moodle, they stay in the list of your files. The exact list from before is in a copy, in the folder of `config.json`: `moodle_state.before_move_` and the day
+of the wrong yes. If there are several of this day, take the one from the time of the first scan after the wrong yes. The log of that scan names it too. After the login at the old address, close Moodle-DL, keep the present `moodle_state.db` under another name, and rename the copy to `moodle_state.db`.
+
+**You said no, and it was wrong?** Or your script has logged in without a question? Run this once, before the next scan, with the old address:
+
+```sh
+moodle-dl --moodle-moved-from https://moodle.old.example
+```
+
+It also works together with a login, for example `moodle-dl --new-token --token YOUR_TOKEN --moodle-moved-from https://moodle.old.example`. A script can keep the option: if your files
+already have the new address, it does nothing. If the folder never had anything from this address, Moodle-DL says so, changes nothing and ends with the exit code 1. If you log in with another
+account, Moodle-DL does not save the login and also ends with the exit code 1.
+It does not work together with `--gui`.
 
 ## If it does not work
 

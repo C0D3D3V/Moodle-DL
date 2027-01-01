@@ -14,7 +14,6 @@ import json
 import logging
 import os
 import shutil
-import signal
 import ssl
 import subprocess
 import sys
@@ -27,7 +26,9 @@ from dataclasses import dataclass
 from pathlib import Path
 from unittest import mock
 
+from double_clicks import open_window
 from sources import ROOT, SYSTEM
+from trial import LIMIT_SECONDS, check, start, stop, wait_until
 from werkzeug.serving import make_server
 from werkzeug.wrappers import Request, Response
 
@@ -49,8 +50,6 @@ VIDEO_FOLDER = Path(__file__).resolve().parent / 'video'
 # Valid for 127.0.0.1, but nobody has signed it.
 CERTIFICATE = ROOT / 'tests' / 'fixtures' / 'self_signed_localhost.pem'
 PDF = b'%PDF-1.4 exercise sheet\n'
-# A slow computer is no failure.
-LIMIT_SECONDS = 180
 
 # Older than the others of this test, which come after it
 VERSION_THAT_FAILS_AT_THE_START = '2098.1.1'
@@ -88,6 +87,8 @@ class Programs:
 
 
 def main(package: Path) -> None:
+    # The output of a program can have letters that the encoding of a job on Windows lacks.
+    sys.stdout.reconfigure(errors='backslashreplace')
     logging.getLogger('werkzeug').setLevel(logging.ERROR)
     openers = {'.AppImage': open_appimage, '.exe': install_with_setup, '.dmg': install_from_dmg}
     with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as folder:
@@ -197,50 +198,8 @@ def try_built_in_browser(programs: Programs, environment: dict[str, str]) -> Non
 
 
 def try_window(programs: Programs, environment: dict[str, str]) -> None:
-    with open_window(programs, environment):
+    with open_window(programs.window, environment):
         pass
-
-
-@contextlib.contextmanager
-def open_window(programs: Programs, environment: dict[str, str]) -> Iterator[subprocess.Popen]:
-    """
-    Of two double clicks, one opens the window, and the other ends after this window has answered it. So the window is
-    there and handles events.
-    """
-    with tempfile.TemporaryFile() as output:
-        double_clicks = [start(programs.window, environment, output) for _ in range(2)]
-        try:
-            statuses = []
-
-            def has_one_ended() -> bool:
-                statuses[:] = [program.poll() for program in double_clicks]
-                return statuses != [None, None]
-
-            try:
-                wait_until(has_one_ended)
-                check(sorted(statuses, key=str) == [0, None], f'one window answers a second start: {statuses}')
-            except SystemExit:
-                output.seek(0)
-                print(output.read().decode(errors='replace'))
-                raise
-            yield next(program for program in double_clicks if program.poll() is None)
-        finally:
-            for program in double_clicks:
-                stop(program)
-
-
-def start(command: list[str], environment: dict[str, str], output) -> subprocess.Popen:
-    return subprocess.Popen(command, env=environment, stdout=output, stderr=subprocess.STDOUT, start_new_session=True)
-
-
-def stop(program: subprocess.Popen) -> None:
-    if program.poll() is not None:
-        return
-    if SYSTEM == 'windows':
-        program.kill()
-    else:
-        os.killpg(program.pid, signal.SIGKILL)
-    program.wait()
 
 
 def try_sync(programs: Programs, environment: dict[str, str], folder: Path) -> None:
@@ -334,7 +293,7 @@ def try_update_for_videos(programs: Programs, environment: dict[str, str], folde
         is_refused = reason.startswith('DOES_NOT_WORK') and 'a module that Python lacks' in reason
         check(is_refused, f'an update that can not be loaded is refused: {reason if not is_refused else ""}')
 
-    with open_window(programs, environment):
+    with open_window(programs.window, environment):
         pass
     check(programs_that_used_the_update() == ['Moodle-DL-GUI'], 'the window uses the update from before')
     with course_with_lecture(folder / 'courses with the update'):
@@ -344,7 +303,7 @@ def try_update_for_videos(programs: Programs, environment: dict[str, str], folde
 
     for wheel in updates.rglob('yt_dlp-*.whl'):
         wheel.write_bytes(wheel.read_bytes()[:-1])
-    with open_window(programs, environment), course_with_lecture(folder / 'courses with a damaged update'):
+    with open_window(programs.window, environment), course_with_lecture(folder / 'courses with a damaged update'):
         output = sync_course(programs, environment, folder / 'courses with a damaged update')
     check('The update for videos is not used' in output, 'the log says that the update is damaged')
     check(programs_that_used_the_update() == [], 'with a damaged update both programs use the included part')
@@ -359,7 +318,7 @@ def write_config(folder: Path, domain: str, **options) -> None:
 def try_setup_while_moodle_dl_runs(programs: Programs, environment: dict[str, str], folder: Path) -> None:
     installed = Path(programs.window[0]).parent
     running = {
-        'the window is open': open_window(programs, environment),
+        'the window is open': open_window(programs.window, environment),
         'a run of the task planner works': run_that_waits(programs, environment, folder),
     }
     for situation, moodle_dl in running.items():
@@ -452,20 +411,6 @@ def run(command: list[str], environment: dict[str, str] | None = None, expected_
     if status != expected_status:
         raise SystemExit(f'{text}\nStatus: {status}')
     return text
-
-
-def wait_until(is_true) -> None:
-    deadline = time.monotonic() + LIMIT_SECONDS
-    while not is_true():
-        if time.monotonic() > deadline:
-            raise SystemExit('It took too long')
-        time.sleep(0.2)
-
-
-def check(is_right: bool, what: str) -> None:
-    if not is_right:
-        raise SystemExit(f'Not true: {what}')
-    print(f'ok: {what}', flush=True)
 
 
 if __name__ == '__main__':

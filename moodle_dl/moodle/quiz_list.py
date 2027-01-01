@@ -1,16 +1,26 @@
 """
 Asks for the lists of quizzes. For each quiz that needs the Safe Exam Browser, Moodle then logs "access prevented" in
 the name of the student. The list does not say why a quiz can not be opened, so each course with a quiz that the student
-can not open is asked only after a change.
+can not open is asked only after a change. If its open attempts are wanted, quiz_rules.py finds out why.
 """
 
 import asyncio
 import logging
 from collections.abc import Collection, Mapping
+from typing import NamedTuple
 
 from moodle_dl.censoring import censor_nested, censor_registered
-from moodle_dl.moodle.activity_updates import FIRST_VERSION_WITH_UPDATES, fetch_activity_updates
+from moodle_dl.http_connections import gather_or_cancel
+from moodle_dl.moodle.activity_updates import FIRST_VERSION_WITH_UPDATES, ActivityUpdates, fetch_activity_updates
 from moodle_dl.moodle.answer_fields import get_number, get_objects, get_text, select_files
+from moodle_dl.moodle.quiz_rules import (
+    RulesOfQuiz,
+    ask_for_missing_rules,
+    blocked_quizzes,
+    find_quizzes_that_can_log,
+    rules_from_note,
+    rules_to_note,
+)
 from moodle_dl.moodle.remembered_answers import RememberedAnswers, includes_changes_until
 from moodle_dl.moodle.request_helper import RequestHelper, RequestRejectedError
 
@@ -21,40 +31,150 @@ NAME_OF_NOTE = 'quizzes of the course'
 AREAS_OF_THE_LIST = frozenset({'configuration', 'introfiles'})
 
 
+class QuizzesOfCourse(NamedTuple):
+    # See _select_quiz()
+    quizzes: list[dict]
+    # The names of the quizzes for which Moodle can log a refused access each time the list is asked for
+    names_of_logged: list[str]
+
+
+class _Answer(NamedTuple):
+    # By course id. Without the courses whose quizzes can not be read
+    quizzes: dict[int, list[dict]]
+    # As Moodle sent them, by course module id (Unix seconds of the server)
+    opening_times: dict[int, object]
+    server_time: int | None
+
+
+class _Plan(NamedTuple):
+    must_ask: bool
+    # What is known about the rules of the quizzes, by course module id
+    rules: Mapping[int, RulesOfQuiz]
+    # False if they are not needed, if nobody can say whether they changed, or if an answer could not be remembered
+    can_use_rules: bool
+
+
 class QuizList:
     def __init__(self, client: RequestHelper, moodle_version: int, notes: RememberedAnswers):
         self.client = client
         self.moodle_version = moodle_version
         self.notes = notes
 
-    async def fetch(self, visible_ids_of_courses: Mapping[int, Collection[int]], ask_for_all: bool) -> dict[int, list]:
+    async def fetch(
+        self,
+        visible_ids_of_courses: Mapping[int, Collection[int]],
+        ask_for_all: bool,
+        courses_with_open_attempts: Collection[int] = (),
+    ) -> dict[int, QuizzesOfCourse]:
         """
         @param visible_ids_of_courses: By course id, the course module ids of the quizzes on the course page that the
             student can open
-        @return: By course id, what is known about its quizzes, see _select_quiz(). If Moodle refused the list, new
-            quizzes are missing, and also each course of which nothing is noted.
+        @param courses_with_open_attempts: The courses whose open attempts are wanted. Only for them, Moodle is asked
+            which rules block a quiz. If none of these rules logs anything, the course is asked in each sync.
+        @return: What is known by course id. If Moodle refused the list, new quizzes are missing, and also each course
+            of which nothing is noted.
         """
         course_ids = list(visible_ids_of_courses)
         loaded = await asyncio.gather(*[self._load_note(course_id) for course_id in course_ids])
         notes = dict(zip(course_ids, loaded, strict=True))
-        if ask_for_all or self.moodle_version < FIRST_VERSION_WITH_UPDATES:
-            to_ask = course_ids
-        else:
-            answers = await asyncio.gather(
-                *[self._must_ask(id_, notes[id_], visible_ids_of_courses[id_]) for id_ in course_ids]
-            )
-            to_ask = [course_id for course_id, must_ask in zip(course_ids, answers, strict=True) if must_ask]
+        planned = await asyncio.gather(
+            *[
+                (self._plan_with_rules if id_ in courses_with_open_attempts else self._plan)(
+                    id_, notes[id_], visible_ids_of_courses[id_], ask_for_all
+                )
+                for id_ in course_ids
+            ]
+        )
+        plans = dict(zip(course_ids, planned, strict=True))
+        to_ask = [course_id for course_id in course_ids if plans[course_id].must_ask]
 
-        fetched, changes_until = await self._ask(to_ask) if to_ask else ({}, 0)
+        answer = await self._ask(to_ask) if to_ask else _Answer({}, {}, None)
+        listed = list(answer.quizzes)
+        updated = await gather_or_cancel(
+            *[self._update_note(id_, notes[id_], plans[id_], answer, visible_ids_of_courses[id_]) for id_ in listed]
+        )
+        rules_of_listed = dict(zip(listed, updated, strict=True))
         result = {}
-        for course_id, visible_ids in visible_ids_of_courses.items():
-            note = notes[course_id]
-            if course_id in fetched:
-                result[course_id] = fetched[course_id]
-                await self._save_note(course_id, note, fetched[course_id], visible_ids, changes_until)
+        for course_id in course_ids:
+            note, plan = notes[course_id], plans[course_id]
+            if course_id in answer.quizzes:
+                quizzes = answer.quizzes[course_id]
+                rules = rules_of_listed[course_id]
             elif note:
-                result[course_id] = _get_quizzes_that_are_not_gone(note, visible_ids)
+                quizzes = _get_quizzes_that_are_not_gone(note, visible_ids_of_courses[course_id])
+                rules = plan.rules
+            else:
+                continue
+            trusted_rules = rules if plan.can_use_rules else {}
+            logged = find_quizzes_that_can_log(quizzes, trusted_rules)
+            result[course_id] = QuizzesOfCourse(quizzes, [quiz['name'] for quiz in logged])
         return result
+
+    async def _plan(self, course_id: int, note: dict | None, visible_ids: Collection[int], ask_for_all: bool) -> _Plan:
+        must_ask = ask_for_all or self.moodle_version < FIRST_VERSION_WITH_UPDATES
+        return _Plan(must_ask or await self._must_ask(course_id, note, visible_ids), {}, can_use_rules=False)
+
+    async def _plan_with_rules(
+        self, course_id: int, note: dict | None, visible_ids: Collection[int], ask_for_all: bool
+    ) -> _Plan:
+        if note is None or self.moodle_version < FIRST_VERSION_WITH_UPDATES:
+            return await self._plan(course_id, note, visible_ids, ask_for_all)
+        if not note:
+            return _Plan(True, {}, can_use_rules=True)
+
+        rules = rules_from_note(note)
+        noted_until = note['includes_changes_until']
+        since_of_quiz = {
+            module_id: min(noted_until, rules[module_id].includes_changes_until) if module_id in rules else noted_until
+            for module_id in (quiz['coursemodule'] for quiz in note['quizzes'])
+        }
+        updates = await self._fetch_updates(course_id, since_of_quiz)
+        changed = _find_changed_in_the_list(updates)
+        is_changed = bool(changed) or set(note['visible_ids']) != set(visible_ids)
+        rules = {
+            module_id: found
+            for module_id, found in rules.items()
+            if module_id not in changed and not found.can_be_asked_again(updates.server_time, is_changed)
+        }
+        must_ask = ask_for_all or is_changed
+        if updates.unknown:
+            return _Plan(must_ask, rules, can_use_rules=False)
+        if ask_for_all:
+            # A full sync looks at everything again that logs nothing. A failed question can have logged something.
+            rules = {
+                module_id: found
+                for module_id, found in rules.items()
+                if found.is_for_the_exam_browser or found.failed_at is not None
+            }
+        elif not must_ask:
+            quizzes = note['quizzes']
+            known = rules
+            rules = await ask_for_missing_rules(self.client, quizzes, known, noted_until, updates.server_time)
+            must_ask = not find_quizzes_that_can_log(quizzes, rules) or any(
+                found.can_open_until(updates.server_time) for found in rules.values()
+            )
+            if not must_ask and rules != known:
+                await self.notes.save_note(course_id, NAME_OF_NOTE, {**note, 'rules': rules_to_note(rules)})
+        return _Plan(must_ask, rules, can_use_rules=True)
+
+    async def _update_note(
+        self, course_id: int, old_note: dict | None, plan: _Plan, answer: _Answer, visible_ids: Collection[int]
+    ) -> Mapping[int, RulesOfQuiz]:
+        "Saves the rules without waiting for other courses. After a stop, they would be asked again and log more."
+        quizzes = answer.quizzes[course_id]
+        rules = await self._update_rules(quizzes, plan, answer)
+        await self._save_note(course_id, old_note, quizzes, visible_ids, answer.server_time, rules)
+        return rules
+
+    async def _update_rules(self, quizzes: list[dict], plan: _Plan, answer: _Answer) -> Mapping[int, RulesOfQuiz]:
+        rules = plan.rules
+        if plan.can_use_rules:
+            until = includes_changes_until(answer.server_time)
+            rules = await ask_for_missing_rules(self.client, quizzes, rules, until, answer.server_time)
+        return {
+            module_id: found._replace(opens_at=_get_future_opening(module_id, answer))
+            for module_id, found in rules.items()
+        }
 
     async def _load_note(self, course_id: int) -> dict | None:
         "@return: Empty if nothing usable is noted, so that the course is asked. None if the database can not be read"
@@ -62,15 +182,26 @@ class QuizList:
         return note if note is None or _is_usable(note) else {}
 
     async def _save_note(
-        self, course_id: int, old_note: dict | None, quizzes: list[dict], visible_ids: Collection[int], until: int
+        self,
+        course_id: int,
+        old_note: dict | None,
+        quizzes: list[dict],
+        visible_ids: Collection[int],
+        server_time: int | None,
+        rules: Mapping[int, RulesOfQuiz],
     ) -> None:
         if old_note is None:
             return
-        # Moodle leaves out this field if any rule refuses the access, and the Safe Exam Browser is one of them.
-        if any(quiz['hasquestions'] is None for quiz in quizzes):
+        if blocked_quizzes(quizzes):
             # Without a quiz that Moodle left out, so that the next sync asks for it again
             listed_ids = {quiz['coursemodule'] for quiz in quizzes}.intersection(visible_ids)
-            note = {'quizzes': quizzes, 'visible_ids': sorted(listed_ids), 'includes_changes_until': until}
+            note = {
+                'quizzes': quizzes,
+                'visible_ids': sorted(listed_ids),
+                'includes_changes_until': includes_changes_until(server_time),
+            }
+            if rules:
+                note['rules'] = rules_to_note(rules)
             await self.notes.save_note(course_id, NAME_OF_NOTE, note)
         elif old_note:
             await self.notes.save_note(course_id, NAME_OF_NOTE, {})
@@ -81,6 +212,9 @@ class QuizList:
         if not note or set(note['visible_ids']) != set(visible_ids):
             return True
         since_of_quiz = {quiz['coursemodule']: note['includes_changes_until'] for quiz in note['quizzes']}
+        return bool(_find_changed_in_the_list(await self._fetch_updates(course_id, since_of_quiz)))
+
+    async def _fetch_updates(self, course_id: int, since_of_quiz: Mapping[int, int]) -> ActivityUpdates:
         updates = await fetch_activity_updates(self.client, self.moodle_version, course_id, since_of_quiz)
         if updates.unknown:
             logging.info(
@@ -89,10 +223,9 @@ class QuizList:
                 course_id,
                 ', '.join(map(str, sorted(updates.unknown))),
             )
-        return any(areas & AREAS_OF_THE_LIST for areas in updates.changed_areas.values())
+        return updates
 
-    async def _ask(self, course_ids: list[int]) -> tuple[dict[int, list[dict]], int]:
-        "@return: The quizzes of each course that Moodle did not refuse, and until when changes are included for sure"
+    async def _ask(self, course_ids: list[int]) -> _Answer:
         data = {'courseids': {str(position): course_id for position, course_id in enumerate(course_ids)}}
         try:
             answer, server_time = await self.client.async_post_with_server_time(LIST_FUNCTION, data)
@@ -101,7 +234,7 @@ class QuizList:
             quizzes = get_objects(censor_nested(answer, censor_registered), 'quizzes')
         except RequestRejectedError as err:
             logging.warning('Moodle refuses the list of quizzes, so their last known state is kept: %s', err)
-            return {}, 0
+            return _Answer({}, {}, None)
 
         result = {}
         for course_id in course_ids:
@@ -109,7 +242,21 @@ class QuizList:
                 result[course_id] = [_select_quiz(quiz) for quiz in quizzes if quiz.get('course') == course_id]
             except RequestRejectedError as err:
                 logging.warning('The quizzes of course %d can not be read: %s', course_id, err)
-        return result, includes_changes_until(server_time)
+        opening_times = {
+            quiz['coursemodule']: quiz.get('timeopen') for quiz in quizzes if isinstance(quiz.get('coursemodule'), int)
+        }
+        return _Answer(result, opening_times, server_time)
+
+
+def _find_changed_in_the_list(updates: ActivityUpdates) -> set[int]:
+    return {module_id for module_id, areas in updates.changed_areas.items() if areas & AREAS_OF_THE_LIST}
+
+
+def _get_future_opening(module_id: int, answer: _Answer) -> int:
+    "@return: 0 if there is none, or if the server does not say its time"
+    time = answer.opening_times.get(module_id)
+    is_in_the_future = type(time) is int and answer.server_time is not None and time > answer.server_time
+    return time if is_in_the_future else 0
 
 
 def _select_quiz(quiz: dict) -> dict:

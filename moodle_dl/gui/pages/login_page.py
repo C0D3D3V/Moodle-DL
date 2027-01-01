@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable
+from dataclasses import replace
 
 from PySide6.QtCore import Qt, Signal
 from PySide6.QtGui import QCursor
@@ -10,13 +11,14 @@ from moodle_dl.config import ConfigHelper
 from moodle_dl.core.errors import LoginNeededError
 from moodle_dl.core.login import CheckedLogin, OldCookiesError, check_password, check_token
 from moodle_dl.core.login_ways import LoginWay, may_refuse_the_built_in_browser
+from moodle_dl.core.moved_moodle import name_both
 from moodle_dl.core.public_settings import IdentityProvider
 from moodle_dl.core.session import Session
 from moodle_dl.core.site_check import FoundMoodle, SiteCheckError, SiteCheckKind, name_host
 from moodle_dl.core.web_login import WebAnswerProblem, WebLogin, check_web_answer, start_web_login
 from moodle_dl.failures import LoginFailureKind
 from moodle_dl.gui.browser_check import BrowserFault
-from moodle_dl.gui.dialogs.confirm import confirm, offer_to_try_again
+from moodle_dl.gui.dialogs.confirm import choose, confirm, offer_to_try_again
 from moodle_dl.gui.gui_settings import last_login_way, remember_login_way
 from moodle_dl.gui.login_workers import CheckBuiltInBrowserWorker, FindMoodleWorker, LoginWorker, SaveLoginWorker
 from moodle_dl.gui.pages.login_address import AddressStep
@@ -27,6 +29,7 @@ from moodle_dl.gui.pages.login_ways import SavedMoodleStep, WaysStep
 from moodle_dl.gui.pages.login_with_token import TokenLogin
 from moodle_dl.gui.widgets.moodle_card import MoodleCard
 from moodle_dl.gui.worker_slot import WorkerSlot
+from moodle_dl.types import MoodleURL
 from moodle_dl.utils import PathTools
 
 # With the kind and a technical text
@@ -285,6 +288,9 @@ class LoginPage(QWidget):
             LoginWorker(self.config, self.opts, check_login),
             {
                 'another_account_found': lambda login: self._ask_about_another_account(login, on_failure, on_cancel),
+                'former_moodle_found': lambda login, former_site, is_led: self._ask_about_former_moodle(
+                    login, former_site, is_led, on_failure, on_cancel
+                ),
                 'answer_refused': lambda problem: self._on_answer_refused(problem, on_refused_answer),
                 **self._handlers_of_the_end(on_failure, on_cancel),
             },
@@ -336,6 +342,53 @@ class LoginPage(QWidget):
             self._save(login, on_failure, on_cancel)
         else:
             self._show_ways(self.ways_step.found, news=self.tr('Nothing was changed.'))
+
+    def _ask_about_former_moodle(
+        self,
+        login: CheckedLogin,
+        former_site: MoodleURL,
+        is_led: bool,
+        on_failure: _OnFailure,
+        on_cancel: Callable[[], None],
+    ) -> None:
+        self._show_busy(False)
+        answer = choose(
+            self,
+            self.tr('Has your Moodle moved?'),
+            self._explain_former_moodle(former_site, login.site, is_led),
+            keep=self.tr('Do not log in'),
+            actions={
+                'another_moodle': self.tr('Another Moodle'),
+                'has_moved': self.tr('Yes, it has moved'),
+            },
+        )
+        if answer is None:
+            self._show_ways(self.ways_step.found, news=self.tr('Nothing was changed.'))
+            return
+        if answer == 'has_moved':
+            login = replace(login, moved_from=former_site)
+        self.has_account_changed = answer == 'another_moodle'
+        self._save(login, on_failure, on_cancel)
+
+    def _explain_former_moodle(self, former_site: MoodleURL, site: MoodleURL, is_led: bool) -> str:
+        where = self.tr('The files in this folder are from {}. Now you are logging in at {}.').format(
+            *name_both(former_site, site)
+        )
+        if is_led:
+            where += ' ' + self.tr('The old address already leads to the new one.')
+        return '\n\n'.join(
+            [
+                where,
+                self.tr(
+                    'Has your university only given its Moodle a new address? Then Moodle-DL goes on with your files.'
+                ),
+                self.tr(
+                    'Is it another Moodle, for example the archive of an old semester? Then better use a folder of its'
+                    ' own for it, otherwise the files get mixed.'
+                ),
+                self.tr('Not sure? Then do not log in yet and ask the support of your university.'),
+            ]
+        )
 
     def _explain_another_account(self, name: str) -> str:
         "@param name: Empty if the Moodle does not tell it"

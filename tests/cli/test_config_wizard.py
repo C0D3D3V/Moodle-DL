@@ -8,7 +8,7 @@ import readchar
 from moodle_dl.cli.config_wizard import ConfigWizard
 from moodle_dl.cli.prompts import Cutie
 from moodle_dl.config import default_options_of_course, own_name_from
-from moodle_dl.types import VIEW_LOGGING_WARNING
+from moodle_dl.types import OPEN_ATTEMPTS_WARNING, VIEW_LOGGING_WARNING
 from tests.fake_moodle import section
 
 ENTER, SPACE, UP, DOWN = readchar.key.ENTER, readchar.key.SPACE, readchar.key.UP, readchar.key.DOWN
@@ -19,9 +19,10 @@ EXCLUDE_FIRST_COURSE = [SPACE, ENTER]
 NO_COURSE_SETTINGS = [ENTER]
 OPEN_FIRST_COURSE_SETTINGS = [DOWN, ENTER]
 KEEP_NAME = [ENTER]
+KEEP_DIRECTORIES_AND_ATTEMPTS = [ENTER, ENTER]
 ENTER_ANOTHER_NAME = [DOWN, ENTER]
 GO_BACK_TO_THE_NAME_IN_MOODLE = [DOWN, DOWN, ENTER]
-KEEP_DIRECTORIES_AND_SECTIONS = [ENTER, ENTER]
+KEEP_ALL_BUT_THE_NAME = [ENTER, ENTER, ENTER]
 
 
 @pytest.mark.parametrize('answer', [True, False])
@@ -75,6 +76,24 @@ def test_unreached_lesson_pages_are_only_asked_for_with_lessons(
     assert ('stopped at page 4' in capsys.readouterr().out) is wants_lessons
 
 
+@pytest.mark.parametrize('wants_quizzes', [True, False])
+def test_open_quiz_attempts_are_only_asked_for_with_quizzes(configured, workdir, monkeypatch, capsys, wants_quizzes):
+    defaults = []
+
+    def prompt(_question, default_is_yes):
+        defaults.append(default_is_yes)
+        return wants_quizzes
+
+    monkeypatch.setattr(Cutie, 'prompt_yes_or_no', prompt)
+
+    ConfigWizard(*configured)._select_should_download_quizzes()
+
+    saved = json.loads((workdir / 'config.json').read_text(encoding='utf-8'))
+    assert defaults == [False] * (2 if wants_quizzes else 1)
+    assert saved.get('download_open_quiz_attempts', False) is wants_quizzes
+    assert (OPEN_ATTEMPTS_WARNING in capsys.readouterr().out) is wants_quizzes
+
+
 def run_wizard(config, opts, monkeypatch, keys, new_course_name=''):
     "Press the keys, then accept every further default with Enter."
     remaining_keys = iter(keys)
@@ -124,7 +143,7 @@ def test_none_after_changing_a_course_keeps_the_change_and_says_the_same(
         + EXCLUDE_FIRST_COURSE
         + OPEN_FIRST_COURSE_SETTINGS
         + ENTER_ANOTHER_NAME
-        + KEEP_DIRECTORIES_AND_SECTIONS
+        + KEEP_ALL_BUT_THE_NAME
         + NO_COURSE_SETTINGS
     )
 
@@ -215,13 +234,13 @@ def test_sections_that_moodle_does_not_list_stay_excluded_after_a_new_choice(
     options = {'original_name': 'Analysis', 'excluded_sections': [99], 'option_of_a_newer_version': 'keep me'}
     config.set_property('options_of_courses', {'102': options})
     fake_moodle.add_course(102, 'Analysis', [section(21, 'Week 1', []), section(22, 'Week 2', [])])
-    keep_directories, change_sections, untick_the_first_section = [ENTER], [ENTER], [SPACE, ENTER]
+    change_sections, untick_the_first_section = [ENTER], [SPACE, ENTER]
     keys = (
         KEEP_BLACKLIST
         + [ENTER]
         + OPEN_FIRST_COURSE_SETTINGS
         + KEEP_NAME
-        + keep_directories
+        + KEEP_DIRECTORIES_AND_ATTEMPTS
         + change_sections
         + untick_the_first_section
         + NO_COURSE_SETTINGS
@@ -267,7 +286,7 @@ OWN_NAME = {'overwrite_name_with': 'Algebra', 'excluded_sections': [5]}
 def test_own_name_of_a_course_changes_only_on_request(change_first_course, capsys, keys, typed_name, name):
     keep_sections = [DOWN, ENTER]
 
-    saved = change_first_course(OWN_NAME, keys + [ENTER] + keep_sections, typed_name)
+    saved = change_first_course(OWN_NAME, keys + KEEP_DIRECTORIES_AND_ATTEMPTS + keep_sections, typed_name)
 
     assert saved == {**OWN_NAME, 'overwrite_name_with': name}
     output = capsys.readouterr().out
@@ -280,7 +299,7 @@ def test_own_name_of_a_course_changes_only_on_request(change_first_course, capsy
     [(KEEP_NAME, 'never asked'), (ENTER_ANOTHER_NAME, ''), (ENTER_ANOTHER_NAME, 'Linear Algebra')],
 )
 def test_course_without_an_own_name_stays_without_one(change_first_course, capsys, keys, typed_name):
-    saved = change_first_course(None, keys + KEEP_DIRECTORIES_AND_SECTIONS, typed_name)
+    saved = change_first_course(None, keys + KEEP_ALL_BUT_THE_NAME, typed_name)
 
     assert saved is None
     assert 'Go back to the name in Moodle' not in capsys.readouterr().out
@@ -290,7 +309,7 @@ def test_an_own_name_like_the_one_in_moodle_can_be_removed(change_first_course):
     pinned = {**OWN_NAME, 'overwrite_name_with': 'Linear Algebra'}
     keep_sections = [DOWN, ENTER]
 
-    saved = change_first_course(pinned, GO_BACK_TO_THE_NAME_IN_MOODLE + [ENTER] + keep_sections)
+    saved = change_first_course(pinned, GO_BACK_TO_THE_NAME_IN_MOODLE + KEEP_DIRECTORIES_AND_ATTEMPTS + keep_sections)
 
     assert saved == {**OWN_NAME, 'overwrite_name_with': None}
 
@@ -311,7 +330,7 @@ def test_the_name_in_moodle_can_be_typed_with_its_own_characters(change_first_co
     fake_moodle.ws['core_enrol_get_users_courses'][0]['fullname'] = name
     keep_sections = [DOWN, ENTER]
 
-    saved = change_first_course(OWN_NAME, ENTER_ANOTHER_NAME + [ENTER] + keep_sections, name)
+    saved = change_first_course(OWN_NAME, ENTER_ANOTHER_NAME + KEEP_DIRECTORIES_AND_ATTEMPTS + keep_sections, name)
 
     assert saved == {**OWN_NAME, 'overwrite_name_with': None}
 
@@ -322,9 +341,10 @@ BROKEN = {'exception': 'x', 'errorcode': 'broken', 'message': 'It broke'}
 @pytest.mark.parametrize('answer', [BROKEN, None, 'text', [None, {'name': 'Without an id'}]])
 def test_sections_that_can_not_be_loaded_cost_only_their_choice(change_first_course, fake_moodle, capsys, answer):
     fake_moodle.ws['core_course_get_contents'] = answer
-    no_directories, change_sections = [DOWN, ENTER], [ENTER]
+    no_directories, keep_open_attempts, change_sections = [DOWN, ENTER], [ENTER], [ENTER]
 
-    saved = change_first_course(OWN_NAME, ENTER_ANOTHER_NAME + no_directories + change_sections, 'LA one')
+    keys = ENTER_ANOTHER_NAME + no_directories + keep_open_attempts + change_sections
+    saved = change_first_course(OWN_NAME, keys, 'LA one')
 
     assert saved == {'overwrite_name_with': 'LA one', 'excluded_sections': [5], 'create_directory_structure': False}
     output = capsys.readouterr().out
@@ -336,7 +356,8 @@ def test_a_section_without_an_id_is_not_offered(change_first_course, fake_moodle
     fake_moodle.ws['core_course_get_contents'] = [{'name': 'Without an id'}, {'id': 11, 'name': 'Week 1'}]
     change_sections, untick_the_first_section = [ENTER], [SPACE, ENTER]
 
-    saved = change_first_course(OWN_NAME, KEEP_NAME + [ENTER] + change_sections + untick_the_first_section)
+    keys = KEEP_NAME + KEEP_DIRECTORIES_AND_ATTEMPTS + change_sections + untick_the_first_section
+    saved = change_first_course(OWN_NAME, keys)
 
     assert saved['excluded_sections'] == [5, 11]
     assert 'Without an id' not in capsys.readouterr().out
@@ -348,6 +369,8 @@ def test_all_visible_courses_are_added_except_those_of_the_user(
     courses = [{'id': number, 'fullname': f'Course {number}', 'visible': 1} for number in (101, 102, 103)]
     fake_moodle.ws['core_course_get_courses_by_field'] = {'courses': courses}
     monkeypatch.setattr(Cutie, 'prompt_yes_or_no', lambda *_, **__: True)
+    configured[0].add_public_course(103)
+    configured[0].remove_public_course(103)
 
     ConfigWizard(*configured).interactively_add_all_visible_courses()
 
@@ -366,3 +389,34 @@ def test_ffmpeg_is_named_only_if_there_is_none(configured, tmp_path, monkeypatch
     ConfigWizard(config, opts)._select_should_download_linked_files()
 
     assert ('install ffmpeg' in capsys.readouterr().out) == (not options)
+
+
+@pytest.mark.parametrize(
+    ('saved', 'keys', 'expected'),
+    [
+        ({}, [DOWN, ENTER], True),
+        ({}, [DOWN, DOWN, ENTER], False),
+        ({'download_open_quiz_attempts': False}, [ENTER], False),
+        ({'download_open_quiz_attempts': True}, [UP, ENTER], None),
+    ],
+)
+def test_open_quiz_attempts_of_one_course(change_first_course, capsys, saved, keys, expected):
+    keep_directories, keep_sections = [ENTER], [DOWN, ENTER]
+
+    options = change_first_course({**OWN_NAME, **saved}, KEEP_NAME + keep_directories + keys + keep_sections)
+
+    assert options == {**OWN_NAME, **({} if expected is None else {'download_open_quiz_attempts': expected})}
+    output = capsys.readouterr().out
+    assert OPEN_ATTEMPTS_WARNING in output
+    assert 'As for all courses (now: no)' in output
+
+
+@pytest.mark.parametrize('has_quizzes', [True, False])
+def test_the_choice_for_one_course_says_that_it_needs_quizzes(configured, capsys, monkeypatch, has_quizzes):
+    config, opts = configured
+    config.set_property('download_quizzes', has_quizzes)
+    monkeypatch.setattr(readchar, 'readkey', lambda: readchar.key.ENTER)
+
+    ConfigWizard(config, opts)._ask_for_open_attempts_of(None)
+
+    assert ('downloads no quizzes at the moment' in capsys.readouterr().out) is not has_quizzes

@@ -10,6 +10,8 @@ import sqlite3
 from dataclasses import dataclass
 
 from moodle_dl.blocking_call import wait_for_blocking_call
+from moodle_dl.core.left_out_courses import remember_left_out_courses, tell_about_left_out_courses
+from moodle_dl.core.moved_moodle import follow_moved_moodle
 from moodle_dl.core.run_control import RunControl, RunPhase, RunStoppedError
 from moodle_dl.core.session import Session
 from moodle_dl.database import StateRecorder
@@ -59,12 +61,14 @@ async def plan_sync(session: Session, control: RunControl, keep_always_skipped: 
     with control.scan():
         session.config.check_choice_of_courses()
         logging.debug('Checking for changes for the configured Moodle-Account....')
+        follow_moved_moodle(session)
         database = session.open_database()
         moodle = MoodleService(session.config, session.opts)
         async with moodle.recognising_expired_login_in_a_scan():
             connection = await wait_for_blocking_call(session.connect)
             courses = await moodle.fetch_state(database, keep_always_skipped, connection)
-    return SyncPlan(courses, database, database.get_state_of_current_files(), scanned_courses=moodle.scanned_courses)
+    scanned_courses = remember_left_out_courses(database, moodle.scanned_courses)
+    return SyncPlan(courses, database, database.get_state_of_current_files(), scanned_courses=scanned_courses)
 
 
 def find_files_to_move(session: Session, plan: SyncPlan) -> tuple[File, ...]:
@@ -104,9 +108,12 @@ async def download(session: Session, plan: SyncPlan, control: RunControl) -> lis
     return [task for task in service.get_failed_tasks() if not task.status.skip_requested]
 
 
-def find_needed_login(session: Session, failed_downloads: list[Task]) -> tuple[LoginNeededError | None, list[Task]]:
+async def find_needed_login(
+    session: Session, failed_downloads: list[Task], control: RunControl
+) -> tuple[LoginNeededError | None, list[Task]]:
     """
-    Call it after a download, because the files that come after the end of a login only fail.
+    Call it after a download, because the files that come after the end of a login only fail. After a stop, the
+    Moodle is not asked, because it can be silent for minutes, and the next scan finds out.
     @return: The error for report_failed_run(), and the failed downloads that it does not explain
     """
     with_token = [task for task in failed_downloads if task.sends_token]
@@ -118,7 +125,9 @@ def find_needed_login(session: Session, failed_downloads: list[Task]) -> tuple[L
         # The user has logged in again during the download, and it went on with the old token.
         return None, _without(failed_downloads, refused + led_away)
     try:
-        MoodleService(session.config, session.opts).check_that_login_is_valid()
+        await control.ask(MoodleService(session.config, session.opts).check_that_login_is_valid)
+    except RunStoppedError:
+        logging.debug('The login was not checked, because the run was stopped')
     except RefusedRedirectError as error:
         return error, _without(failed_downloads, led_away)
     except LoginNeededError as error:
@@ -175,11 +184,15 @@ def sync(session: Session, control: RunControl, services: list[NotificationServi
     """
     plan = asyncio.run(plan_sync(session, control))
     failed_downloads = asyncio.run(download(session, plan, control))
-    needed_login, failed_downloads = find_needed_login(session, failed_downloads)
+    needed_login, failed_downloads = asyncio.run(find_needed_login(session, failed_downloads, control))
     control.enter(RunPhase.NOTIFYING)
     has_changes = send_news(services, plan.database, failed_downloads)
     if needed_login is not None:
         raise needed_login
+    tell_about_left_out_courses(services, plan.database, plan.scanned_courses)
     if not has_changes and not any(course.files for course in plan.courses):
-        logging.info('No changes found for the configured Moodle-Account.')
+        if plan.scanned_courses.left_out or plan.scanned_courses.missed:
+            logging.info('No changes found in the other courses of the configured Moodle-Account.')
+        else:
+            logging.info('No changes found for the configured Moodle-Account.')
     return failed_downloads

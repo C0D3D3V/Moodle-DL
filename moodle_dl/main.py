@@ -30,13 +30,16 @@ from moodle_dl.cli import (
     init_config,
 )
 from moodle_dl.cli.moved_folder import UnclearFolderError, follow_moved_folder
+from moodle_dl.cli.public_courses import add_public_courses, remove_public_courses
 from moodle_dl.config import ConfigHelper
 from moodle_dl.core.errors import LoginNeededError
 from moodle_dl.core.moved_folder import UnreadableDatabaseError
+from moodle_dl.core.moved_moodle import note_former_address
 from moodle_dl.core.run_control import RunControl
 from moodle_dl.core.run_lock import run_lock
 from moodle_dl.core.session import Session
 from moodle_dl.core.sync import plan_sync, report_failed_run, sync
+from moodle_dl.core.unencrypted_servers import NoServerError, read_unencrypted_server
 from moodle_dl.error_text import describe_error, describe_error_with_type, describe_traceback, shorten_addresses
 from moodle_dl.logging_setup import (
     add_log_file,
@@ -61,6 +64,7 @@ from moodle_dl.packaged_program import (
     tell_setup_that_moodle_dl_runs,
 )
 from moodle_dl.run_options import (
+    FLAG_FOR_UNENCRYPTED_SERVERS,
     RUN_OPTION_DEFAULTS,
     use_command_line_run_options,
 )
@@ -95,6 +99,10 @@ def _run_chosen_wizard(config: ConfigHelper, opts: MoodleDlOpts) -> bool:
     "@return: False if the options ask for no wizard"
     if opts.add_all_visible_courses:
         ConfigWizard(config, opts).interactively_add_all_visible_courses()
+    elif opts.add_public_courses is not None:
+        add_public_courses(config, opts)
+    elif opts.remove_public_courses is not None:
+        remove_public_courses(config, opts)
     elif opts.change_notification_mail:
         NotificationsWizard(config, opts).interactively_configure_mail()
     elif opts.change_notification_telegram:
@@ -210,6 +218,13 @@ def _positive_int(value: str) -> int:
     if number < 1:
         raise argparse.ArgumentTypeError(f'{value!r} is not a whole number above 0')
     return number
+
+
+def _unencrypted_server(value: str) -> str:
+    try:
+        return read_unencrypted_server(value)
+    except NoServerError as error:
+        raise argparse.ArgumentTypeError(str(error)) from None
 
 
 def _add_number(parser: argparse.ArgumentParser, short_flag: str, long_flag: str, dest: str, help_text: str):
@@ -371,6 +386,28 @@ def get_parser():
     )
 
     group.add_argument(
+        '--add-public-course',
+        dest='add_public_courses',
+        metavar='COURSE',
+        default=None,
+        action='append',
+        help=(
+            'Add a public course, which is a course that you can open without being enrolled. COURSE is its number, its'
+            ' address or a part of its name. It is checked before it is saved. Can be given several times.'
+        ),
+    )
+
+    group.add_argument(
+        '--remove-public-course',
+        dest='remove_public_courses',
+        metavar='NUMBER',
+        default=None,
+        type=int,
+        action='append',
+        help='Do not download this public course any more. Its files stay. Can be given several times.',
+    )
+
+    group.add_argument(
         '--version',
         action='version',
         version='moodle-dl ' + __version__,
@@ -416,6 +453,19 @@ def get_parser():
         type=str,
         help=('Specify token to skip the interactive login procedure.'),
     )
+
+    parser.add_argument(
+        '--moodle-moved-from',
+        dest='moodle_moved_from',
+        metavar='ADDRESS',
+        default=None,
+        type=str,
+        help=(
+            'Your Moodle was at this address before and has moved to the one of the login. The files in the folder then'
+            ' belong to the new address. Needed once.'
+        ),
+    )
+
     parser.add_argument(
         '-p',
         '--path',
@@ -536,6 +586,21 @@ def get_parser():
         '--skip-cert-verify',
         dest='skip_cert_verify',
         help_text='Don\'t verify TLS certificates. This option should only be used in non production environments.',
+    )
+
+    parser.add_argument(
+        FLAG_FOR_UNENCRYPTED_SERVERS,
+        dest='send_token_unencrypted_to',
+        default=[],
+        action='append',
+        type=_unencrypted_server,
+        metavar='SERVER',
+        help=(
+            'Also load files that your Moodle lists at SERVER, for example files.uni.example, although this server has'
+            + ' no encryption. Dangerous: the key to your account (the token) is sent there, and others in the same'
+            + ' network could read it. Can be given several times. To allow a server for good, use'
+            + ' send_token_unencrypted_to in config.json.'
+        ),
     )
 
     _add_switch(
@@ -666,6 +731,8 @@ def _run_program(args, asks_for_folder: bool):
     if asks_for_folder:
         parser.set_defaults(path=None)
     opts = post_process_opts(MoodleDlOpts(**vars(parser.parse_args(args))))
+    if opts.moodle_moved_from is not None and (opts.gui or opts.path is None):
+        parser.error('--moodle-moved-from does not work with the window. Run it once without --gui.')
     # The folder of the user can be missing, new or switched later, so its log never lies there.
     if is_output_lost(opts.gui) or opts.path is None:
         log_to_file_instead(opts)
@@ -706,6 +773,8 @@ def _run_program(args, asks_for_folder: bool):
             except (UnclearFolderError, UnreadableDatabaseError) as error:
                 report_failed_run(get_all_notify_services(config), error)
                 raise
+            if opts.moodle_moved_from is not None and not opts.new_token:
+                note_former_address(session, opts.moodle_moved_from)
             choose_task(config, opts)
             logging.info('All done. Exiting..')
     except SystemExit:
