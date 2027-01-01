@@ -7,11 +7,13 @@ pytest.importorskip('PySide6')
 from PySide6.QtWidgets import QCheckBox  # noqa: E402
 
 from moodle_dl import config_file  # noqa: E402
+from moodle_dl.failures import ExpiredLoginError  # noqa: E402
 from moodle_dl.file_lock import FileLock  # noqa: E402
 from moodle_dl.gui.dialogs.course_options_dialog import CourseOptionsDialog  # noqa: E402
 from moodle_dl.gui.pages import download_page  # noqa: E402
+from moodle_dl.gui.pages import settings_page as settings_page_module  # noqa: E402
 from tests.config_on_disk import edit, saved_in  # noqa: E402
-from tests.gui.helpers import WAIT_MS, let_qt_finish  # noqa: E402
+from tests.gui.helpers import WAIT_MS, let_qt_finish, open_ways, wait_for_the_login  # noqa: E402
 
 pytestmark = pytest.mark.gui
 
@@ -296,26 +298,123 @@ def test_the_options_of_a_course_keep_what_another_program_changed(window_with_c
     assert saved_in(path)['options_of_courses'] == {'304': {**options, 'excluded_sections': [99, 32]}}
 
 
-def test_the_login_page_checks_the_connection_as_the_file_says_now(window_with_courses, path, monkeypatch):
-    window, opts = window_with_courses, window_with_courses.opts
-    window.config.set_property('skip_cert_verify', True)
-    window.download_page._load_config()
-    assert opts.skip_cert_verify
+@pytest.fixture
+def window_without_checks(window_with_courses, path):
+    "config.json switches the check of the certificate off, and the window knows it."
+    edit(path, skip_cert_verify=True)
+    window_with_courses.login_page._load_config()
+    assert window_with_courses.opts.skip_cert_verify
+    return window_with_courses
+
+
+def withdraw_by_hand(path):
     edit(path, skip_cert_verify=False)
 
-    window.login_page._read_saved_address()
 
-    assert not opts.skip_cert_verify
+def damage(path):
+    path.write_text('{"skip_cert_verify": true,,}', encoding='utf-8')
+
+
+@pytest.mark.parametrize('change', [withdraw_by_hand, damage])
+@pytest.mark.parametrize('is_page_open', [False, True])
+def test_the_next_login_checks_the_connection_as_the_file_says_now(
+    window_without_checks, path, qtbot, fake_moodle, change, is_page_open
+):
+    window = window_without_checks
+    if is_page_open:
+        window.ask_for_new_login(ExpiredLoginError())
+        wait_for_the_login(window.login_page, qtbot)
+        assert window.opts.skip_cert_verify
+    change(path)
+
+    if is_page_open:
+        open_ways(window.login_page, qtbot, fake_moodle.base_url)
+    else:
+        window.ask_for_new_login(ExpiredLoginError())
+        wait_for_the_login(window.login_page, qtbot)
+
+    assert not window.opts.skip_cert_verify
+
+
+def test_a_flag_still_counts_for_a_login_with_a_damaged_file(window_without_checks, path, qtbot):
+    window_without_checks.opts.command_line_options['skip_cert_verify'] = True
+    damage(path)
+
+    window_without_checks.ask_for_new_login(ExpiredLoginError())
+    wait_for_the_login(window_without_checks.login_page, qtbot)
+
+    assert window_without_checks.opts.skip_cert_verify
+
+
+def test_a_list_is_not_downloaded_if_the_login_page_found_other_settings(
+    window_with_courses, path, qtbot, fake_moodle, workdir
+):
+    page = window_with_courses.download_page
+    scans = len(fake_moodle.calls_of('core_enrol_get_users_courses'))
+    edit(path, dont_download_course_ids=[304])
+    window_with_courses.ask_for_new_login(ExpiredLoginError())
+    wait_for_the_login(window_with_courses.login_page, qtbot)
+    window_with_courses.login_page.back_to_files_wanted.emit()
+
+    page.start_btn.click()
+    qtbot.waitUntil(lambda: page.start_btn.isEnabled() and not page._workers.is_running, timeout=WAIT_MS)
+
+    assert len(fake_moodle.calls_of('core_enrol_get_users_courses')) == scans + 1
+    assert not list(workdir.rglob('sheet.pdf'))
+
+
+@pytest.fixture
+def log_changes(monkeypatch):
+    "Whether the log was set to be detailed, each time"
+    changes = []
+    for page in (download_page, settings_page_module):
+        monkeypatch.setattr(page, 'set_log_verbosity', lambda opts: changes.append(opts.verbose))
+    return changes
+
+
+def scan_again(window, qtbot):
+    page = window.download_page
+    page.scan_btn.click()
+    qtbot.waitUntil(lambda: page.scan_btn.isEnabled() and not page._workers.is_running, timeout=WAIT_MS)
 
 
 def test_the_log_gets_as_detailed_as_the_file_says_also_if_the_login_page_read_it_first(
-    window_with_courses, path, monkeypatch
+    window_with_courses, path, qtbot, log_changes
 ):
-    changes = []
-    monkeypatch.setattr(download_page, 'set_log_verbosity', lambda opts: changes.append(opts.verbose))
     edit(path, verbose=True)
-    window_with_courses.login_page._read_saved_address()
+    window_with_courses.ask_for_new_login(ExpiredLoginError())
+    wait_for_the_login(window_with_courses.login_page, qtbot)
+    window_with_courses.login_page.back_to_files_wanted.emit()
 
-    window_with_courses.download_page._load_config()
+    scan_again(window_with_courses, qtbot)
 
-    assert changes == [True]
+    assert log_changes[-1:] == [True]
+
+
+def test_the_log_gets_as_detailed_as_the_file_says_also_after_a_save_in_the_settings(
+    window_with_courses, settings_page, path, qtbot, log_changes
+):
+    settings_page.cb_verbose.click()
+    assert settings_page.save()
+    assert log_changes == [True]
+    edit(path, verbose=False)
+
+    window_with_courses.act_download.trigger()
+    page = window_with_courses.download_page
+    qtbot.waitUntil(lambda: len(log_changes) > 1 and not page._workers.is_running, timeout=WAIT_MS)
+
+    assert log_changes[-1] is False
+
+
+@pytest.mark.parametrize('is_wanted', [False, True])
+def test_the_choice_of_website_packages_of_another_program_stays(courses_page, path, is_wanted):
+    edit(path, download_ims_packages=not is_wanted)
+    courses_page.config.load()
+    courses_page.discard_changes()
+    edit(path, download_ims_packages=is_wanted)
+    courses_page.opt_books.click()
+
+    assert courses_page.save()
+
+    assert saved_in(path)['download_ims_packages'] is is_wanted
+    assert courses_page.opt_ims_packages.isChecked() is is_wanted

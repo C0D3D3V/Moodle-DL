@@ -57,7 +57,7 @@ is never overwritten.
 
 If Moodle-DL is killed while it saves, a file like `config.json.4711.tmp` can stay. It contains your token too. You can delete it.
 An empty file `config.json.lock` can stay as well. The next save removes it. On a drive without locks, or if the file belongs to another
-user, that save waits for 2 seconds first. If it still stays, delete it while Moodle-DL is closed.
+user, that save waits for some seconds first. If it still stays, delete it while Moodle-DL is closed.
 
 ## If the choice of courses cannot be read
 

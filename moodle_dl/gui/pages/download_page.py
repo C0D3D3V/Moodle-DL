@@ -111,8 +111,6 @@ class DownloadPage(QWidget):
         self._waits_for_itself = False
         # The scan has found the folder in another place. Said once, with the result of the scan.
         self._has_followed_folder = self._has_followed_moodle = False
-        # A log out and the page Login read the options too, but leave the log as it is.
-        self._is_log_verbose = opts.verbose
         # The answers to a move that is not clear
         self._accepted_move: Move | None = None
         self.keeps_old_paths = False
@@ -712,9 +710,7 @@ class DownloadPage(QWidget):
     def _load_config(self) -> bool:
         "@return: Whether another program or somebody by hand has changed it"
         has_changed = Session(self.opts, self.config).load_config()
-        if self.opts.verbose != self._is_log_verbose:
-            set_log_verbosity(self.opts)
-            self._is_log_verbose = self.opts.verbose
+        set_log_verbosity(self.opts)
         return has_changed
 
     def _is_config_still_the_one_of_the_scan(self) -> bool:
@@ -942,7 +938,7 @@ class DownloadPage(QWidget):
         if not remaining_courses or self._has_to_wait(Phase.WAITING_TO_DOWNLOAD):
             return
         self._waits_for_itself = False
-        if not self._is_config_still_the_one_of_the_scan():
+        if self._is_outdated or not self._is_config_still_the_one_of_the_scan():
             self._is_list_replaced = True
             self._scan(self._is_full_scan)
             return

@@ -556,6 +556,16 @@ def test_views_that_were_withdrawn_during_the_questions_stay_withdrawn(configure
     assert [saved[key] for key in keys] == [False] * len(keys)
 
 
+def test_website_packages_that_the_window_switched_off_during_the_question_stay_off(
+    configured, window, workdir, answer_with
+):
+    answer_with({'website packages': lambda: window.set_property('download_ims_packages', False)})
+
+    ConfigWizard(*configured)._select_should_download_ims_packages()
+
+    assert saved_in(workdir / 'config.json')['download_ims_packages'] is False
+
+
 def test_the_choice_of_courses_keeps_what_the_window_changed(
     configured, two_courses, window, workdir, answer_with, monkeypatch
 ):

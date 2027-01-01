@@ -427,7 +427,7 @@ def copy_with_old_settings(archive, tmp_path) -> Path:
 
 @pytest.mark.parametrize('moment', ['during the question', 'after the scan has looked'])
 def test_an_answer_does_not_count_for_folders_that_were_chosen_later(
-    copy_with_old_settings, tmp_path, open_window, qtbot, answers, monkeypatch, moment
+    archive, copy_with_old_settings, tmp_path, open_window, qtbot, answers, monkeypatch, moment
 ):
     copy, other_folder = copy_with_old_settings, tmp_path / 'other'
     other_folder.mkdir()
@@ -453,11 +453,12 @@ def test_an_answer_does_not_count_for_folders_that_were_chosen_later(
     page = open_window(copy).download_page
     qtbot.waitUntil(lambda: len(questions) == 2 and not page._workers.is_running, timeout=WAIT_MS)
     assert saved_paths(copy) == paths_before
+    assert saved_in(copy / 'config.json')['download_path'] == str(other_folder)
 
-    # The last answer was no, so the yes before it is forgotten.
+    # The last answer was no, so the yes before it is forgotten, also if its folders come back.
+    edit(copy / 'config.json', download_path=str(archive))
     pending.append('keep')
     page.scan_btn.click()
     qtbot.waitUntil(lambda: len(questions) == 3 and not page._workers.is_running, timeout=WAIT_MS)
 
     assert saved_paths(copy) == paths_before
-    assert saved_in(copy / 'config.json')['download_path'] == str(other_folder)

@@ -251,7 +251,8 @@ changes the file. So `ConfigHelper.in_one_write()` works with what is in the fil
 - If the file is damaged or can not be opened, nothing is written, and the page shows the reason. Only a program that could never read the file, a log out and a login replace a damaged one
   (`may_replace_damaged_file`), because the window advises to log in again. They keep a copy (`config.json.broken`) and write the known settings without
   the permissions that somebody may have withdrawn in the damaged file (`_PERMISSIONS`): servers without encryption, weaker checks of the connection,
-  downloads that log a view, and open quiz attempts. After each log out and login the running program checks connections as the file says now.
+  downloads that log a view, and open quiz attempts. After each log out, and before and after each login, the running program checks connections as the file says now. While the file
+  is damaged, the page Login uses a weaker check only if a flag asks for it.
 - A file that is missing is read again for a moment, because many editors take the old one away first. After that it is written again with all known settings.
 - If no lock is possible (a folder that is write protected, a drive without locks), the save runs without one. Then two saves in the same few milliseconds can still lose one.
   A lock file that a killed program left on a drive without locks is removed after 2 seconds. Who finds that another program was faster with that waits once more. If another program holds the lock for so long, the save fails.

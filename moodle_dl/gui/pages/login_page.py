@@ -29,6 +29,7 @@ from moodle_dl.gui.pages.login_ways import SavedMoodleStep, WaysStep
 from moodle_dl.gui.pages.login_with_token import TokenLogin
 from moodle_dl.gui.widgets.moodle_card import MoodleCard
 from moodle_dl.gui.worker_slot import WorkerSlot
+from moodle_dl.run_options import withdraw_saved_connection_options
 from moodle_dl.types import MoodleURL
 from moodle_dl.utils import PathTools
 
@@ -46,6 +47,8 @@ class LoginPage(QWidget):
     login_failed = Signal(str)
     switch_folder_wanted = Signal()
     back_to_files_wanted = Signal()
+    # By another program or by hand
+    config_change_found = Signal()
 
     def __init__(self, config: ConfigHelper, opts, can_switch_folder: bool = False) -> None:
         super().__init__()
@@ -85,17 +88,28 @@ class LoginPage(QWidget):
         self.ways_step: WaysStep | None = None
         self.token_login: TokenLogin | None = None
         self.normal_browser: NormalBrowserLogin | None = None
-        self.address_step.url_input.setText(self._read_saved_address())
+        self._load_config()
+        self.address_step.url_input.setText(self._saved_address())
 
     @property
     def switch_folder_btn(self) -> QPushButton:
         return self.address_step.switch_folder_btn
 
-    def _read_saved_address(self) -> str:
+    def _load_config(self) -> None:
+        "The next connection is checked as the file says now."
         try:
-            Session(self.opts, self.config).load_config()
+            has_changed = Session(self.opts, self.config).load_config()
+        except ConfigHelper.NoConfigError:
+            if self.config.is_present():
+                withdraw_saved_connection_options(self.opts)
+            return
+        if has_changed:
+            self.config_change_found.emit()
+
+    def _saved_address(self) -> str:
+        try:
             return self.config.get_moodle_URL().url_base
-        except (ConfigHelper.NoConfigError, ValueError):
+        except ValueError:
             return ''
 
     def show_logged_out(self) -> None:
@@ -106,7 +120,8 @@ class LoginPage(QWidget):
         "The old login stays until the new one is saved."
         self._begin_anew(is_login_again=True)
         self._reason = reason
-        address = self._read_saved_address()
+        self._load_config()
+        address = self._saved_address()
         self.address_step.show_address(address)
         try:
             host = name_host(address)
@@ -155,6 +170,7 @@ class LoginPage(QWidget):
         self._start_check(address, allow_http)
 
     def _start_check(self, address: str, allow_http: bool) -> None:
+        self._load_config()
         self._workers.start(
             FindMoodleWorker(self.config, self.opts, address, allow_http),
             {

@@ -18,6 +18,8 @@ RUN_OPTION_DEFAULTS: dict[str, Any] = {
     'verbose': False,
 }
 
+_WEAKER_CONNECTION_OPTIONS = ('allow_insecure_ssl', 'use_all_ciphers', 'skip_cert_verify')
+
 MAX_YT_DLP_THREADS = 32
 
 FLAG_FOR_UNENCRYPTED_SERVERS = '--send-token-unencrypted-to'
@@ -83,6 +85,12 @@ def use_changed_run_options(opts: MoodleDlOpts, config: ConfigHelper, changed: s
     for name in changed:
         opts.command_line_options.pop(name, None)
     use_saved_run_options(opts, config)
+
+
+def withdraw_saved_connection_options(opts: MoodleDlOpts) -> None:
+    "For a damaged config.json, where nobody knows whether they are still wanted. A flag stays in effect."
+    for name in _WEAKER_CONNECTION_OPTIONS:
+        setattr(opts, name, opts.command_line_options.get(name, RUN_OPTION_DEFAULTS[name]))
 
 
 def format_command_line_flags(opts: MoodleDlOpts) -> list[str]:
