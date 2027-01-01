@@ -197,7 +197,9 @@ If the table `user` has no row for the author of a post, `mod_forum_get_discussi
 required related data"), until somebody repairs the database (`exporters/posts.php`, seen on 4.5 and 5.3). Deleting a user in Moodle keeps the row. The list leaves out a discussion if the
 author of its first or last post has no row (`vaults/discussion_list.php`). For a discussion that does not exist, the same function answers with a PHP `Error` without an `errorcode`:
 "Call to a member function get_forum_id() on null" (seen on 4.5 and 5.3). It checks the access to the forum (`validate_context()`), not to the discussion.
-The answer names the forum of the discussion with `forumid`, the instance id (4.5 and 5.3). A teacher can move a discussion only to another forum of the same course (`discuss.php`).
+The answer names the forum of the discussion with `forumid`, the instance id (read in the source of 4.5 and 5.3, not checked in older versions, so the code also works without it). A teacher can move a discussion only to another forum of the same course (`discuss.php`).
+If the student can not see the discussion (another group, or `mod/forum:viewdiscussion` is prohibited), the function sends no error but `"posts": []`, also if a post of it is broken (4.5 and 5.3). If the whole forum is hidden or
+restricted, the answer is `requireloginerror`.
 
 A private reply (`forum_add_new_post()`) also changes `timemodified` and the place in the list for students who can not see it. A page with
 fewer entries than `perpage` (discussions and warnings together) is the last one.
