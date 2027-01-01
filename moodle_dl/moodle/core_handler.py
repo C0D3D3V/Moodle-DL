@@ -11,7 +11,8 @@ from typing import Any
 from moodle_dl.failures import is_fault_of_one_function
 from moodle_dl.file_naming import FileNaming, clean_section_name
 from moodle_dl.http_connections import gather_or_cancel
-from moodle_dl.moodle.course_sections import DamagedAnswerError, read_id, read_sections
+from moodle_dl.moodle.answer_fields import DamagedAnswerError
+from moodle_dl.moodle.course_sections import read_id, read_sections
 from moodle_dl.moodle.request_helper import (
     BadStatusError,
     BusyMoodleError,

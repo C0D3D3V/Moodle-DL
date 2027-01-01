@@ -15,6 +15,7 @@ from moodle_dl.core.session import Session
 from moodle_dl.database import StateRecorder
 from moodle_dl.file_naming import clean_section_name
 from moodle_dl.moodle import moodle_service, result_builder
+from moodle_dl.moodle.answer_fields import DamagedAnswerError
 from moodle_dl.moodle.course_sections import read_sections
 from moodle_dl.moodle.result_builder import ResultBuilder
 from moodle_dl.moodle.subsections import find_parent_names
@@ -731,6 +732,38 @@ def test_damaged_structure_of_a_book_keeps_its_chapters_and_its_table(
     assert files_on_disk(workdir) == saved_before
     warnings = [record.getMessage() for record in caplog.records if 'can not be read' in record.getMessage()]
     assert [warning in text for text in warnings] == ([True] if warning else [])
+
+
+@pytest.mark.parametrize('damage', [{'url': None}, {'url': ''}, {'url': ['x']}, {}], ids=str)
+def test_external_tool_without_an_address_deletes_nothing(damage):
+    tool = {'id': 3, 'name': 'Video', 'modname': 'lti'}
+
+    def is_damaged(module: dict) -> bool:
+        (read,) = read_sections([{'id': 11, 'name': 'Week 1', 'modules': [module]}])
+        return read['is_damaged']
+
+    assert is_damaged({**tool, **damage})
+    assert not is_damaged({**tool, 'url': 'https://moodle.invalid/mod/lti/view.php?id=3'})
+
+
+@pytest.mark.parametrize(
+    ('change_section', 'change_module', 'message'),
+    [
+        ({'id': 'secret'}, {}, 'Moodle sent a section without a usable id.'),
+        ({'name': ['secret']}, {}, 'Moodle sent a section without a usable name. Its id is 11.'),
+        ({'modules': 'secret'}, {}, 'Moodle did not answer with a list of activities of section 11.'),
+        ({'modules': ['secret']}, {}, 'Moodle sent something else than an object for an activity of section 11.'),
+        ({}, {'id': 'secret'}, 'Moodle sent an activity of section 11 without a usable id.'),
+        ({}, {'modname': None}, 'Moodle sent an activity of section 11 without a usable modname. Its id is 3.'),
+    ],
+)
+def test_error_tells_where_the_damage_is_without_a_text_of_moodle(change_section, change_module, message):
+    module = {'id': 3, 'name': 'secret', 'modname': 'label', **change_module}
+
+    with pytest.raises(DamagedAnswerError) as error:
+        read_sections([{'id': 11, 'name': 'secret', 'modules': [module], **change_section}])
+
+    assert str(error.value) == message
 
 
 @pytest.mark.parametrize(

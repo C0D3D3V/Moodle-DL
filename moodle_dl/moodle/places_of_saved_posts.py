@@ -14,6 +14,7 @@ from moodle_dl.types import Course, File
 def use_places_of_saved_posts(courses: list[Course], database: StateRecorder, is_full_sync: bool) -> None:
     """
     Give each listed text, attachment and link of a saved post the folder and the name it has in the archive.
+    A link gets them only if its entry has the id of the activity. With an instance id, the two can not be matched.
     @param courses: What Moodle lists now
     @param is_full_sync: Otherwise only entries with an instance id or the section name of an older version count
     """

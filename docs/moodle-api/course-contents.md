@@ -106,7 +106,12 @@ Since Moodle 4.5, the activity `mod_subsection` puts a section into another one.
   (`course/externallib.php`). The name inside is escaped like every other one (`&amp;`).
 - If the section above is hidden or restricted, its `modules` are empty. The subsection is then not listed, or it has no activities either.
 - With the option `excludemodules`, nothing tells in which section a subsection lies.
+- Moodle allows only one level.
+
+## Fields that can be empty
 
 Which fields a healthy Moodle can leave empty (source of 2.2, 2.9, 3.5, 4.5 and 6.0dev): `id`, `name` and `modules` of a section and `id`, `name` and `modname` of an activity are always there and never null, but a
 name can be an empty text. In `contents`, `filepath` is null for an activity `url`, and `fileurl` is null for the entry of the type `content` that describes a book or an IMS package.
-- Moodle allows only one level.
+
+In the `contents` of a book, the structure comes first and is the only entry in the folder `/`. Everything of a chapter is in `/<chapter id>/`. The page of each chapter has a `content` too, with its title
+(`book_export_contents()` in `mod/book/lib.php`, source of 4.5 and 6.0dev).

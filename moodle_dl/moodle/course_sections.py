@@ -6,13 +6,11 @@ else is left out alone: one odd text should not cost the course. So this is less
 
 import re
 
+from moodle_dl.moodle.answer_fields import DamagedAnswerError
 from moodle_dl.sqlite_transaction import fits_into_database
+from moodle_dl.types import VIEW_LOGGING_MODS
 
 _ID_AS_TEXT = re.compile(r'[0-9]{1,18}')
-
-
-class DamagedAnswerError(RuntimeError):
-    "Moodle did not answer with what was asked for."
 
 
 def read_sections(answer: object) -> list[dict]:
@@ -33,15 +31,20 @@ def read_id(value: object) -> int | None:
 
 
 def _read_section(entry: object) -> dict:
-    section = _require_id_and_texts(entry, 'name')
-    modules = [_read_module(module) for module in _require_list(section.get('modules'), 'activities')]
+    section = _require_id_and_texts(entry, 'a section', 'name')
+    place = f'section {section["id"]}'
+    modules = [
+        _read_module(module, place) for module in _require_list(section.get('modules'), f'activities of {place}')
+    ]
     is_damaged = _drop_odd_texts(section, 'summary') or any(module['is_damaged'] for module in modules)
     return {**section, 'modules': modules, 'is_damaged': is_damaged}
 
 
-def _read_module(entry: object) -> dict:
-    module = _require_id_and_texts(entry, 'name', 'modname')
+def _read_module(entry: object, place: str) -> dict:
+    module = _require_id_and_texts(entry, f'an activity of {place}', 'name', 'modname')
     is_damaged = _drop_odd_texts(module, 'url', 'description')
+    # Their only file is the one at this address.
+    is_damaged = is_damaged or (module['modname'] in VIEW_LOGGING_MODS and not module.get('url'))
     if 'contents' in module:
         contents = module['contents'] if isinstance(module['contents'], list) else [None]
         module['contents'] = [content for content in contents if _is_usable_content(content)]
@@ -55,13 +58,19 @@ def _require_list(value: object, name: str) -> list:
     return value
 
 
-def _require_id_and_texts(entry: object, *names: str) -> dict:
-    "@return: A copy. Each Moodle sends these fields, and never as null."
+def _require_id_and_texts(entry: object, kind: str, *names: str) -> dict:
+    """
+    @param kind: For the error, which names no text of Moodle
+    @return: A copy. Each Moodle sends these fields, and never as null.
+    """
     if not isinstance(entry, dict):
-        raise DamagedAnswerError('Moodle sent something else than a section or an activity.')
+        raise DamagedAnswerError(f'Moodle sent something else than an object for {kind}.')
     entry_id = read_id(entry.get('id'))
-    if entry_id is None or not all(isinstance(entry.get(name), str) for name in names):
-        raise DamagedAnswerError('Moodle sent a section or an activity without a usable id, name or type.')
+    if entry_id is None:
+        raise DamagedAnswerError(f'Moodle sent {kind} without a usable id.')
+    for name in names:
+        if not isinstance(entry.get(name), str):
+            raise DamagedAnswerError(f'Moodle sent {kind} without a usable {name}. Its id is {entry_id}.')
     return {**entry, 'id': entry_id}
 
 

@@ -372,7 +372,8 @@ goes on in the normal browser.
   does not exclude its subsections: the choice knows only ids, and Moodle lists each subsection with an id of its own.
 - **A damaged course page** (`moodle/course_sections.py`) never moves or repeats a file. If a section, an activity, or the name, id or type of one can not be read, nothing
   tells where its files are, so the course is left out of this run like one that Moodle refuses. An odd summary, description or address of an activity, and a file with an odd
-  name or folder, are left out alone, and no file of the course counts as deleted in this run. A file with an odd address or type stays, so that a failed download is reported.
+  name or folder, are left out alone, and no file of the course counts as deleted in this run. The same holds if an activity whose only file is its address, like an external tool,
+  has none. If the list of chapters of a book can not be read, only its table of contents is left out, and the saved one stays. A file with an odd address or type stays, so that a failed download is reported.
 - **Events with the same time and name** (`same_named_events.py`) are separate files. If nothing tells which
   one was edited, nothing is replaced: a wrong guess would mark a valid text as old, and old versions are offered for deletion.
 - **An event is recognised by its start, its title and its id** (`event_addresses.py`), not by its file name, which holds the local time of the Moodle. The start and the id are
