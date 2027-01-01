@@ -522,7 +522,8 @@ def test_text_does_not_multiply_if_an_older_version_ran_in_between(fake_moodle, 
         configured,
         'INSERT INTO files SELECT NULL, course_id, course_fullname, ?, section_name, module_name, content_filepath,'
         ' content_filename, content_fileurl, content_filesize, content_timemodified, module_modname, content_type,'
-        ' content_isexternalfile, saved_to, hash, time_stamp, old_file_id, modified, moved, deleted, notified, -1'
+        ' content_isexternalfile, saved_to, hash, time_stamp, old_file_id, modified, moved, deleted, notified, -1,'
+        ' parent_section_name'
         " FROM files WHERE content_filename = 'Forum intro';",
         FORUM_ID,
     )

@@ -33,6 +33,7 @@ def _use_place(file: File, entry: File) -> None:
         file.section_id = entry.section_id
     file.module_name = entry.module_name
     file.section_name = entry.section_name
+    file.parent_section_name = entry.parent_section_name
     file.content_filepath = entry.content_filepath
     file.content_filename = entry.content_filename
     if file.content_type == 'description' and entry.hash in (None, file.hash):

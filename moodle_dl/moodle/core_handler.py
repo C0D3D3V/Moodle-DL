@@ -19,6 +19,7 @@ from moodle_dl.moodle.request_helper import (
     RequestRejectedError,
     RetryableRequestError,
 )
+from moodle_dl.moodle.subsections import clean_section_name
 from moodle_dl.sqlite_transaction import fits_into_database
 from moodle_dl.types import Course
 from moodle_dl.utils import run_with_final_message
@@ -225,7 +226,11 @@ class CoreHandler:
             raise DamagedAnswerError('Moodle did not answer with a list of sections.')
 
         # Without its id, a section can not be left out.
-        return [{'id': section['id'], 'name': section.get('name')} for section in course_sections if _has_id(section)]
+        return [
+            {'id': section['id'], 'name': clean_section_name(section.get('name'))}
+            for section in course_sections
+            if _has_id(section)
+        ]
 
     async def async_load_core_contents(
         self, courses: list[Course], ids_missed_last_time: Collection[int] = ()

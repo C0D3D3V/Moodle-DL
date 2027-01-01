@@ -11,8 +11,8 @@ from moodle_dl.database import StateRecorder
 from tests.conftest import load_configured
 from tests.waiting import LIMIT_SECONDS
 
-OLDER_VERSIONS = range(5)
-CURRENT_VERSION = 5
+OLDER_VERSIONS = range(6)
+CURRENT_VERSION = 6
 # In every version. Each value is another one, so that no column can take the place of another.
 ROW = {
     'course_id': 1,
@@ -90,12 +90,14 @@ def create_old_database(path, version: int) -> list[dict]:
             rows = [row | {'hash': 'abc'} for row in rows]
         if version >= 2:
             rows = [row | {'moved': 8} for row in rows]
+        if version >= 5:
+            rows = [row | {'section_id': 9} for row in rows]
         for row in rows:
             places = ', '.join(f':{name}' for name in row)
             connection.execute(f'INSERT INTO files ({", ".join(row)}) VALUES ({places});', row)
         connection.commit()
         assert connection.execute('PRAGMA user_version;').fetchone() == (version,)
-    return [{'hash': None, 'moved': 0} | row for row in rows]
+    return [{'hash': None, 'moved': 0, 'section_id': 0, 'parent_section_name': ''} | row for row in rows]
 
 
 def load_rows(path, columns) -> tuple[int, list[dict]]:

@@ -154,7 +154,7 @@ class _MovedFiles:
     @staticmethod
     def _place(file: File) -> Hashable:
         return _key(
-            file.section_name,
+            file.section_path,
             file.module_id,
             file.content_type,
             file.content_filepath,
@@ -303,7 +303,7 @@ def files_have_same_path(current_file: File, stored_file: File) -> bool:
 
     if (
         current_file.activity_key == stored_file.activity_key
-        and current_file.section_name == stored_file.section_name
+        and current_file.section_path == stored_file.section_path
         and _is_same_path_or_was_cut_longer(current_file.content_filepath, stored_file.content_filepath)
         and (
             _is_same_path_or_was_cut_longer(current_file.content_filename, stored_file.content_filename)

@@ -1,5 +1,24 @@
+"""A subsection of Moodle 4.5 and later gets a folder inside that of the section above it."""
+
+import json
+import sqlite3
+from contextlib import closing
+from dataclasses import replace
+from pathlib import Path
+
+import pytest
+
+from moodle_dl.core.courses import fetch_sections
+from moodle_dl.core.session import Session
+from moodle_dl.database import StateRecorder
+from moodle_dl.moodle import result_builder
 from moodle_dl.moodle.result_builder import ResultBuilder
+from moodle_dl.moodle.subsections import clean_section_name, find_parent_names
+from moodle_dl.notifications.news import collect_news
 from moodle_dl.types import MoodleURL
+from tests.conftest import changed_files, load_configured, sync
+from tests.fake_forum import Forum
+from tests.fake_moodle import file_error, resource_module, section
 
 
 def _builder() -> ResultBuilder:
@@ -7,159 +26,408 @@ def _builder() -> ResultBuilder:
 
 
 def _resource(module_id: int, name: str, filename: str) -> dict:
+    url = f'https://moodle.invalid/webservice/pluginfile.php/1/mod_resource/content/{module_id}/{filename}'
+    return resource_module(module_id, name, url, filename, 10, 1_700_000_000)
+
+
+def _activity(section_id, instance: int = 718, **changes) -> dict:
+    "The activity in the parent that stands for the subsection"
     return {
-        'id': module_id,
-        'name': name,
-        'modname': 'resource',
-        'contents': [
-            {
-                'type': 'file',
-                'filename': filename,
-                'filepath': '/',
-                'filesize': 10,
-                'fileurl': f'https://moodle.invalid/webservice/pluginfile.php/1/mod_resource/content/{module_id}/{filename}',
-                'timemodified': 1700000000,
-            }
-        ],
+        'id': 667959,
+        'name': 'Exercises',
+        'modname': 'subsection',
+        'instance': instance,
+        'customdata': f'{{"sectionid":"{section_id}"}}',
+        **changes,
     }
+
+
+def _subsection(section_id, name: str, modules: list[dict], instance: int = 718) -> dict:
+    "As Moodle sends it to the app"
+    return {
+        **section(section_id, f'<span class="course-mod_subsection">{name}</span>', modules, 13),
+        'component': 'mod_subsection',
+        'itemid': instance,
+    }
+
+
+def _normal(section_id, name: str, modules: list[dict]) -> dict:
+    return {**section(section_id, name, modules), 'component': None, 'itemid': None}
 
 
 def test_subsection_strips_html_span_and_groups_under_parent():
     sections = [
-        {
-            'id': 109450,
-            'name': 'Example name',
-            'section': 6,
-            'uservisible': True,
-            'modules': [
-                {
-                    'id': 667959,
-                    'name': 'Example Subsection',
-                    'modname': 'subsection',
-                    'customdata': '{"sectionid":"162999"}',
-                }
-            ],
-        },
-        {
-            'id': 162999,
-            'name': '<span class="course-mod_subsection">Example Subsection</span>',
-            'section': 13,
-            'component': 'mod_subsection',
-            'itemid': 718,
-            'modules': [_resource(700001, 'Slides', 'slides.pdf')],
-        },
+        _normal(109450, 'Example name', [_activity(162999)]),
+        _subsection(162999, 'Example Subsection', [_resource(700001, 'Slides', 'slides.pdf')]),
     ]
 
-    files = _builder().get_files_in_sections(sections, {})
+    (file,) = _builder().get_files_in_sections(sections, {})
 
-    assert len(files) == 1
-    assert files[0].section_name == 'Example name_Example Subsection'
-    assert files[0].section_id == 162999
+    assert file.section_path == ('Example name', 'Example Subsection')
+    assert file.section_title == 'Example name / Example Subsection'
+    assert file.section_id == 162999
 
 
-def test_subsection_strips_escaped_html_span():
+def test_section_summary_lies_in_the_subsection_too():
+    subsection = {**_subsection(2, 'Unit A', [_resource(30, 'Notes', 'notes.pdf')]), 'summary': '<p>Read this</p>'}
+
+    files = _builder().get_files_in_sections([_normal(1, 'Module 1', [_activity(2)]), subsection], {})
+
+    assert [file.section_path for file in files] == [('Module 1', 'Unit A')] * 2
+
+
+@pytest.mark.parametrize(
+    ('name', 'cleaned'),
+    [
+        ('<span class="course-mod_subsection">Exercises &amp; more</span>', 'Exercises &amp; more'),
+        ('<span class="course-mod_subsection">a &lt; b <b>c</b></span>', 'a &lt; b <b>c</b>'),
+        ('<span class="course-mod_subsection"></span>', ''),
+        ('Week 3/4 <1\xad2>', 'Week 3/4 <1\xad2>'),
+        ('Topic &amp; Subtopic', 'Topic &amp; Subtopic'),
+        ('The tag <b> and </b>', 'The tag <b> and </b>'),
+        ('<span class="multilang" lang="en">Week 1</span>', '<span class="multilang" lang="en">Week 1</span>'),
+        ('&lt;span class="course-x"&gt;Tags&lt;/span&gt;', '&lt;span class="course-x"&gt;Tags&lt;/span&gt;'),
+        (None, ''),
+        (['Week 1'], ''),
+    ],
+)
+def test_only_the_tag_of_moodle_is_removed_from_a_name(name, cleaned):
+    assert clean_section_name(name) == cleaned
+
+
+@pytest.mark.parametrize(
+    'changes',
+    [
+        pytest.param({'instance': None}, id='section as text'),
+        pytest.param({'instance': None, 'customdata': '{"sectionid":2}'}, id='section as number'),
+        pytest.param({'customdata': ''}, id='empty'),
+        pytest.param({'customdata': 'null'}, id='null'),
+        pytest.param({'customdata': '{}'}, id='no section'),
+        pytest.param({'customdata': '{"sectionid":"99"}'}, id='unknown section'),
+        pytest.param({'customdata': '{"sectionid":"1"}'}, id='section of no subsection'),
+        pytest.param({'customdata': '', 'instance': '718'}, id='instance as text'),
+    ],
+)
+def test_parent_is_found_by_the_section_or_by_the_instance(changes):
+    sections = [_normal(1, 'Week 1', [_activity(2, **changes)]), _subsection(2, 'Exercises', [])]
+
+    assert find_parent_names(sections) == ['', 'Week 1']
+
+
+def test_ids_of_sections_can_be_texts():
+    sections = [_normal('1', 'Week 1', [_activity(2, instance=None)]), _subsection('2', 'Exercises', [])]
+
+    assert find_parent_names(sections) == ['', 'Week 1']
+
+
+@pytest.mark.parametrize(
+    'customdata',
+    [
+        None,
+        [],
+        {'sectionid': 2},
+        '{not json',
+        '[2]',
+        '[' * 100_000,
+        '{"sectionid":"²"}',
+        f'{{"sectionid":"{"9" * 5000}"}}',
+    ]
+    + [f'{{"sectionid":{value}}}' for value in ('null', 'true', '[2]', '2.5', '9' * 5000)],
+    ids=lambda value: str(value)[:20],
+)
+def test_odd_customdata_means_no_parent(customdata):
     sections = [
-        {
-            'id': 1,
-            'name': 'Week 1',
-            'modules': [
-                {
-                    'id': 10,
-                    'name': 'Sub',
-                    'modname': 'subsection',
-                    'customdata': '{"sectionid": 2}',
-                }
-            ],
-        },
-        {
-            'id': 2,
-            'name': '&lt;span class="course-mod_subsection"&gt;Lab Notes&lt;/span&gt;',
-            'component': 'mod_subsection',
-            'modules': [_resource(20, 'Sheet', 'sheet.pdf')],
-        },
+        _normal(1, 'Week 1', [_activity(2, instance=None, customdata=customdata)]),
+        _subsection(2, 'Exercises', []),
     ]
 
-    files = _builder().get_files_in_sections(sections, {})
-
-    assert [file.section_name for file in files] == ['Week 1_Lab Notes']
+    assert find_parent_names(sections) == ['', '']
 
 
-def test_nested_subsections_and_section_summary():
+@pytest.mark.parametrize(
+    'modules', [None, {}, 'text', [None], [[]], [{}], [{'modname': ['subsection'], 'instance': {}}]]
+)
+def test_odd_modules_mean_no_parent(modules):
+    assert find_parent_names([_normal(1, 'Week 1', modules), _subsection(2, 'Exercises', [])]) == ['', '']
+
+
+def test_odd_sections_do_not_hide_the_parent_of_another_one():
+    odd_sections = [None, 'text', [], {}, {'component': 'mod_subsection', 'id': [], 'itemid': {}}]
+    sections = [*odd_sections, _normal(1, 'Week 1', [_activity(2)]), _subsection(2, 'Exercises', [])]
+
+    assert find_parent_names(sections) == [*[''] * len(odd_sections), '', 'Week 1']
+
+
+def test_normal_section_never_gets_a_parent():
+    sections = [_normal(1, 'Week 1', [_activity(2)]), section(2, 'Week 2', [])]
+
+    assert find_parent_names(sections) == ['', '']
+
+
+def test_sections_that_contain_themselves_or_each_other_get_one_level():
     sections = [
-        {
-            'id': 1,
-            'name': 'Module 1',
-            'modules': [{'id': 10, 'name': 'Unit A', 'modname': 'subsection', 'customdata': '{"sectionid":"2"}'}],
-        },
-        {
-            'id': 2,
-            'name': '<span class="course-mod_subsection">Unit A</span>',
-            'component': 'mod_subsection',
-            'modules': [{'id': 20, 'name': 'Deep', 'modname': 'subsection', 'customdata': '{"sectionid":"3"}'}],
-        },
-        {
-            'id': 3,
-            'name': '<span>Deep</span>',
-            'component': 'mod_subsection',
-            'summary': '<p>Read this first</p>',
-            'modules': [_resource(30, 'Notes', 'notes.pdf')],
-        },
+        _subsection(1, 'A', [_activity(1, 1), _activity(2, 2)], instance=1),
+        _subsection(2, 'B', [_activity(1, 1)], instance=2),
     ]
 
-    files = _builder().get_files_in_sections(sections, {})
-
-    assert len(files) == 2
-    assert {file.section_name for file in files} == {'Module 1_Unit A_Deep'}
+    assert find_parent_names(sections) == ['B', 'A']
 
 
-def test_subsection_cycle_and_malformed_customdata_do_not_crash():
+def test_first_parent_wins():
     sections = [
-        {
-            'id': 1,
-            'name': 'Cycle A',
-            'modules': [
-                {'id': 10, 'name': 'Broken', 'modname': 'subsection', 'customdata': '{not json'},
-                {'id': 11, 'name': 'Null', 'modname': 'subsection', 'customdata': None},
-                {'id': 12, 'name': 'B', 'modname': 'subsection', 'customdata': '{"sectionid":"2"}'},
-            ],
-        },
-        {
-            'id': 2,
-            'name': 'Cycle B',
-            'modules': [
-                {'id': 20, 'name': 'A', 'modname': 'subsection', 'customdata': '{"sectionid":"1"}'},
-                _resource(21, 'File', 'file.pdf'),
-            ],
-        },
-        {
-            'id': 3,
-            'name': '<span>Orphan</span>',
-            'component': 'mod_subsection',
-            'modules': [_resource(31, 'Orphan File', 'orphan.pdf')],
-        },
+        _normal(1, 'Week 1', [_activity(3)]),
+        _normal(2, 'Week 2', [_activity(3)]),
+        _subsection(3, 'Exercises', []),
     ]
 
-    files = _builder().get_files_in_sections(sections, {})
-
-    by_section = {file.section_id: file.section_name for file in files}
-    assert by_section[2] == 'Cycle A_Cycle B'
-    assert by_section[3] == 'Orphan'
+    assert find_parent_names(sections) == ['', '', 'Week 1']
 
 
-def test_normal_section_with_non_html_brackets_is_unchanged():
-    sections = [
-        {
-            'id': 1,
-            'name': 'Week 3/4 <1\xad2>',
-            'modules': [_resource(10, 'Lecture', 'lecture.pdf')],
-        },
-        {
-            'id': 2,
-            'name': 'Topic &amp; Subtopic',
-            'modules': [_resource(20, 'Exercise', 'exercise.pdf')],
-        },
+class CourseWithSubsection:
+    def __init__(self, site):
+        self.site = site
+        self.parent, self.name = 'Week 1', 'Exercises &amp; more'
+        self.is_parent_hidden = False
+        self.files_inside = [self.add_resource(502, 'inside.pdf')]
+        self.more_sections = []
+        self.show()
+
+    def add_resource(self, module_id: int, filename: str) -> dict:
+        url = self.site.add_file(f'{module_id}/mod_resource/content/1/{filename}', f'content {module_id}'.encode())
+        return resource_module(module_id, filename, url, filename, len(f'content {module_id}'), 1_700_000_000)
+
+    def show(self) -> None:
+        self.site.ws['core_enrol_get_users_courses'] = []
+        subsection = {**_subsection(12, self.name, self.files_inside), 'summary': '<p>Read this</p>'}
+        parent = _normal(11, self.parent, [self.add_resource(501, 'top.pdf'), _activity(12)])
+        if self.is_parent_hidden:
+            parent['modules'] = []
+        self.site.add_course(101, 'Linear Algebra', [parent, *self.more_sections, subsection])
+
+
+@pytest.fixture
+def course(fake_moodle):
+    return CourseWithSubsection(fake_moodle)
+
+
+@pytest.fixture
+def configured(workdir, fake_moodle):
+    return load_configured(workdir, fake_moodle, download_descriptions=True)
+
+
+def files_on_disk(workdir) -> set[str]:
+    root = workdir / 'Linear Algebra'
+    return {path.relative_to(root).as_posix() for path in root.rglob('*') if path.is_file()}
+
+
+def sync_without_a_change(configured) -> None:
+    changes, failed = sync(*configured)
+    assert (changed_files(changes), failed) == ([], [])
+
+
+INSIDE = 'Week 1/Exercises & more/inside.pdf'
+SUMMARY = 'Week 1/Exercises & more/Section summary.md'
+
+
+def test_sync_puts_the_folder_of_a_subsection_into_that_of_its_parent(course, configured, fake_moodle, workdir):
+    _, failed = sync(*configured)
+
+    assert failed == []
+    assert files_on_disk(workdir) == {'Week 1/top.pdf', INSIDE, SUMMARY}
+    (stored,) = StateRecorder(*configured).get_stored_files()
+    assert {file.section_title for file in stored.files} == {'Week 1', 'Week 1 / Exercises &amp; more'}
+    assert not any('span' in f'{file}' for file in stored.files)
+    sync_without_a_change(configured)
+
+
+def test_slash_in_a_name_makes_no_further_folder(course, configured, workdir):
+    course.parent, course.name = 'Theory 1/2', 'Part 3/4'
+    course.show()
+
+    sync(*configured)
+
+    (path,) = workdir.rglob('inside.pdf')
+    assert len(path.relative_to(workdir / 'Linear Algebra').parts) == 3
+
+
+def test_subsections_and_sections_of_the_same_name_have_folders_of_their_own(course, configured, workdir):
+    course.name = 'Exercises'
+    course.more_sections = [
+        _normal(13, 'Exercises', [course.add_resource(503, 'inside.pdf')]),
+        _normal(14, 'Week 2', [_activity(15, 719)]),
+        _subsection(15, 'Exercises', [course.add_resource(504, 'inside.pdf')], instance=719),
+    ]
+    course.show()
+
+    sync(*configured)
+
+    assert {path for path in files_on_disk(workdir) if path.endswith('inside.pdf')} == {
+        'Week 1/Exercises/inside.pdf',
+        'Exercises/inside.pdf',
+        'Week 2/Exercises/inside.pdf',
+    }
+
+
+@pytest.mark.parametrize(
+    ('options', 'path'),
+    [
+        ({'options_of_courses': {'101': {'create_directory_structure': False}}}, 'inside.pdf'),
+        ({'restricted_filenames': True}, 'Week_1/Exercises_more/inside.pdf'),
+    ],
+)
+def test_options_for_folders_hold_for_subsections(course, fake_moodle, workdir, options, path):
+    sync(*load_configured(workdir, fake_moodle, **options))
+
+    (found,) = workdir.rglob('inside.pdf')
+    assert found.relative_to(workdir).as_posix().partition('/')[2] == path
+
+
+@pytest.mark.parametrize(
+    ('excluded_id', 'files'), [(11, {INSIDE, SUMMARY}), (12, {'Week 1/top.pdf'})], ids=['parent', 'subsection']
+)
+def test_only_the_excluded_section_itself_is_left_out(course, fake_moodle, workdir, excluded_id, files):
+    options = {'options_of_courses': {'101': {'excluded_sections': [excluded_id]}}}
+
+    sync(*load_configured(workdir, fake_moodle, download_descriptions=True, **options))
+
+    assert files_on_disk(workdir) == files
+
+
+def test_subsection_of_a_hidden_parent_lies_in_the_course(course, configured, workdir):
+    course.is_parent_hidden = True
+    course.show()
+
+    sync(*configured)
+
+    assert 'Exercises & more/inside.pdf' in files_on_disk(workdir)
+
+
+def test_choice_of_sections_shows_the_cleaned_name(course, configured):
+    config, opts = configured
+
+    assert fetch_sections(Session(opts, config), 101) == [
+        {'id': 11, 'name': 'Week 1'},
+        {'id': 12, 'name': 'Exercises &amp; more'},
     ]
 
-    files = _builder().get_files_in_sections(sections, {})
 
-    assert [file.section_name for file in files] == ['Week 3/4 <1\xad2>', 'Topic &amp; Subtopic']
+def sync_with_older_version(monkeypatch, configured) -> None:
+    "It knows no parents and no column for them."
+    with monkeypatch.context() as patch:
+        patch.setattr(result_builder, 'clean_section_name', lambda name: name)
+        patch.setattr(result_builder, 'find_parent_names', lambda sections: [''] * len(sections))
+        _, failed = sync(*configured)
+    assert failed == []
+    with closing(sqlite3.connect(StateRecorder(*configured).db_file)) as connection:
+        connection.execute('UPDATE files SET notified = 1')
+        connection.execute('ALTER TABLE files DROP COLUMN parent_section_name')
+        connection.execute('PRAGMA user_version = 5')
+        connection.commit()
+
+
+def test_archive_of_an_older_version_moves_without_a_download(course, configured, fake_moodle, workdir, monkeypatch):
+    sync_with_older_version(monkeypatch, configured)
+    (old_path,) = workdir.rglob('inside.pdf')
+    assert 'span' in old_path.parent.name
+    old_path.write_bytes(b'with notes of the student')
+    fake_moodle.files.clear()
+
+    _, failed = sync(*configured)
+
+    assert failed == []
+    assert not old_path.exists()
+    assert (workdir / 'Linear Algebra' / INSIDE).read_bytes() == b'with notes of the student'
+    # The text is written once more, and the old one stays.
+    assert files_on_disk(workdir) == {'Week 1/top.pdf', INSIDE, SUMMARY, f'{old_path.parent.name}/Section summary.md'}
+    sync_without_a_change(configured)
+    sync_without_a_change(configured)
+
+
+def test_message_about_the_move_contains_no_tag(course, configured, monkeypatch):
+    sync_with_older_version(monkeypatch, configured)
+    sync(*configured)
+
+    (news,) = collect_news(StateRecorder(*configured).changes_to_notify(), configured[0])
+
+    (moved,) = [change for change in news.changes if change.old_place]
+    assert (moved.old_place, moved.section) == ('Exercises &amp; more', 'Week 1 / Exercises &amp; more')
+    assert not any('span' in change.section for change in news.changes)
+
+
+@pytest.mark.parametrize(('attribute', 'folder'), [('parent', 'Intro/Exercises & more'), ('name', 'Week 1/Intro')])
+def test_new_name_of_a_section_moves_its_files(course, configured, fake_moodle, workdir, attribute, folder):
+    sync(*configured)
+    setattr(course, attribute, 'Intro')
+    course.show()
+    fake_moodle.files.clear()
+
+    _, failed = sync(*configured)
+
+    assert failed == []
+    (path,) = workdir.rglob('inside.pdf')
+    assert path.parent == workdir / 'Linear Algebra' / Path(folder)
+    sync_without_a_change(configured)
+
+
+@pytest.fixture
+def forum(fake_moodle):
+    "In a subsection"
+    forum = Forum(fake_moodle, 2)
+    (week,) = fake_moodle.course_contents[101]
+    fake_moodle.course_contents[101] = [
+        _normal(10, 'Week 1', [_activity(12)]),
+        _subsection(12, 'Exercises', week['modules']),
+    ]
+    return forum
+
+
+@pytest.fixture
+def configured_with_forums(workdir, fake_moodle):
+    return load_configured(workdir, fake_moodle, download_forums=True)
+
+
+def full_sync(config, opts):
+    return sync(config, replace(opts, full_sync=True))
+
+
+def folders_of_posts(workdir) -> set[str]:
+    root = workdir / 'Linear Algebra'
+    return {path.relative_to(root).as_posix().partition('/Questions/')[0] for path in root.rglob('*.md')}
+
+
+def test_full_sync_finds_the_saved_posts_of_a_subsection(forum, configured_with_forums, workdir):
+    sync(*configured_with_forums)
+
+    changes, failed = full_sync(*configured_with_forums)
+
+    assert (changed_files(changes), failed) == ([], [])
+    assert folders_of_posts(workdir) == {'Week 1/Exercises'}
+
+
+def test_saved_posts_of_an_older_version_stay_and_get_no_second_copy(
+    forum, configured_with_forums, workdir, monkeypatch
+):
+    sync_with_older_version(monkeypatch, configured_with_forums)
+    (old_folder,) = folders_of_posts(workdir)
+
+    changes, failed = full_sync(*configured_with_forums)
+
+    assert (changed_files(changes), failed) == ([], [])
+    assert folders_of_posts(workdir) == {old_folder}
+
+
+def test_file_of_a_post_that_an_older_version_noted_arrives(forum, configured_with_forums, fake_moodle, workdir):
+    fake_moodle.file_errors[forum.attachment(1)] = file_error('filenotfound')
+    sync(*configured_with_forums)
+    with closing(sqlite3.connect(StateRecorder(*configured_with_forums).db_file)) as connection:
+        ((content,),) = connection.execute('SELECT content FROM pending_files').fetchall()
+        note = json.loads(content)
+        del note['parent_section_name']
+        connection.execute('UPDATE pending_files SET content = ?, next_try = 0', (json.dumps(note),))
+        connection.commit()
+    fake_moodle.file_errors.clear()
+
+    _, failed = sync(*configured_with_forums)
+
+    assert failed == []
+    assert len(list(workdir.rglob('1.pdf'))) == 1

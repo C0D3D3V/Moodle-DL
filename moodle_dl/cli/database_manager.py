@@ -69,7 +69,7 @@ class DatabaseManager:
         print('')
         course = courses[Cutie.select(options=[Log.blue_str(course.fullname) for course in courses])]
 
-        sections = list(dict.fromkeys(file.section_name for file in course.files))
+        sections = list(dict.fromkeys(file.section_title for file in course.files))
         print(question_for_sections)
         print('[You can select with the space bar and confirm your selection with the enter key]')
         print('')
@@ -79,7 +79,7 @@ class DatabaseManager:
         )
         selected_sections = sections if 0 in selected else [sections[number - 1] for number in selected]
 
-        files = [file for file in course.files if file.section_name in selected_sections]
+        files = [file for file in course.files if file.section_title in selected_sections]
         print(question_for_files)
         print('[You can select with the space bar and confirm your selection with the enter key]')
         print('')
