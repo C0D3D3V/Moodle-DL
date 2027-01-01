@@ -9,13 +9,23 @@ from werkzeug import Response
 
 from moodle_dl.core.run_control import RunControl, RunPhase, RunStoppedError
 from moodle_dl.core.session import Session
-from moodle_dl.core.sync import download, is_news_overdue, plan_sync, report_failed_run, send_news, sync
+from moodle_dl.core.sync import (
+    download,
+    find_needed_login,
+    is_news_overdue,
+    plan_sync,
+    report_failed_run,
+    send_news,
+    sync,
+)
 from moodle_dl.database import StateRecorder
 from moodle_dl.downloader.download_service import DownloadService
 from moodle_dl.moodle.always_skip import always_skip_key
+from moodle_dl.moodle.login_guard import FileElsewhereError
 from moodle_dl.moodle.moodle_service import MoodleService
 from moodle_dl.moodle.result_builder import ResultBuilder
 from moodle_dl.notifications.telegram.telegram_service import TelegramService
+from moodle_dl.types import TaskStatus
 from tests.conftest import changed_files, load_configured
 from tests.fake_moodle import FakeMoodle, add_course_with_two_files, file_error, moodle_error, resource_module, section
 from tests.waiting import LIMIT_SECONDS, wait_to_be_cancelled, wait_until, wait_until_async
@@ -540,6 +550,63 @@ def test_a_stop_does_not_wait_for_the_check_of_the_login(new_session, workdir, s
     site.ws['core_webservice_get_site_info'] = account
     site.ws[refused] = answer
     check_that_the_next_sync_completes_it(session, workdir)
+
+
+class LedAwayTask:
+    "A download that was refused because its server led elsewhere"
+
+    sends_token = True
+
+    def __init__(self, session):
+        self.opts = session.opts
+        self.opts.token = session.config.get_token()
+        self.status = TaskStatus()
+        self.status.error = FileElsewhereError('learn.example')
+
+
+@pytest.mark.parametrize('is_stopped_before', [True, False])
+def test_after_a_stop_nobody_waits_for_the_question_whether_the_moodle_has_moved(
+    new_session, monkeypatch, is_stopped_before
+):
+    session, control = new_session(), RunControl()
+    is_asked, may_answer = threading.Event(), threading.Event()
+
+    def stay_silent(_service):
+        is_asked.set()
+        may_answer.wait(LIMIT_SECONDS)
+
+    monkeypatch.setattr(MoodleService, 'check_that_login_is_valid', stay_silent)
+    failed = [LedAwayTask(session)]
+    results = []
+    thread = threading.Thread(
+        target=lambda: results.append(asyncio.run(find_needed_login(session, failed, control))), daemon=True
+    )
+    if is_stopped_before:
+        control.request_stop()
+    thread.start()
+    if not is_stopped_before:
+        assert is_asked.wait(LIMIT_SECONDS)
+        control.request_stop()
+
+    thread.join(LIMIT_SECONDS / 2)
+
+    try:
+        assert results == [(None, failed)]
+        assert is_asked.is_set() is not is_stopped_before
+    finally:
+        may_answer.set()
+
+
+def test_a_stop_after_the_answer_does_not_cancel_what_follows():
+    control = RunControl()
+
+    async def ask_and_go_on():
+        answer = await control.ask(lambda: 'answer')
+        control.request_stop()
+        await asyncio.sleep(0)
+        return answer
+
+    assert asyncio.run(ask_and_go_on()) == 'answer'
 
 
 def test_a_stop_during_the_comparison_ends_the_scan_before_the_next_step(new_session, workdir, monkeypatch):

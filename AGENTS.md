@@ -130,7 +130,8 @@ and use a web service function instead of scraping HTML whenever one exists.
 ## 6. Git: branches, commits, merges and pushes
 
 The maintainer allows agents working on a ticket in this repository to create branches, commit, merge
-and push to `origin`, as follows. This is a standing permission for ticket work; it covers nothing else.
+and push to `origin`, as follows. This is a standing permission for ticket work and for
+pull requests of contributors in the `contributor-prs` skill; it covers nothing else.
 
 1. **One branch per ticket.** Start every ticket on a new branch from the current local `main`:
    `git switch -c t-025-login main` (ticket id plus a short slug). Never work on `main` directly.
@@ -138,7 +139,7 @@ and push to `origin`, as follows. This is a standing permission for ticket work;
    have a branch for each stage.
 2. **Commit properly.** Small, coherent commits, each one green (`uv run python scripts/ci.py` or at
    least `--fast` while iterating; the full gate before the last commit). Message: `T-025: <what changed>`,
-   one ticket id per commit, without a `Co-Authored-By` line or other attribution. Stage files by name;
+   one ticket id per commit (`PR 325: ...` on a contributor's branch without a ticket), without a `Co-Authored-By` line or other attribution. Stage files by name;
    never commit `plan/`, `log/`, `reference/`, downloaded material, config files with tokens or
    screenshots of real data.
 3. **Merge into `main` when the ticket is done** (Definition of Done met): if `main` moved, merge `main`
@@ -150,16 +151,19 @@ and push to `origin`, as follows. This is a standing permission for ticket work;
    unmerged with green commits and note its name in the ticket log and `plan/STATUS.md`. The next agent
    continues on that branch.
 5. **Push only ticket branches.** An implementing agent may push its own ticket branch
-   (`git push -u origin t-025-login`). Nobody but the maintainer pushes `main`. Before every push, check the
+   (`git push -u origin t-025-login`). If a contributor allows no edits, the session of the `contributor-prs` skill may push a
+   branch `pr-325` with the commits of the contributor and open a pull request for it. Nobody but the maintainer pushes `main`. Before every push, check the
    new commits for closing keywords (`fixes`, `closes`, `resolves` before an issue number): issues close
    only after a release. When the maintainer pushed or a pull request was merged, look at the CI runs
    (`gh run list --branch main`); a red run is fixed like a red gate.
 6. **Never rewrite or discard history:** no force push, no pushing tags, no push to a remote other than
-   `origin`, no `reset --hard`, no rebase of `main` or of a pushed branch, no
+   `origin` (one exception: the session of the `contributor-prs` skill, never one of its agents, pushes to the head branch of an
+   open pull request against this repository, if `maintainerCanModify` is true, after the review and a green gate, without force
+   and to no other branch of the fork), no `reset --hard`, no rebase of `main` or of a pushed branch, no
    amending of pushed or merged commits, no deleting unmerged branches (local or on `origin`), no
    `git clean` of untracked files you did not create.
 7. **Issues and pull requests: only the orchestrator, and only like this.** The orchestrator (the
-   `orchestrate` skill, or the maintainer's own session) may comment on issues and pull requests, edit and
+   `orchestrate` or `contributor-prs` skill, or the maintainer's own session) may comment on issues and pull requests, edit and
    close them, and open a pull request for a ticket branch. Implementing agents, reviewers and the
    unattended loop only read.
    - A pull request for a ticket branch exists so that the CI and the maintainer can check the branch before
@@ -173,9 +177,12 @@ and push to `origin`, as follows. This is a standing permission for ticket work;
    - A pull request is closed when `main` already contains what it changes (for example a Dependabot PR
      after the dependency was updated), with a comment that names the commit. A contributor's pull
      request is closed only when the maintainer said so for this pull request.
+   - Nobody asks a contributor for changes. The `contributor-prs` skill makes them on the branch of the contributor, keeps
+     the commits that are there, and says in one comment what was changed and why. Foreign code is read before it runs.
 8. **Nothing else goes to GitHub.** Agents never open issues, never merge a pull request without the
-   maintainer's ok (rule 7), never review one on GitHub, never create releases or tags, never rerun or start workflows and never change repository
-   settings or secrets. Releases are the maintainer's.
+   maintainer's ok (rule 7), never review one on GitHub, never create releases or tags, never rerun or start workflows (one exception: the `contributor-prs` skill
+   allows the waiting CI of a contributor's commit that it has read, only with its script `approve-ci.sh`) and never change
+   repository settings or secrets. Releases are the maintainer's.
 
 ## See also
 

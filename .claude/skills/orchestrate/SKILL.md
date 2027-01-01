@@ -258,6 +258,9 @@ merged tickets with their merge commit,
 tickets left on their branch with the reason, new tickets with the user's ok, proposals without an answer, open questions for the maintainer,
 whether Fable was asked and what it said, and the CI state of `main` after the last merge.
 
+Last, look for open pull requests of other contributors (`gh pr list`, without bots and our own branches). Name them with one sentence each, and say that the
+[contributor-prs](../contributor-prs/SKILL.md) skill brings them to a merge, in a new session with `/contributor-prs`. They are not reviewed in this run.
+
 ## GitHub
 
 The orchestrator may comment on, edit and close issues and pull requests and open pull requests for ticket
@@ -274,8 +277,8 @@ branches under AGENTS.md section 6 rule 7; implementers and reviewers never do.
   with the next release (leave it open). After a release that contains it, close it with the version.
 - A reporter is asked for details (logs, Moodle version, the module) when a ticket cannot go on without
   them; the question goes into the ticket log too.
-- Every comment ends with `(Written by an AI agent for the maintainer.)`. Contributor PRs and anything
-  else not listed here: only when the user says so for that issue or pull request.
+- Every comment ends with `(Written by an AI agent for the maintainer.)`. Contributor PRs belong to the
+  [contributor-prs](../contributor-prs/SKILL.md) skill. Anything else not listed here: only when the user says so for that issue or pull request.
 
 ## Special cases
 

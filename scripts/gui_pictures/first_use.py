@@ -326,6 +326,13 @@ class _FirstUse:
             self.camera.take_dialog(
                 lambda: page._ask_about_another_account(login, print, print), 'login-another-account'
             )
+        if self.camera.wants('login-moodle-moved'):
+            self.show_ways()
+            login = CheckedLogin(parse_address(SHOWN_ADDRESS), '', None, 1, 1, True, 'Robin Example')
+            old_site = parse_address('https://moodle.old-uni.example/')
+            self.camera.take_dialog(
+                lambda: page._ask_about_former_moodle(login, old_site, True, print, print), 'login-moodle-moved'
+            )
 
     def look_at_the_logins_in_a_browser(self) -> None:
         "Without web pages, which would not be drawn here."
@@ -731,6 +738,10 @@ class _FirstUse:
         self.page._show_preview()
         self.camera.take(self.window, 'folder-followed')
         self.page._has_followed_folder = False
+        self.page._has_followed_moodle = True
+        self.page._show_preview()
+        self.camera.take(self.window, 'moodle-followed')
+        self.page._has_followed_moodle = False
         plan = self.page._plan
         files = [file for course in self.page._preview_model.get_remaining_courses() for file in course.files]
         self.page._plan = dataclasses.replace(plan, files_to_move=tuple(files))

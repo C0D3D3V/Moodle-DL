@@ -89,6 +89,7 @@
     "waiting-to-download": "Download waits",
     "list-replaced": "List was replaced",
     "folder-followed": "Folder was moved",
+    "moodle-followed": "Moodle has a new address",
     "cancelled": "Cancelled"
   },
   "courses": {
@@ -164,6 +165,7 @@
     "delete-channel": "Delete a channel?",
     "log-out": "Log out?",
     "login-another-account": "Another account",
+    "login-moodle-moved": "The Moodle has another address",
     "login-old-cookies": "Old cookies can not be deleted",
     "log-out-failed": "The log out failed",
     "unreadable-settings": "Settings not readable",

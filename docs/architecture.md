@@ -29,6 +29,7 @@ moodle_dl/
   file_naming.py          L0  how names on Moodle become names of files and folders
   answer_store.py         L1  AnswerStore: table remembered_answers in moodle_state.db, outside the schema version
   left_out_courses.py     L1  courses that Moodle does not give to a run, and the table left_out_courses with what the user knows of them
+  moved_database.py       L1  gives all entries of moodle_state.db the new address of the Moodle, after a copy
   sqlite_transaction.py   L0  commit, roll back and close, for all three
   moodle/                 L1  Moodle web service client and content discovery
     request_helper.py         REST calls (sync requests and async aiohttp), retries, error parsing
@@ -45,6 +46,7 @@ moodle_dl/
     places_of_saved_posts.py  finds saved posts that Moodle lists again under another name or id
     same_named_events.py      keeps events with the same time and name apart
     event_addresses.py        the address of an event, with its start and id
+    former_addresses.py       writes the addresses of a Moodle that has moved in the way of today
     html_addresses.py         finds the addresses in the tags of a text
     unfinished_html.py        ends what a page starts and never ends, before it is converted
     embedded_files.py         each file that a text shows arrives once, also in archives of older versions
@@ -129,7 +131,7 @@ and after that `gui/start_error.py` shows it.
 
 1. `main.py` parses options into `MoodleDlOpts`, loads `config.json` (`Session.load_config()`), takes the
    lock of the run in the misc files folder and calls `sync()` in `core/sync.py`, which does the steps 2 to 4.
-2. `plan_sync()` opens the database, connects and calls `MoodleService.fetch_state()`:
+2. `plan_sync()` follows a move of the Moodle, opens the database, connects and calls `MoodleService.fetch_state()`:
    - `core_webservice_get_site_info` -> user id and Moodle version (or taken from the config);
    - optionally `tool_mobile_get_autologin_key` -> session cookie;
    - `core_enrol_get_users_courses` (+ `core_course_get_courses_by_field` for public courses), course
@@ -148,6 +150,7 @@ and after that `gui/start_error.py` shows it.
    - `ResultBuilder` turns sections, modules, descriptions, mod results and links found in HTML into
      a flat `Course.files` list of `File` objects. A file of Moodle that a text shows or links becomes an
      `embedded_file`;
+   - after a move, `take_over_texts_before_a_move()` finds texts that differ only by the address of the Moodle;
    - in a full sync (`MoodleDlOpts.full_sync`), the mods ignore the last timestamps and read everything;
    - `use_places_of_saved_posts()` gives posts that Moodle lists again the names they have in the archive, in a normal sync only
      those whose entry has the instance id of the forum;
@@ -240,6 +243,24 @@ about work in the folder, so an open window never holds up cron. A start from th
 
 **Public courses** (`core/public_courses.py`). `parse_question()` recognises a name, an address or a number, `find_courses()` asks Moodle, and `check_public_course()` asks for the content before
 `ConfigHelper.add_public_course()` saves. None of them saves by itself, so a window that is closed during a check adds nothing. The window (`AddPublicCourseDialog`) and `cli/public_courses.py` use the same functions.
+
+**A moved Moodle** (`core/moved_moodle.py`). Only the student knows whether another address is still the same Moodle, so nothing is guessed. After the check of a login at
+another address with the same user id, `find_former_moodle()` (`core/login.py`) finds out whether the folder has only entries of the old address, and the front end asks. A "yes" is
+written together with the login, as `moodle_moved_from` in `config.json`. `plan_sync()` calls `follow_moved_moodle()` before it asks the Moodle anything, under the lock of the run, so a scan
+never goes on without the move, and a failure is one of the scan. In one transaction, after a copy of the database (`moodle_state.before_move_<date>.db`), `change_address()` writes the new address into:
+- `files`: the address, and the name of a link in a text, which is its address;
+- `pending_files`: the same two fields;
+- `remembered_answers`: the site, and the addresses of files inside of the answers. If an answer is there for both addresses, the new one counts and the old one goes.
+
+Links that are always skipped get the new address in `config.json`. `saved_error_answers` and `left_out_courses` have no address. Cookies belong to the old host and stay as useless as they are, the files on the disk
+are not touched. The hash of a text can not be changed, because the text is not stored. So the table `former_addresses` keeps where the Moodle was, and
+`take_over_texts_before_a_move()` compares each listed text also as it was at each former address. Links in texts that still have a former address count as links to the present one. An older version of
+Moodle-DL ignores the table.
+
+If only the scheme or `www.` changes, it is the same Moodle (`is_same_moodle()`), so nobody is asked: `save_checked_login()` writes the note by itself if the user id is not another one. Such a move never takes another one back.
+
+A login back at a former address takes the move back: it is no longer a former one, and the address that the files leave does not become one, because links to another Moodle would lead to the own one after a wrong "yes".
+The table also has the last remembered answer from before each move. Later ones are deleted on the way back, because another Moodle with the same ids could have given them. If somebody logs in elsewhere during a move, the note in `config.json` then names the address that the files have now.
 
 **A moved folder** (`core/moved_folder.py`). `saved_to` has whole paths, and config.json can have them too. Before each scan of the window and each command, `find_move()` looks
 at the files whose path is not in the folder for the downloads. Nothing remembers the old folder: the end of an old path that leads to a file here (at least the course folder and the

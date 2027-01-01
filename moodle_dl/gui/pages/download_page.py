@@ -16,7 +16,7 @@ from moodle_dl.core.run_lock import RunLockedError, check_that_no_run_is_going_o
 from moodle_dl.core.session import Session
 from moodle_dl.core.skipping import always_skip, identify, skip_this_time, stop_skipping
 from moodle_dl.core.sync import SyncPlan
-from moodle_dl.failures import RunFailureKind, classify_failed_run, describe_failed_run
+from moodle_dl.failures import ArchiveNotMovedError, RunFailureKind, classify_failed_run, describe_failed_run
 from moodle_dl.gui.accessibility import announce, prefers_reduced_motion
 from moodle_dl.gui.dialogs.confirm import confirm, tell
 from moodle_dl.gui.dialogs.full_scan import ask_for_full_scan
@@ -110,7 +110,7 @@ class DownloadPage(QWidget):
         # Its own worker still sends news of an earlier run, and the download waits for that.
         self._waits_for_itself = False
         # The scan has found the folder in another place. Said once, with the result of the scan.
-        self._has_followed_folder = False
+        self._has_followed_folder = self._has_followed_moodle = False
         # The answers to a move that is not clear
         self._uses_files_here = False
         self.keeps_old_paths = False
@@ -323,6 +323,13 @@ class DownloadPage(QWidget):
         self._show_buttons(self.stop_scan_btn)
         self._report_state(details if self._is_list_replaced else '')
 
+    def _show_moving_to_new_address(self) -> None:
+        self.panel.show_state('loader-circle', 'accent', self.tr('Your files are getting the new address...'), '')
+        self.empty_state.show_reason(
+            'loader-circle', 'accent', self.tr('One moment'), self.tr('Then the scan goes on by itself.')
+        )
+        self._report_state()
+
     def _show_waiting_for_the_last_run(self) -> None:
         self.panel.show_state(
             'clock',
@@ -390,8 +397,12 @@ class DownloadPage(QWidget):
             self.tr('The full scan did not work') if is_full else self.tr('The scan did not work'),
             details,
         )
+        technical_cause = error.__cause__ if isinstance(error, ArchiveNotMovedError) else error
         self.empty_state.show_reason(
-            'circle-alert', 'error', self.tr('Your files on this computer are not changed'), describe_failed_run(error)
+            'circle-alert',
+            'error',
+            self.tr('Your files on this computer are not changed'),
+            describe_failed_run(technical_cause),
         )
         self._show_list(False)
         self.progress_bar.hide()
@@ -512,6 +523,11 @@ class DownloadPage(QWidget):
                 'Your folder is in another place now. Moodle-DL has adjusted to that, your files are unchanged.'
             )
             self.panel.show_details(f'{self.panel.details.text()} {sentence}')
+        if self._has_followed_moodle:
+            sentence = self.tr(
+                'Your Moodle has a new address now. Moodle-DL has adjusted to that, your files are unchanged.'
+            )
+            self.panel.show_details(f'{self.panel.details.text()} {sentence}')
         if self.left_out_courses_message.isHidden():
             # Only the end of a scan reads it out loud.
             self.left_out_courses_message.show_courses(self._left_out_courses, is_announced=False)
@@ -588,7 +604,7 @@ class DownloadPage(QWidget):
         """
         if self._phase in (Phase.PREVIEW, Phase.DOWNLOADING, Phase.NOTIFYING, Phase.DONE):
             # The list before has said it.
-            self._has_followed_folder = False
+            self._has_followed_folder = self._has_followed_moodle = False
         if self._phase in (Phase.WAITING_TO_SCAN, Phase.WAITING_TO_DOWNLOAD):
             # It begins with the new login.
             self.login_needed_message.clear()
@@ -612,7 +628,7 @@ class DownloadPage(QWidget):
         self._skipped_this_time.clear()
         self._is_list_replaced = False
         if self._phase in (Phase.PREVIEW, Phase.DONE):
-            self._has_followed_folder = False
+            self._has_followed_folder = self._has_followed_moodle = False
         self._scan(is_full)
 
     def _scan(self, is_full: bool) -> None:
@@ -659,6 +675,8 @@ class DownloadPage(QWidget):
             ),
             {
                 'moved_folder_followed': self._on_moved_folder_followed,
+                'moved_moodle_found': self._show_moving_to_new_address,
+                'moved_moodle_followed': self._on_moved_moodle_followed,
                 'move_is_unclear': self._on_move_unclear,
                 'fetch_finished': self._on_fetch_finished,
                 'folder_is_busy': lambda error: self._wait(Phase.WAITING_TO_SCAN, error),
@@ -669,8 +687,8 @@ class DownloadPage(QWidget):
         )
 
     def _drop_scan(self) -> None:
-        "The paths in the database can already lead to the new folder, and the next scan would not notice that."
-        self._workers.drop(still_heard=('moved_folder_followed',))
+        "The database can already have the new folder or address, and the next scan would not notice that."
+        self._workers.drop(still_heard=('moved_folder_followed', 'moved_moodle_followed'))
 
     def _is_second_click(self) -> bool:
         "Of a double click that started the scan: a button that stops it now stands in the same place."
@@ -731,6 +749,11 @@ class DownloadPage(QWidget):
 
     def _on_moved_folder_followed(self) -> None:
         self._has_followed_folder = True
+
+    def _on_moved_moodle_followed(self, has_changed: bool) -> None:
+        self._has_followed_moodle = self._has_followed_moodle or has_changed
+        if self._phase == Phase.SCANNING:
+            self._show_scanning()
 
     def _on_move_unclear(self, move: Move) -> None:
         self.unsetCursor()
@@ -1288,7 +1311,7 @@ class DownloadPage(QWidget):
         self._plan = None
         self._skipped_this_time.clear()
         self._is_list_replaced = False
-        self._has_followed_folder = False
+        self._has_followed_folder = self._has_followed_moodle = False
         self._uses_files_here = False
         self._preview_model.set_data([], [])
         self._reported_failure = None

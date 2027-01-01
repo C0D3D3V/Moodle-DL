@@ -644,10 +644,10 @@ msgstr "Dein Moodle ist wahrscheinlich umgezogen"
 
 #: moodle_dl/notifications/message_builder.py
 #, python-brace-format
-msgid "Your Moodle is now probably at {host}. Nothing was sent there, so Moodle-DL finds no new files."
+msgid "Your Moodle is now probably at {host}. Nothing was sent there, so Moodle-DL finds no new files. Your files stay."
 msgstr ""
 "Dein Moodle ist jetzt wahrscheinlich unter {host}. Dorthin wurde nichts gesendet, deshalb findet Moodle-DL keine "
-"neuen Dateien."
+"neuen Dateien. Deine Dateien bleiben."
 
 #: moodle_dl/notifications/message_builder.py
 #, python-brace-format
