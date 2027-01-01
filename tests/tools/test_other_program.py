@@ -13,9 +13,10 @@ def test_a_sign_that_can_not_be_opened_yet_is_waited_for(tmp_path, monkeypatch):
     read_text = Path.read_text
 
     def refuse_at_first(path, *args, **kwargs):
-        if path.name == 'pid' and path.exists() and refusals:
+        text = read_text(path, *args, **kwargs)
+        if path.name == 'pid' and refusals:
             raise refusals.pop()
-        return read_text(path, *args, **kwargs)
+        return text
 
     monkeypatch.setattr(Path, 'read_text', refuse_at_first)
     program = OtherProgram(tmp_path / 'signs', 'say_ready()\nwait_for_the_end()')

@@ -30,6 +30,7 @@ from moodle_dl.cli import (
     init_config,
 )
 from moodle_dl.cli.moved_folder import UnclearFolderError, follow_moved_folder
+from moodle_dl.cli.public_courses import add_public_courses, remove_public_courses
 from moodle_dl.config import ConfigHelper
 from moodle_dl.core.errors import LoginNeededError
 from moodle_dl.core.moved_folder import UnreadableDatabaseError
@@ -98,6 +99,10 @@ def _run_chosen_wizard(config: ConfigHelper, opts: MoodleDlOpts) -> bool:
     "@return: False if the options ask for no wizard"
     if opts.add_all_visible_courses:
         ConfigWizard(config, opts).interactively_add_all_visible_courses()
+    elif opts.add_public_courses is not None:
+        add_public_courses(config, opts)
+    elif opts.remove_public_courses is not None:
+        remove_public_courses(config, opts)
     elif opts.change_notification_mail:
         NotificationsWizard(config, opts).interactively_configure_mail()
     elif opts.change_notification_telegram:
@@ -378,6 +383,28 @@ def get_parser():
         default=False,
         action='store_true',
         help='Add all courses visible to the user to the configuration file.',
+    )
+
+    group.add_argument(
+        '--add-public-course',
+        dest='add_public_courses',
+        metavar='COURSE',
+        default=None,
+        action='append',
+        help=(
+            'Add a public course, which is a course that you can open without being enrolled. COURSE is its number, its'
+            ' address or a part of its name. It is checked before it is saved. Can be given several times.'
+        ),
+    )
+
+    group.add_argument(
+        '--remove-public-course',
+        dest='remove_public_courses',
+        metavar='NUMBER',
+        default=None,
+        type=int,
+        action='append',
+        help='Do not download this public course any more. Its files stay. Can be given several times.',
     )
 
     group.add_argument(

@@ -174,6 +174,7 @@ class MainWindow(QMainWindow):
         for page in (self.download_page, self.config_page):
             page.login_needed_message.new_login_wanted.connect(self._on_new_login_wanted)
         self.download_page.course_choice_wanted.connect(self._on_course_choice_wanted)
+        self.download_page.public_course_wanted.connect(self._on_public_course_wanted)
         self.config_page.config_saved.connect(self.download_page.invalidate)
         self.settings_page.config_saved.connect(self.download_page.invalidate)
         self.config_page.config_saved.connect(self._show_hint_about_updates)
@@ -397,6 +398,10 @@ class MainWindow(QMainWindow):
     def _on_course_choice_wanted(self) -> None:
         self._navigate(self.PAGE_CONFIG)
         self.config_page.show_course_choice()
+
+    def _on_public_course_wanted(self, course_id: int) -> None:
+        self._navigate(self.PAGE_CONFIG)
+        self.config_page.show_public_course(course_id)
 
     def _on_logout(self) -> None:
         """Log out: clear tokens, disable navigation, return to login page."""

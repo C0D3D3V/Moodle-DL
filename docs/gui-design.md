@@ -36,7 +36,7 @@ A rule belongs here only if a later change can break it. It says what holds now 
 6. **Everything works with the keyboard, everything has a name.** The focus can always be seen and is never lost when something disappears.
 7. **One direction to scroll.** Each page is checked at 800 x 600 with a font of 200 percent in German. If two columns do not fit, they become one.
 8. **Calm.** Things move only after an action of the user. Messages stand on the page, a window opens only for a decision, for a list of its own (Missing files, or what
-   failed in a download), for the options of one thing (a course), or for what the user has to see before going on.
+   failed in a download), for the options of one thing (a course), to find something (a public course), or for what the user has to see before going on.
 9. **Colours, sizes and gaps only from `gui/theme.py`,** components from section 4. A new look needs a new kind there.
 10. **The window offers the action itself:** it never tells the student to change, rename or delete a file by hand if the program can do it.
 11. **An error says what happened, what stays safe and what to do next.** Technical details come last. The advice fits the reason and never leads into the same error.
@@ -147,14 +147,15 @@ courses and the forms of the channels are compared in another way, and controls 
 | buttons beside each other, or below each other if there is no room | `FlowRow` | |
 | an icon, texts and buttons in a bar or card | `TextWithButtons` | |
 | a list of rows with controls | `RowKeys`, so that Tab stops only at one row | thousands of rows |
+| a public course in a list | `PublicCourseRow`: name, number, a state if there is something to say, and buttons that always do something. `PublicCoursesList` shows the chosen ones below the own courses | a course with a tick: `CourseRow` |
 | a list of files | `FileTable` on the page Download, `StoredFilesDialog` for files on the disk | |
 | a page before the login | `WelcomeFrame` (Folder, address, ways of the login): the welcome at the left, the form at the right, in a narrow window only the form | the pages for a token or a browser, they need the whole width |
 
 ### Parts that exist once
 
 Change them where they are, and do not build a second one: `SideNavigation`, `RunPanel` (what the run does now), `SkipBar`, `CourseRow`, `ChannelList`, `ChannelPanel` (a
-new channel only adds its fields), `UpdatesSection`, `FolderCard`, `MoodleCard`, `CourseOptionsDialog`, `MissingFilesDialog`, `OldFilesDialog`, and the messages
-`LoginNeededMessage` (every page that asks Moodle), `FfmpegHint`, `UnencryptedMessage`, `LeftOutCoursesMessage` (courses that did not arrive) and `UpdateMessage`.
+new channel only adds its fields), `UpdatesSection`, `FolderCard`, `MoodleCard`, `CourseOptionsDialog`, `AddPublicCourseDialog`, `MissingFilesDialog`, `OldFilesDialog`,
+and the messages `LoginNeededMessage` (every page that asks Moodle), `FfmpegHint`, `UnencryptedMessage`, `LeftOutCoursesMessage` (courses left out) and `UpdateMessage`.
 
 A window with a form or a list has a `headline` at the top, `SPACE_LARGE` around everything, the action at the lower right and a parent, and is opened with
 `run_dialog()`. It has a smallest size and is never higher than the screen, and a form stands in a `PageScroll` (a list scrolls itself), so that the buttons stay in
@@ -180,6 +181,7 @@ The token is "the key to your account", "der Schlüssel zu deinem Konto", except
 | On / Off / Paused | An / Aus / Pausiert | states of a channel. Off: not set up. Paused: the data stay, nothing is sent |
 | Pause / Turn on | Pausieren / Einschalten | never "turn off", because the data stay |
 | Send a test / Delete data... | Test senden / Daten löschen... | |
+| Add public course... / Remove / Undo | Öffentlichen Kurs hinzufügen... / Entfernen / Rückgängig | to remove takes something out of a list and keeps its files, so it has the icon "x" and asks nothing. Only "delete" deletes |
 | Missing files / Outdated copies | Fehlende Dateien / Veraltete Kopien | gone from the disk / old versions that are still there. A failed download is neither, except a video that is loaded only once because teachers see each view |
 | Teachers see a view, and the activity may count as completed | Lehrende sehen einen Aufruf, und die Aktivität kann als abgeschlossen gelten | wherever an option leaves a trace on Moodle |
 | Copy a text for the support | Text für den Support kopieren | |
@@ -252,6 +254,8 @@ for types, sizes and websites, and how the program works, are under Settings. A 
 - Here a tick means "download". The question what happens with a new course stays below the list, however many courses there are.
 - While no course is loaded, the middle of the page says why, and a button there or at the top loads them again. If the list is there, a line above it says so.
 - A choice without a course can be saved, and a warning says what it means.
+- Public courses stand below the own ones, with "Remove" in place of the tick, because an unticked one would have no place in the settings. Adding and removing save at
+  once, without the unsaved ticks. Removing asks nothing: it deletes no file, and "Undo" stands below the list. A course is saved only after Moodle gave its content.
 - Every option that leaves a view that teachers can see stands in one coloured box, whose title says so before the click. A new one goes in there. Another risk, like the
   one of open quiz attempts, stays beside its option, in a visible sentence that begins with "Risk:".
 - Options are check boxes in two columns, those in the coloured box in one. Each has a sentence, if its name does not say it all. On every page, an option that only

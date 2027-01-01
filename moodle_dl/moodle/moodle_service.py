@@ -17,6 +17,7 @@ from moodle_dl.file_naming import FileNaming
 from moodle_dl.left_out_courses import (
     LeftOutCourse,
     LeftOutCourseStore,
+    PublicCourseStore,
     Reason,
     whole_list_is_refused,
 )
@@ -30,7 +31,7 @@ from moodle_dl.moodle.core_handler import (
     is_refusal_of_moodle,
 )
 from moodle_dl.moodle.embedded_files import settle_embedded_files
-from moodle_dl.moodle.error_answers import REFUSED_ACCESS, UNKNOWN_TOKEN
+from moodle_dl.moodle.error_answers import NO_ACCESS_TO_THE_COURSE, REFUSED_ACCESS, UNKNOWN_TOKEN
 from moodle_dl.moodle.former_addresses import FormerAddresses
 from moodle_dl.moodle.mods import (
     ALL_MODS,
@@ -66,8 +67,6 @@ _LABEL = r'[^\s\x00-,./:-@\[-^`{-\x7f]+'
 _HOST_NAME = re.compile(rf'{_LABEL}(\.{_LABEL})*\.?')
 # Moodle creates tokens with 32 letters and digits.
 _MIN_TOKEN_LENGTH = 32
-# The course is hidden, or the user would have to enrol in it first.
-_NO_ACCESS_TO_THE_COURSE = 'errorcoursecontextnotvalid'
 
 
 def _in_the_order_of_moodle(changes: list[Course], courses: list[Course]) -> list[Course]:
@@ -79,7 +78,7 @@ def _in_the_order_of_moodle(changes: list[Course], courses: list[Course]) -> lis
 def _describe_failed_course(course_id: int, error: Exception, is_own: bool = False, name: str = '') -> LeftOutCourse:
     if is_fault_of_the_server(error):
         reason = Reason.SERVER_FAILS
-    elif getattr(error, 'error_code', '') == _NO_ACCESS_TO_THE_COURSE and not is_own:
+    elif getattr(error, 'error_code', '') == NO_ACCESS_TO_THE_COURSE and not is_own:
         reason = Reason.NO_ACCESS
     else:
         reason = Reason.NO_CONTENT
@@ -240,12 +239,7 @@ class MoodleService:
 
     def _find_saved_name(self, course_id: int, database: StateRecorder) -> str:
         "@return: Empty if there is none"
-        original_name = self.config.get_options_of_course(course_id).get('original_name')
-        return (
-            self.config.get_own_name_of_course(course_id)
-            or (original_name.strip() if isinstance(original_name, str) else '')
-            or database.get_name_of_course(course_id)
-        )
+        return self.config.get_saved_name_of_course(course_id) or database.get_name_of_course(course_id)
 
     def connect(self) -> tuple[CoreHandler, int]:
         """
@@ -330,8 +324,8 @@ class MoodleService:
         """
         Fetch the current status of the configured Moodle account and compare it with the last known state
         It does not download the files. The known state changes only for activities that a teacher hid and shows
-        again, and for notes: of files that turn out to be saved, of missing events, see same_named_events.py, and of
-        always skipped files, see pending_files.py.
+        again, and for notes: of files that turn out to be saved, of missing events, see same_named_events.py, of always
+        skipped files, see pending_files.py, and of public courses, see PublicCourseStore.
         @param keep_always_skipped: Also return the files in always_skip_files, for a preview that can restore them
         @param connection: What connect() has returned, if it was already called
         @return: List with detected changes between the new and old state
@@ -361,6 +355,9 @@ class MoodleService:
         ids_to_ask_alone = left_out_courses.load_ids_to_ask_alone()
         courses = await wait_for_blocking_call(
             lambda: self.get_courses_list(core_handler, user_id, naming, ids_to_ask_alone)
+        )
+        removed_public_ids = PublicCourseStore(database.db_file).update(
+            self.scanned_courses.public_ids, self.scanned_courses.listed_ids
         )
 
         async with request_helper.connections:
@@ -420,7 +417,9 @@ class MoodleService:
         changes = self.add_options_to_courses(changes)
         scanned = self.scanned_courses
         reported_ids = {course.course_id for course in scanned.left_out} | set(scanned.ids_without_an_answer)
-        changes = self.filter_courses(changes, self.config, are_cookies_valid, courses, reported_ids)
+        changes = self.filter_courses(
+            changes, self.config, are_cookies_valid, courses, reported_ids | removed_public_ids
+        )
         changes = remove_files_that_would_log_a_view(
             changes, moodle_url, view_logging_mods, are_cookies_valid, database
         )
@@ -465,7 +464,7 @@ class MoodleService:
         @param config: ConfigHelper to obtain all the different filter configs
         @param are_cookies_valid: Whether links that need a Moodle cookie can be downloaded
         @param courses_list: A list of all courses that are available online
-        @param reported_ids: Courses that are not in courses_list, and the user hears about it in another way
+        @param reported_ids: Courses that are not in courses_list, and the user knows it or hears of it in another way
         @return: filtered changes course list
         """
 

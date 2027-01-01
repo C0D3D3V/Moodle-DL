@@ -102,7 +102,7 @@ QT_QPA_PLATFORM=offscreen MOODLE_DL_UI_SHOTS=/tmp/shots uv run pytest tests/gui 
 
 The gate runs the tests in several processes at once, and gates of other worktrees may run at the same
 time. A test therefore shares nothing with others: servers listen on port 0 (the system picks a free port), files
-live in `tmp_path`, no test depends on the order, and time limits have a wide margin. The neighbours of a test
+live in `tmp_path`, `httpserver` is a web server of its own for each test (pytest-httpserver itself shares one), no test depends on the order, and time limits have a wide margin. The neighbours of a test
 change with every run, so state that leaks from one test to the next can stay hidden. CI works the same way, with one
 worker per core. Only after a push of `main` two more jobs run the tests without GUI and those with GUI in one process each, to find such leaks. Do the
 same with `uv run pytest -p no:pytest-qt -m "not gui"`, and with `QT_QPA_PLATFORM=offscreen uv run pytest -m gui` for those

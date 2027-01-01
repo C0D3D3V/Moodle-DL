@@ -203,6 +203,42 @@ def test_a_gone_course_does_not_take_the_others_with_it(run, site, workdir):
     assert questions == [('ids', '103,105'), ('id', '104'), ('id', '99999')]
 
 
+@pytest.mark.parametrize('name', ['', 'Typed by hand'])
+@pytest.mark.parametrize('course_id', [2**63, -(2**70)])
+def test_a_number_that_no_database_can_hold_costs_only_itself(run, workdir, course_id, name):
+    channel = Channel()
+    options = {
+        'download_public_course_ids': [PUBLIC, 99999, course_id],
+        'options_of_courses': {str(course_id): {'original_name': name}},
+    }
+
+    for _ in range(2):
+        run(channel, **options)
+
+    assert files_on_disk(workdir) == ['101', '102', '103']
+    told_in_each_run = (course_id, Reason.NOT_SHOWN, False, name)
+    assert channel.told == [[(99999, Reason.NOT_SHOWN, False, ''), told_in_each_run], [told_in_each_run]]
+
+
+def test_a_fault_of_the_server_at_a_number_that_no_database_can_hold_costs_only_itself(run, site, workdir):
+    list_public_courses = site.ws['core_course_get_courses_by_field']
+    site.ws['core_course_get_courses_by_field'] = lambda form: (
+        list_public_courses(form) if form['field'] == 'ids' else PASSING_FAULTS['error']
+    )
+
+    run(download_public_course_ids=[PUBLIC, 2**63])
+
+    assert files_on_disk(workdir) == ['101', '102']
+
+
+def test_an_own_course_with_a_number_that_no_database_can_hold_costs_only_itself(run, site, workdir):
+    site.add_course(2**63, 'Odd', [])
+
+    run()
+
+    assert files_on_disk(workdir) == ['101', '102', '103']
+
+
 @pytest.mark.parametrize('answer', [None, {'courses': None}, BROKEN, moodle_error('accessexception', 'No')], ids=str)
 def test_a_refused_list_is_told_once_and_keeps_what_is_known_about_each_course(run, site, workdir, answer):
     public_ids = [PUBLIC, SECOND_PUBLIC, THIRD_PUBLIC]
@@ -316,6 +352,18 @@ def test_a_login_that_expires_at_the_last_course_ends_the_run(run, site):
 
     with pytest.raises(ExpiredLoginError):
         run()
+
+
+def test_a_public_course_that_is_added_again_is_reported_when_it_vanishes(run, site, caplog):
+    run()
+    run(download_public_course_ids=[])
+    assert [record.getMessage() for record in caplog.records if 'not in the list' in record.getMessage()] == []
+
+    run()
+    site.hidden.add(PUBLIC)
+
+    [warning] = run()
+    assert 'Moodle does not show' in warning and NAMES[PUBLIC] in warning
 
 
 def test_maintenance_ends_the_run(run, site, workdir):

@@ -81,6 +81,9 @@ async def fetch_mods_files(
     mods_to_fetch: list[MoodleMod], courses_to_load: list[Course], core_contents: dict[int, list[dict]]
 ) -> dict[str, dict]:
     "@return: Dictionary of all fetched files, indexed by mod name, then by courses, then module id"
+    if not courses_to_load:
+        # For an empty list, Moodle answers with the activities of every course of the user, also of unticked ones.
+        return {mod.MOD_NAME: {} for mod in mods_to_fetch}
     mods_results = await gather_or_cancel(
         *[mod.fetch_mod_entries(courses_to_load, core_contents) for mod in mods_to_fetch]
     )

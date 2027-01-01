@@ -19,6 +19,7 @@ from moodle_dl.core.errors import LoginNeededError
 from moodle_dl.core.left_out_courses import tell_about_left_out_courses
 from moodle_dl.core.moved_folder import MoveKind, UnreadableDatabaseError, find_move, follow
 from moodle_dl.core.moved_moodle import find_noted_address, follow_moved_moodle
+from moodle_dl.core.public_courses import fetch_chosen_public_courses
 from moodle_dl.core.run_control import RunControl, RunStoppedError
 from moodle_dl.core.run_lock import RunLockedError, run_lock, wait_for_the_end_of_other_runs
 from moodle_dl.core.session import Session
@@ -148,7 +149,8 @@ class AsyncWorker(QThread):
 class FetchCoursesWorker(AsyncWorker):
     """Fetches the list of courses available to the user."""
 
-    courses_fetched = Signal(list)
+    # The own ones, and the ChosenPublicCourses
+    courses_fetched = Signal(list, object)
     login_needed = Signal(object)  # emits the LoginNeededError
 
     def __init__(self, config: ConfigHelper, opts: MoodleDlOpts) -> None:
@@ -158,8 +160,12 @@ class FetchCoursesWorker(AsyncWorker):
 
     async def do_work(self) -> None:
         try:
-            courses = fetch_courses(Session(self.opts, self.config))
-            self.courses_fetched.emit([{'id': course.id, 'fullname': course.fullname} for course in courses])
+            session = Session(self.opts, self.config)
+            courses = fetch_courses(session)
+            public_courses = fetch_chosen_public_courses(session, {course.id: course.fullname for course in courses})
+            self.courses_fetched.emit(
+                [{'id': course.id, 'fullname': course.fullname} for course in courses], public_courses
+            )
         except LoginNeededError as e:
             logging.error('%s', describe_error(e))
             self.login_needed.emit(e)
@@ -437,6 +443,25 @@ class TestMessageWorker(AsyncWorker):
             self.test_successful.emit()
         except Exception as e:
             self.test_failed.emit(describe_error(e))
+
+
+class PublicCourseWorker(AsyncWorker):
+    "One question of the window for public courses. It saves nothing."
+
+    done = Signal(object)
+    failed = Signal(object)  # emits the error
+
+    def __init__(self, config: ConfigHelper, opts: MoodleDlOpts, ask: Callable[[Session], object]) -> None:
+        super().__init__()
+        self._session = Session(opts, config)
+        self._ask = ask
+
+    async def do_work(self) -> None:
+        self.done.emit(self._ask(self._session))
+
+    def _show_error(self, error: Exception) -> None:
+        _log_error(error)
+        self.failed.emit(error)
 
 
 class FetchSectionsWorker(AsyncWorker):

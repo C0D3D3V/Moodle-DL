@@ -19,6 +19,7 @@ from moodle_dl.moodle.request_helper import (
     RequestRejectedError,
     RetryableRequestError,
 )
+from moodle_dl.sqlite_transaction import fits_into_database
 from moodle_dl.types import Course
 from moodle_dl.utils import run_with_final_message
 
@@ -31,6 +32,17 @@ _MOST_SECONDS_WITHOUT_A_COURSE = 300
 
 class DamagedAnswerError(RuntimeError):
     "Moodle did not answer with what was asked for."
+
+
+class CourseInfo(Course):
+    "A course as Moodle describes it to everybody who may see its name"
+
+    def __init__(self, answer: dict, naming: FileNaming):
+        super().__init__(answer['id'], str(answer.get('fullname') or ''), naming=naming)
+        category = answer.get('categoryname')
+        self.category = category if isinstance(category, str) else ''
+        # Moodle adds this field only if the user can open the course. An answer of the search never has it.
+        self.can_be_opened = 'visible' in answer
 
 
 class NoAccountError(RuntimeError):
@@ -76,19 +88,17 @@ def _parse_offered_functions(functions: object) -> frozenset[str] | None:
 
 
 def _has_id(entry: Any) -> bool:
-    return isinstance(entry, dict) and type(entry.get('id')) is int
+    return isinstance(entry, dict) and type(entry.get('id')) is int and fits_into_database(entry['id'])
 
 
-def _read_courses(answer: Any, naming: FileNaming) -> list[Course]:
+def _read_courses(answer: Any, naming: FileNaming) -> list[CourseInfo]:
     """
-    @return: Every course that has an id
+    @return: Every course that has a usable id
     @raise DamagedAnswerError: The answer is no list
     """
     if not isinstance(answer, list):
         raise DamagedAnswerError('Moodle did not answer with a list of courses.')
-    courses = [
-        Course(course['id'], str(course.get('fullname') or ''), naming=naming) for course in answer if _has_id(course)
-    ]
+    courses = [CourseInfo(course, naming) for course in answer if _has_id(course)]
     if len(courses) < len(answer):
         logging.warning('Moodle lists courses without a usable id. They are left out: %d', len(answer) - len(courses))
     return courses
@@ -162,7 +172,7 @@ class CoreHandler:
             courses = [course for course in courses if not isinstance(course, dict) or course.get('visible', 0) == 1]
         return _read_courses(courses, naming)
 
-    def fetch_courses_info(self, course_ids: list[int], naming: FileNaming) -> list[Course]:
+    def fetch_courses_info(self, course_ids: list[int], naming: FileNaming) -> list[CourseInfo]:
         """
         Queries the Moodle system for info about courses in a list.
         @param course_ids: A list of courses ids
@@ -171,21 +181,35 @@ class CoreHandler:
         if len(course_ids) == 0 or self.version < FIRST_VERSION_WITH_PUBLIC_COURSES:
             return []
 
-        data = {
-            # Only `id` has an answer for a course that does not exist.
-            "field": "id" if len(course_ids) == 1 else "ids",
-            "value": ",".join(list(map(str, course_ids))),
-        }
+        # Only `id` has an answer for a course that does not exist.
+        field = 'id' if len(course_ids) == 1 else 'ids'
+        return self.fetch_courses_by_field(field, ','.join(map(str, course_ids)), naming)
 
-        result = self.client.post('core_course_get_courses_by_field', data)
+    def fetch_courses_by_field(self, field: str, value: str, naming: FileNaming) -> list[CourseInfo]:
+        "@param field: One that the Moodle function knows, for example `shortname`"
+        result = self.client.post('core_course_get_courses_by_field', {'field': field, 'value': value})
         return _read_courses(_list_in(result), naming)
+
+    def search_courses(
+        self, words: str, page: int, courses_per_page: int, naming: FileNaming
+    ) -> tuple[list[CourseInfo], int]:
+        """
+        Does not log a view, and does not say whether the user can open a course.
+        @param page: The first one is 0
+        @return: The courses of this page, and how many fit in all
+        """
+        data = {'criterianame': 'search', 'criteriavalue': words, 'page': page, 'perpage': courses_per_page}
+        result = self.client.post('core_course_search_courses', data)
+        courses = _read_courses(_list_in(result), naming)
+        total = result.get('total')
+        return courses, max(total if type(total) is int else 0, page * courses_per_page + len(courses))
 
     def fetch_sections(self, course_id: int) -> list[dict]:
         """
         Fetches the Sections List for a course from the Moodle system
         @param course_id: The id of the requested course.
         @return: The id and the name of every section that has an id
-        @raise RuntimeError: The answer is no list
+        @raise DamagedAnswerError: The answer is no list
         """
         data = {'courseid': course_id}
         if self.version >= 2015051100:  # 2.9
@@ -198,7 +222,7 @@ class CoreHandler:
             }
         course_sections = self.client.post('core_course_get_contents', data)
         if not isinstance(course_sections, list):
-            raise RuntimeError('Moodle did not answer with a list of sections.')
+            raise DamagedAnswerError('Moodle did not answer with a list of sections.')
 
         # Without its id, a section can not be left out.
         return [{'id': section['id'], 'name': section.get('name')} for section in course_sections if _has_id(section)]

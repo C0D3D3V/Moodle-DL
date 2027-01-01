@@ -28,7 +28,8 @@ moodle_dl/
   file_comparison.py      L1  which files of a course are the same, changed, moved or new
   file_naming.py          L0  how names on Moodle become names of files and folders
   answer_store.py         L1  AnswerStore: table remembered_answers in moodle_state.db, outside the schema version
-  left_out_courses.py     L1  courses that Moodle does not give to a run, and the table left_out_courses with what the user knows of them
+  left_out_courses.py     L1  courses that Moodle does not give to a run, and the table left_out_courses with what the user knows of them. The table public_courses
+                              tells a public course that the user has removed from an own one that has vanished
   moved_database.py       L1  gives all entries of moodle_state.db the new address of the Moodle, after a copy
   sqlite_transaction.py   L0  commit, roll back and close, for all three
   moodle/                 L1  Moodle web service client and content discovery
@@ -240,6 +241,9 @@ runtime folder of the session, elsewhere in the data folder of the user. It list
 double click finds the lock taken, calls the open window to the front and ends. If nobody listens yet, the window still starts, and the second start waits up to a
 minute. An open window that switches its folder waits only 5 seconds, because it does not react meanwhile. A window that can not listen gives its lock back. A window that listens but does not answer within 5 seconds is named as one that hangs, also if it is only busy for so long. The caller ends the connection, because Windows throws away what was not read yet. This lock says nothing
 about work in the folder, so an open window never holds up cron. A start from the terminal always opens its own window.
+
+**Public courses** (`core/public_courses.py`). `parse_question()` recognises a name, an address or a number, `find_courses()` asks Moodle, and `check_public_course()` asks for the content before
+`ConfigHelper.add_public_course()` saves. None of them saves by itself, so a window that is closed during a check adds nothing. The window (`AddPublicCourseDialog`) and `cli/public_courses.py` use the same functions.
 
 **A moved Moodle** (`core/moved_moodle.py`). Only the student knows whether another address is still the same Moodle, so nothing is guessed. After the check of a login at
 another address with the same user id, `find_former_moodle()` (`core/login.py`) finds out whether the folder has only entries of the old address, and the front end asks. A "yes" is

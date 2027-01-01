@@ -514,6 +514,10 @@ class MessageBuilder:
             public = [course for course in others if course.reason is reason and not course.is_own]
             if public:
                 groups.append(self._group_of_public_courses(reason, public, room))
+        removable = [course for course in others if not course.is_own and course.reason is not Reason.LIST_REFUSED]
+        if removable:
+            # LIST_REFUSED never comes together with another reason of a public course.
+            groups[-1] = replace(groups[-1], advice=self._explain_how_to_remove(removable))
         if lasting:
             groups.append(self._group_of_courses_with_a_lasting_fault(lasting, room))
         promise = self._gettext('Your files stay. Moodle-DL tries again each time, and tells you only once.')
@@ -596,6 +600,14 @@ class MessageBuilder:
         else:
             heading = self._ngettext('Moodle does not give its content.', 'Moodle does not give their content.', count)
         return self._group_of_left_out_courses(heading, courses, room)
+
+    def _explain_how_to_remove(self, courses: list[LeftOutCourse]) -> str:
+        number = courses[0].course_id if len(courses) == 1 else 'NUMBER'
+        return self._ngettext(
+            'If you do not want it any more, remove it in Moodle-DL under Courses, or run {command}.',
+            'If you do not want them any more, remove them in Moodle-DL under Courses, or run {command}.',
+            len(courses),
+        ).format(command=f'moodle-dl --remove-public-course {number}')
 
     def _group_of_left_out_courses(
         self, heading: str, courses: list[LeftOutCourse], room: Room, advice: str = ''

@@ -20,6 +20,7 @@ from werkzeug import Response  # noqa: E402
 from moodle_dl.censoring import register_secret  # noqa: E402
 from moodle_dl.config import view_logging_option  # noqa: E402
 from moodle_dl.core.login_ways import LoginWay  # noqa: E402
+from moodle_dl.core.public_courses import ChosenPublicCourses  # noqa: E402
 from moodle_dl.database import StateRecorder  # noqa: E402
 from moodle_dl.gui.dialogs.missing_files_dialog import MissingFilesDialog  # noqa: E402
 from moodle_dl.gui.main_window import MainWindow  # noqa: E402
@@ -570,7 +571,9 @@ def test_odd_courses_of_moodle_are_listed_once(window_with_courses, qtbot):
     opened = []
     page._open_course_options = lambda *course: opened.append(course)
 
-    page._on_courses_fetched([{'id': 2**70, 'fullname': 7}, {'id': 3, 'fullname': 'A'}, {'id': 3, 'fullname': 'A'}])
+    page._on_courses_fetched(
+        [{'id': 2**70, 'fullname': 7}, {'id': 3, 'fullname': 'A'}, {'id': 3, 'fullname': 'A'}], ChosenPublicCourses()
+    )
     page._course_rows[2**70].options_btn.click()
 
     assert len(page._course_rows) == 2

@@ -2,6 +2,165 @@
 <!DOCTYPE TS>
 <TS version="2.1" language="de_DE">
 <context>
+    <name>AddPublicCourseDialog</name>
+    <message>
+        <source>Add a public course</source>
+        <translation>Öffentlichen Kurs hinzufügen</translation>
+    </message>
+    <message>
+        <source>A public course is one that you can open in Moodle without being enrolled.</source>
+        <translation>Einen öffentlichen Kurs kannst du in Moodle öffnen, ohne eingeschrieben zu sein.</translation>
+    </message>
+    <message>
+        <source>Name, address or number of the course</source>
+        <translation>Name, Adresse oder Nummer des Kurses</translation>
+    </message>
+    <message>
+        <source>Search</source>
+        <translation>Suchen</translation>
+    </message>
+    <message>
+        <source>Log in again</source>
+        <translation>Neu anmelden</translation>
+    </message>
+    <message>
+        <source>The arrow keys lead to the other courses.</source>
+        <translation>Die Pfeiltasten führen zu den anderen Kursen.</translation>
+    </message>
+    <message>
+        <source>Show {n} more</source>
+        <translation>{n} weitere zeigen</translation>
+    </message>
+    <message>
+        <source>Close</source>
+        <translation>Schließen</translation>
+    </message>
+    <message>
+        <source>Moodle is searching...</source>
+        <translation>Moodle sucht...</translation>
+    </message>
+    <message>
+        <source>Moodle shows no course with the number {id}</source>
+        <translation>Moodle zeigt keinen Kurs mit der Nummer {id}</translation>
+    </message>
+    <message>
+        <source>It does not exist, or you may not see it. Check the address, or search for the name.</source>
+        <translation>Es gibt ihn nicht, oder du darfst ihn nicht sehen. Prüfe die Adresse, oder suche nach dem Namen.</translation>
+    </message>
+    <message>
+        <source>No course found</source>
+        <translation>Kein Kurs gefunden</translation>
+    </message>
+    <message>
+        <source>Moodle finds words from the name, the short name and the description. Or paste the address of the course from your browser.</source>
+        <translation>Moodle findet Wörter aus dem Namen, dem Kurznamen und der Beschreibung. Oder füge die Adresse des Kurses aus deinem Browser ein.</translation>
+    </message>
+    <message>
+        <source>Moodle has found {n} courses. Here are the first {m}. More words make the list shorter.</source>
+        <translation>Moodle hat {n} Kurse gefunden. Hier sind die ersten {m}. Mehr Wörter machen die Liste kürzer.</translation>
+    </message>
+    <message>
+        <source>Moodle has found 1 course.</source>
+        <translation>Moodle hat 1 Kurs gefunden.</translation>
+    </message>
+    <message>
+        <source>Moodle has found {n} courses.</source>
+        <translation>Moodle hat {n} Kurse gefunden.</translation>
+    </message>
+    <message>
+        <source>Add</source>
+        <translation>Hinzufügen</translation>
+    </message>
+    <message>
+        <source>Remove</source>
+        <translation>Entfernen</translation>
+    </message>
+    <message>
+        <source>Moodle is being asked...</source>
+        <translation>Moodle wird gefragt...</translation>
+    </message>
+    <message>
+        <source>Added, the next scan finds its files</source>
+        <translation>Hinzugefügt, der nächste Scan findet seine Dateien</translation>
+    </message>
+    <message>
+        <source>You can see its content</source>
+        <translation>Du kannst seinen Inhalt sehen</translation>
+    </message>
+    <message>
+        <source>Already added</source>
+        <translation>Schon hinzugefügt</translation>
+    </message>
+    <message>
+        <source>No access without enrolling</source>
+        <translation>Kein Zugriff ohne Einschreibung</translation>
+    </message>
+    <message>
+        <source>Open in Moodle</source>
+        <translation>In Moodle öffnen</translation>
+    </message>
+    <message>
+        <source>You are enrolled in it</source>
+        <translation>Du bist eingeschrieben</translation>
+    </message>
+    <message>
+        <source>Show in my list</source>
+        <translation>In meiner Liste zeigen</translation>
+    </message>
+    <message>
+        <source>Your browser did not open. Open this address yourself: {}</source>
+        <translation>Dein Browser hat sich nicht geöffnet. Öffne diese Adresse selbst: {}</translation>
+    </message>
+    <message>
+        <source>{name} is added.</source>
+        <translation>{name} ist hinzugefügt.</translation>
+    </message>
+    <message>
+        <source>{name} is removed.</source>
+        <translation>{name} ist entfernt.</translation>
+    </message>
+    <message>
+        <source>Type a name, an address or a number.</source>
+        <translation>Gib einen Namen, eine Adresse oder eine Nummer ein.</translation>
+    </message>
+    <message>
+        <source>This address leads to {host}, but you are logged in to {moodle}. Moodle-DL can only add courses from there.</source>
+        <translation>Diese Adresse führt zu {host}, aber du bist bei {moodle} angemeldet. Moodle-DL kann nur Kurse von dort hinzufügen.</translation>
+    </message>
+    <message>
+        <source>This is not the address of a course. Open the course in your browser and copy its address. It has course/view.php in it.</source>
+        <translation>Das ist keine Adresse eines Kurses. Öffne den Kurs in deinem Browser und kopiere seine Adresse. Darin steht course/view.php.</translation>
+    </message>
+    <message>
+        <source>Your Moodle does not let Moodle-DL search. Paste the address of the course from your browser, or type its number.</source>
+        <translation>Dein Moodle lässt Moodle-DL nicht suchen. Füge die Adresse des Kurses aus deinem Browser ein, oder gib seine Nummer ein.</translation>
+    </message>
+    <message>
+        <source>Your Moodle is too old for public courses. They need Moodle 3.2 or newer.</source>
+        <translation>Dein Moodle ist zu alt für öffentliche Kurse. Sie brauchen Moodle 3.2 oder neuer.</translation>
+    </message>
+    <message>
+        <source>Your login has expired. Log in again, then add the course.</source>
+        <translation>Deine Anmeldung ist abgelaufen. Melde dich neu an, dann füge den Kurs hinzu.</translation>
+    </message>
+    <message>
+        <source>Moodle-DL could not reach your Moodle. Check your internet connection and search again.</source>
+        <translation>Moodle-DL konnte dein Moodle nicht erreichen. Prüfe deine Internetverbindung und suche noch einmal.</translation>
+    </message>
+    <message>
+        <source>&quot;{name}&quot; was not added. Moodle-DL could not reach your Moodle. Check your internet connection and try again.</source>
+        <translation>&quot;{name}&quot; wurde nicht hinzugefügt. Moodle-DL konnte dein Moodle nicht erreichen. Prüfe deine Internetverbindung und versuche es noch einmal.</translation>
+    </message>
+    <message>
+        <source>Your Moodle has a problem at the moment. Search again later.</source>
+        <translation>Dein Moodle hat gerade ein Problem. Suche später noch einmal.</translation>
+    </message>
+    <message>
+        <source>&quot;{name}&quot; was not added. Your Moodle has a problem at the moment. Try again later.</source>
+        <translation>&quot;{name}&quot; wurde nicht hinzugefügt. Dein Moodle hat gerade ein Problem. Versuche es später noch einmal.</translation>
+    </message>
+</context>
+<context>
     <name>AddressStep</name>
     <message>
         <source>Address of your Moodle</source>
@@ -294,6 +453,10 @@
         <translation>Speichern</translation>
     </message>
     <message>
+        <source>Add public course...</source>
+        <translation>Öffentlichen Kurs hinzufügen...</translation>
+    </message>
+    <message>
         <source>Find a course</source>
         <translation>Kurs suchen</translation>
     </message>
@@ -304,6 +467,10 @@
     <message>
         <source>The arrow keys lead to the other courses.</source>
         <translation>Die Pfeiltasten führen zu den anderen Kursen.</translation>
+    </message>
+    <message>
+        <source>Undo</source>
+        <translation>Rückgängig</translation>
     </message>
     <message>
         <source>Leave it out until I tick it</source>
@@ -458,8 +625,36 @@
         <translation>Kurse erscheinen hier, sobald du in sie eingeschrieben bist.</translation>
     </message>
     <message>
+        <source>Moodle lists no course in which you are enrolled.</source>
+        <translation>Moodle nennt keinen Kurs, in den du eingeschrieben bist.</translation>
+    </message>
+    <message>
+        <source>Your Moodle is too old for public courses. They need Moodle 3.2 or newer.</source>
+        <translation>Dein Moodle ist zu alt für öffentliche Kurse. Sie brauchen Moodle 3.2 oder neuer.</translation>
+    </message>
+    <message>
+        <source>Moodle does not answer the question about public courses at the moment. They stay chosen.</source>
+        <translation>Moodle beantwortet die Frage nach öffentlichen Kursen gerade nicht. Sie bleiben ausgewählt.</translation>
+    </message>
+    <message>
+        <source>Moodle-DL can not read which public courses you have chosen. Add them again.</source>
+        <translation>Moodle-DL kann nicht lesen, welche öffentlichen Kurse du ausgewählt hast. Füge sie neu hinzu.</translation>
+    </message>
+    <message>
+        <source>&quot;{name}&quot; is removed from the public courses. Now the tick in the list above decides.</source>
+        <translation>&quot;{name}&quot; ist aus den öffentlichen Kursen entfernt. Jetzt zählt, ob er oben in der Liste angekreuzt ist.</translation>
+    </message>
+    <message>
+        <source>&quot;{name}&quot; is removed and not downloaded any more. Your files stay.</source>
+        <translation>&quot;{name}&quot; ist entfernt und wird nicht mehr heruntergeladen. Deine Dateien bleiben.</translation>
+    </message>
+    <message>
         <source>Moodle-DL can not read which courses you have chosen. Tick them again, then save.</source>
         <translation>Moodle-DL kann nicht lesen, welche Kurse du ausgewählt hast. Kreuze sie neu an und speichere.</translation>
+    </message>
+    <message>
+        <source>None of your own courses is ticked, so only the public courses are downloaded. Files that you already have stay.</source>
+        <translation>Keiner deiner eigenen Kurse ist angekreuzt, deshalb werden nur die öffentlichen Kurse heruntergeladen. Dateien, die du schon hast, bleiben.</translation>
     </message>
     <message>
         <source>No course is ticked, so none of these courses is downloaded. Files that you already have stay.</source>
@@ -1492,6 +1687,10 @@
         <translation>In Moodle öffnen</translation>
     </message>
     <message>
+        <source>Show public courses</source>
+        <translation>Öffentliche Kurse zeigen</translation>
+    </message>
+    <message>
         <source>Do not show again</source>
         <translation>Nicht mehr anzeigen</translation>
     </message>
@@ -2382,6 +2581,37 @@
     <message>
         <source>New</source>
         <translation>Neu</translation>
+    </message>
+</context>
+<context>
+    <name>PublicCoursesList</name>
+    <message>
+        <source>Public courses</source>
+        <translation>Öffentliche Kurse</translation>
+    </message>
+    <message>
+        <source>You can open them without being enrolled. Moodle-DL downloads all of them.</source>
+        <translation>Du kannst sie öffnen, ohne eingeschrieben zu sein. Moodle-DL lädt sie alle herunter.</translation>
+    </message>
+    <message>
+        <source>course {id}</source>
+        <translation>Kurs {id}</translation>
+    </message>
+    <message>
+        <source>{details}, public course</source>
+        <translation>{details}, öffentlicher Kurs</translation>
+    </message>
+    <message>
+        <source>Moodle does not show it at the moment. It is gone, or you may not see it.</source>
+        <translation>Moodle zeigt ihn gerade nicht. Es gibt ihn nicht mehr, oder du darfst ihn nicht sehen.</translation>
+    </message>
+    <message>
+        <source>Moodle does not let you see its content at the moment.</source>
+        <translation>Moodle lässt dich seinen Inhalt gerade nicht sehen.</translation>
+    </message>
+    <message>
+        <source>You are enrolled in it by now. It also stands above, and it is downloaded only once.</source>
+        <translation>Du bist inzwischen eingeschrieben. Er steht auch oben und wird nur einmal heruntergeladen.</translation>
     </message>
 </context>
 <context>
@@ -3361,6 +3591,17 @@ auf deinem Computer</translation>
     <message>
         <source>Address of the recipient (JID)</source>
         <translation>Adresse des Empfängers (JID)</translation>
+    </message>
+</context>
+<context>
+    <name>_ChosenCourseRow</name>
+    <message>
+        <source>Options</source>
+        <translation>Optionen</translation>
+    </message>
+    <message>
+        <source>Remove</source>
+        <translation>Entfernen</translation>
     </message>
 </context>
 <context>

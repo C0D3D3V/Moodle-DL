@@ -285,7 +285,7 @@ The following snippet provides the above config file with comments for each opti
         27288,
         23569
     ],
-    "download_public_course_ids": [ # ?
+    "download_public_course_ids": [ # courses that you can open without being enrolled, see public-courses.md
         123
     ],
     "options_of_courses": { # further options for the courses that are downloaded. 

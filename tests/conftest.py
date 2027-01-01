@@ -62,6 +62,16 @@ def httpserver_listen_address():
 
 
 @pytest.fixture
+def httpserver(httpserver_listen_address):
+    """
+    Each test has its own. The one of the plugin is shared by all tests, so a request that the code under test left open
+    would reach the site of the next test.
+    """
+    with HTTPServer(*httpserver_listen_address) as server:
+        yield server
+
+
+@pytest.fixture
 def fake_moodle(httpserver) -> FakeMoodle:
     site = FakeMoodle(base_url=httpserver.url_for('/'))
     httpserver.expect_request(re.compile('.*')).respond_with_handler(site.handle)

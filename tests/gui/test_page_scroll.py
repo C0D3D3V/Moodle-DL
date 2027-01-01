@@ -6,13 +6,13 @@ pytest.importorskip('PySide6')
 
 from PySide6.QtCore import QEvent, QPoint, QPointF, Qt  # noqa: E402
 from PySide6.QtGui import QKeyEvent, QWheelEvent  # noqa: E402
-from PySide6.QtWidgets import QApplication, QComboBox, QLabel, QPushButton, QSpinBox, QWidget  # noqa: E402
+from PySide6.QtWidgets import QApplication, QComboBox, QLabel, QPushButton, QSpinBox, QVBoxLayout, QWidget  # noqa: E402
 
 from moodle_dl.gui.dialogs.course_options_dialog import CourseOptionsDialog  # noqa: E402
 from moodle_dl.gui.widgets.adaptive import TextLabel  # noqa: E402
 from moodle_dl.gui.widgets.forms import let_the_page_scroll_over  # noqa: E402
 from moodle_dl.gui.widgets.info import Explanation, InfoButton  # noqa: E402
-from moodle_dl.gui.widgets.page_scroll import PageScroll  # noqa: E402
+from moodle_dl.gui.widgets.page_scroll import PageScroll, bring_into_sight  # noqa: E402
 from tests.gui.helpers import let_qt_finish, open_every_page  # noqa: E402
 from tests.gui.layout_checks import can_be_read_with_the_keyboard, is_in_sight  # noqa: E402
 
@@ -74,6 +74,25 @@ def test_the_page_does_not_follow_after_the_focus_has_moved(page):
     change_the_layout(page)
 
     assert page.verticalScrollBar().value() == 0
+
+
+def test_a_control_outside_of_the_page_is_not_followed(qtbot, qtlog):
+    window, page, outside, message = QWidget(), PageScroll(), QPushButton('Close'), QLabel('Done')
+    page.content.addSpacing(1000)
+    page.content.addWidget(message)
+    layout = QVBoxLayout(window)
+    layout.addWidget(page)
+    layout.addWidget(outside)
+    qtbot.addWidget(window)
+    window.resize(300, 200)
+    window.show()
+    outside.setFocus()
+
+    bring_into_sight(message, outside)
+    let_qt_finish()
+
+    assert is_in_sight(message)
+    assert [record.message for record in qtlog.records if 'mapTo' in record.message] == []
 
 
 def test_the_page_does_not_scroll_to_a_message_that_was_closed(page):
