@@ -1,5 +1,6 @@
 """Public courses are found by what the user typed, checked and saved, in the window and on the command line alike."""
 
+import base64
 import json
 import logging
 
@@ -31,6 +32,7 @@ from tests.fake_public_courses import OWN_ID, add_catalogue
 
 SITE = MoodleURL(False, 'moodle.uni.example', '/m/')
 TOKEN_IN_ADDRESS = '0123456789abcdef0123456789abcdef'
+LOGIN_LINK = base64.b64encode(f'{"5" * 32}:::{TOKEN_IN_ADDRESS}:::{"Ab3dE6gH" * 8}'.encode()).decode()
 
 
 @pytest.fixture
@@ -80,6 +82,10 @@ def states_by_id(result):
         ('/m/course/view.php?id=103', CourseQuestion('id', '103')),
         ('m/enrol/index.php?id=103', CourseQuestion('id', '103')),
         ('Arbeitsunfallversicherungsrecht2026', CourseQuestion(words='Arbeitsunfallversicherungsrecht2026')),
+        (
+            'SoftwareEngineeringProjektGruppe7WS2026',
+            CourseQuestion(words='SoftwareEngineeringProjektGruppe7WS2026'),
+        ),
         ('Datenstrukturen: key=value', CourseQuestion(words='Datenstrukturen: key=value')),
         ('Monkey=Business', CourseQuestion(words='Monkey=Business')),
         ('Summer 2024', CourseQuestion(words='Summer 2024')),
@@ -102,6 +108,11 @@ def test_what_was_typed_is_recognised(text, question):
 )
 def test_each_spelling_of_the_own_server_is_known(domain, text):
     assert parse_question(text, MoodleURL(':' in domain, domain, '/')) == CourseQuestion('id', '3')
+
+
+@pytest.mark.parametrize('text', ['course/view.php?id=3', '/course/view.php?id=3', '/course/course/view.php?id=3'])
+def test_the_folder_of_the_moodle_can_have_the_name_of_a_page(text):
+    assert parse_question(text, MoodleURL(False, 'uni.example', '/course/')) == CourseQuestion('id', '3')
 
 
 def test_a_name_that_begins_like_a_short_host_is_a_name():
@@ -127,7 +138,13 @@ def test_a_name_that_begins_like_a_short_host_is_a_name():
         TOKEN_IN_ADDRESS,
         f'wstoken {TOKEN_IN_ADDRESS}',
         f'privatetoken={"Ab3dE6gH" * 8}',
-        f'other.example/course?key={TOKEN_IN_ADDRESS}',
+        LOGIN_LINK,
+        f'token={LOGIN_LINK}',
+        f'wstoken%3D{TOKEN_IN_ADDRESS}',
+        'other.example/course?key=secret',
+        'other.example/course?a=1&key=secret',
+        'other.example/login?token=abc123',
+        'sesskey=Ab3dE6gH1j',
         'mod/quiz/view.php?id=1',
     ],
 )

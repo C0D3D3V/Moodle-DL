@@ -13,6 +13,7 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import SplitResult, parse_qs, unquote, urlsplit
 
+from moodle_dl.censoring import censor
 from moodle_dl.core.errors import LoginNeededError, RequestRejectedError
 from moodle_dl.core.moved_folder import DATABASE_NAME
 from moodle_dl.core.public_settings import plain_text
@@ -46,6 +47,9 @@ _OTHER_WAYS_TO_NAME_A_COURSE = {'name': 'shortname', 'idnumber': 'idnumber'}
 _MOST_DIGITS = 18
 _NO_ADDRESS_OF_A_COURSE = 'This is not the address of a course.'
 _LONGEST_CATEGORY = 200
+# An address with a key, also of another server, or the coded part of a login link, which holds both tokens. A name of a
+# course can have "key=" in it.
+_KEY_OR_LOGIN_LINK = re.compile(r'\A\S*[?&]key=\S*\Z|[a-z0-9+/]{64}', re.IGNORECASE)
 
 
 class UnusableTextError(ValueError):
@@ -157,7 +161,7 @@ def parse_question(text: str, moodle_url: MoodleURL) -> CourseQuestion:
         return CourseQuestion('id', str(int(text)), text)
     if _is_address(text, moodle_url):
         return _parse_address(text, moodle_url)
-    if LOOKS_LIKE_A_TOKEN.search(text):
+    if LOOKS_LIKE_A_TOKEN.search(text) or _KEY_OR_LOGIN_LINK.search(text) or censor(text) != text:
         raise NoAddressOfACourseError(_NO_ADDRESS_OF_A_COURSE)
     return CourseQuestion(words=text)
 
@@ -284,7 +288,9 @@ def _complete_address(text: str, moodle_url: MoodleURL) -> str:
     "@return: With the scheme, and with the host if only the end of an address of this Moodle was typed"
     if '://' in text:
         return text
-    page = text.lstrip('/').removeprefix(moodle_url.path.lstrip('/'))
+    page = text.lstrip('/')
+    if not page.startswith(_PAGES_OF_A_COURSE):
+        page = page.removeprefix(moodle_url.path.lstrip('/'))
     if page.startswith(_PAGES_OF_A_COURSE):
         return moodle_url.url_base + page
     return f'{moodle_url.scheme}{text}'
