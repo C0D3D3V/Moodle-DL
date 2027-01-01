@@ -41,6 +41,8 @@ def is_path_outdated(course: Course, file: File, entry: File) -> bool:
     @param entry: Of the same file in the archive
     @return: Whether the path of the entry contains a former name of the activity
     """
+    if file.module_name == entry.module_name:
+        return False
     role = find_role(entry)
     if role is not None and role == find_role(file):
         if is_other_name(course.naming, file.content_filename, entry.content_filename, is_file=True):

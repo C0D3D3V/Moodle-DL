@@ -330,7 +330,8 @@ def _find_roles(file: File) -> set[str]:
 def _have_same_filename(current_file: File, stored_file: File) -> bool:
     if _is_same_path_or_was_cut_longer(current_file.content_filename, stored_file.content_filename):
         return True
-    role = find_role(stored_file)
+    # A filename also differs under another naming rule, see FileNaming.
+    role = find_role(stored_file) if current_file.module_name != stored_file.module_name else None
     return role is not None and role in _find_roles(current_file)
 
 
