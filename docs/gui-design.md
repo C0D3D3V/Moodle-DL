@@ -147,13 +147,14 @@ courses and the forms of the channels are compared in another way, and controls 
 | buttons beside each other, or below each other if there is no room | `FlowRow` | |
 | an icon, texts and buttons in a bar or card | `TextWithButtons` | |
 | a list of rows with controls | `RowKeys`, so that Tab stops only at one row | thousands of rows |
+| a public course in a list | `PublicCourseRow`: name, number, a state if there is something to say, and buttons that always do something. `PublicCoursesList` shows the chosen ones below the own courses | a course with a tick: `CourseRow` |
 | a list of files | `FileTable` on the page Download, `StoredFilesDialog` for files on the disk | |
 | a page before the login | `WelcomeFrame` (Folder, address, ways of the login): the welcome at the left, the form at the right, in a narrow window only the form | the pages for a token or a browser, they need the whole width |
 
 ### Parts that exist once
 
 Change them where they are, and do not build a second one: `SideNavigation`, `RunPanel` (what the run does now), `SkipBar`, `CourseRow`, `ChannelList`, `ChannelPanel` (a
-new channel only adds its fields), `UpdatesSection`, `FolderCard`, `MoodleCard`, `CourseOptionsDialog`, `MissingFilesDialog`, `OldFilesDialog`, and the messages
+new channel only adds its fields), `UpdatesSection`, `FolderCard`, `MoodleCard`, `CourseOptionsDialog`, `AddPublicCourseDialog`, `MissingFilesDialog`, `OldFilesDialog`, and the messages
 `LoginNeededMessage` (every page that asks Moodle), `FfmpegHint`, `UnencryptedMessage`, `LeftOutCoursesMessage` (courses that did not arrive) and `UpdateMessage`.
 
 A window with a form or a list has a `headline` at the top, `SPACE_LARGE` around everything, the action at the lower right and a parent, and is opened with
@@ -250,6 +251,8 @@ for types, sizes and websites, and how the program works, are under Settings. A 
 - Here a tick means "download". The question what happens with a new course stays below the list, however many courses there are.
 - While no course is loaded, the middle of the page says why, and a button there or at the top loads them again. If the list is there, a line above it says so.
 - A choice without a course can be saved, and a warning says what it means.
+- Public courses stand below the own ones, with "Remove" in place of the tick, because an unticked one would have no place in the settings. Adding and removing save at
+  once, without the unsaved ticks. Removing asks nothing, because it deletes no file and "Undo" stands below the list. A course is saved only after Moodle gave its content.
 - Every option that leaves a view that teachers can see stands in one coloured box, whose title says so before the click. A new one goes in there. Another risk, like the
   one of open quiz attempts, stays beside its option, in a visible sentence that begins with "Risk:".
 - Options are check boxes in two columns, those in the coloured box in one. Each has a sentence, if its name does not say it all. On every page, an option that only
