@@ -39,10 +39,19 @@ def test_list_is_the_one_in_saved_books(fake_moodle, workdir):
     sync(*configured)
     (saved_page,) = workdir.rglob('Table of Contents.html')
 
-    built_list = build_contents_list(parse_contents_list(json.dumps(STRUCTURE)), quote)
+    built_list = build_contents_list(parse_contents_list(json.dumps(STRUCTURE)), quote, as_in_saved_books=True)
 
     assert built_list == LIST_IN_SAVED_BOOKS
     assert LIST_IN_SAVED_BOOKS in saved_page.read_text(encoding='utf-8')
+
+
+def test_nested_list_is_inside_the_entry_it_belongs_to():
+    entries = parse_contents_list(json.dumps(STRUCTURE))
+
+    assert build_contents_list(entries, lambda href: None if href.startswith('1') else href) == (
+        '<ol>\n<li>Sets &amp; &quot;maps&quot;\n<ol>\n<li><a href="2/index.html">Relations</a></li>\n</ol></li>\n'
+        '<li><a href="3/index.html">Groups</a></li>\n</ol>'
+    )
 
 
 @pytest.mark.parametrize('structure', ['null', 'false', '[]', '{}', '[null, 7]'])

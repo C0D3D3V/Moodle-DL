@@ -401,7 +401,9 @@ goes on in the normal browser.
   answer, costs only the intro. If the Moodle does not have the function at all, the text on the course page takes its place. After any other refusal it does not: the two texts differ a
   little, so the intro would count as changed twice.
   The table of contents gets the addresses on Moodle, and `LocalLinks` points them to the files. Its hash has the paths in the package instead of the addresses, because each
-  upload of the package changes the addresses. So it is saved again exactly if a title, the order or the target of a link changes.
+  upload of the package changes the addresses. So it is saved again if a title, the order or the target of a link changes, also if a target
+  is added to or missing in the list of files. A new name of the package is no change: its files keep their folder.
+  An address with an old revision leads to the copy that the package lists now, but only in `LocalLinks`. Everywhere else the revision belongs to the file, because each one can have another content.
 - **Plugins are not asked for with `core_files_get_files`.** It lists the files of an activity only for teachers ([pdfannotator.md](moodle-api/pdfannotator.md)).
 - **Forums** (`mods/forum.py`): a normal sync reads the list of discussions until one that lacks nothing was at its place before the last saved post.
   The time of the last saved post alone does not tell where the news end, because pinned and starred discussions come first in every order. Skipping

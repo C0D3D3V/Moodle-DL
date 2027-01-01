@@ -29,5 +29,6 @@ leads to it, but a link from another page of the package does not.
 ## Intro
 
 `mod_imscp_get_imscps_by_courses` (since 3.0) has the intro and its files. Students do not get the structure and the revision from it.
+It leaves out a package that the student may not open, for example because of a restriction. The course page then shows the package with `uservisible` false and without `contents`.
 
 Do not call `mod_imscp_view_imscp`: it logs a view.

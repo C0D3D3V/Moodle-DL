@@ -29,23 +29,29 @@ def parse_contents_list(structure: object) -> list[ContentsEntry]:
         raise MalformedAnswerError(f'The table of contents can not be read: {error}') from None
 
 
-def build_contents_list(entries: list[ContentsEntry], find_address: Callable[[str], str | None]) -> str:
+def build_contents_list(
+    entries: list[ContentsEntry], find_address: Callable[[str], str | None], as_in_saved_books: bool = False
+) -> str:
     """
-    Keep the layout: books have no hash, so each change of the length saves the table of contents of every book again.
     @param find_address: Gets the href of an entry. An entry without an address is shown without a link.
+    @param as_in_saved_books: Books have no hash, so each change of the length would save the table of contents of every
+        book again. Their lists are not inside the entry they belong to, which is no valid HTML.
     """
     parts = ['<ol>\n']
-    open_lists = [iter(entries)]
+    open_lists = [(iter(entries), '</ol>')]
     while open_lists:
-        entry = next(open_lists[-1], None)
+        unwritten_entries, end_of_list = open_lists[-1]
+        entry = next(unwritten_entries, None)
         if entry is None:
-            parts.append('</ol>')
+            parts.append(end_of_list)
             open_lists.pop()
             continue
-        parts.append(f'<li>{_build_title(entry, find_address(entry.href))}</li>\n')
-        if entry.subentries:
-            parts.append('<ol>\n')
-            open_lists.append(iter(entry.subentries))
+        parts.append(f'<li>{_build_title(entry, find_address(entry.href), as_in_saved_books)}')
+        if not entry.subentries:
+            parts.append('</li>\n')
+            continue
+        parts.append('</li>\n<ol>\n' if as_in_saved_books else '\n<ol>\n')
+        open_lists.append((iter(entry.subentries), '</ol>' if as_in_saved_books else '</ol></li>\n'))
     return ''.join(parts)
 
 
@@ -64,8 +70,9 @@ def _text_of(item: dict, key: str) -> str:
     return value if isinstance(value, str) else ''
 
 
-def _build_title(entry: ContentsEntry, address: str | None) -> str:
+def _build_title(entry: ContentsEntry, address: str | None, has_tooltip: bool) -> str:
     title = html.escape(entry.title or entry.href or 'untitled')
     if address is None:
         return title
-    return f'<a title="{title}" href="{html.escape(address)}">{title}</a>'
+    tooltip = f'title="{title}" ' if has_tooltip else ''
+    return f'<a {tooltip}href="{html.escape(address)}">{title}</a>'

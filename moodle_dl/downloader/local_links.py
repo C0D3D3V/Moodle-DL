@@ -173,7 +173,8 @@ class LocalLinks:
     def _find_copy(self, moodle_file: PluginFile | None) -> str | None:
         if moodle_file is None:
             return None
-        paths = self._get_copies().get(moodle_file, [])
+        copies = self._get_copies()
+        paths = copies.get(moodle_file, []) + copies.get(moodle_file.without_revision(), [])
         return next((path for path in paths if os.path.isfile(_path_for_access(path))), None)
 
     def _get_copies(self) -> dict[PluginFile, list[str]]:
@@ -195,6 +196,9 @@ class LocalLinks:
             contents_of_paths.setdefault(path, set()).add(moodle_file or (row.content_type, row.content_fileurl))
             if moodle_file is not None:
                 paths_of_files.setdefault(moodle_file, []).append(path)
+                if row.content_type == 'file' and moodle_file.without_revision() != moodle_file:
+                    # An activity only lists its current revision, a text can show any.
+                    paths_of_files.setdefault(moodle_file.without_revision(), []).append(path)
         # A path can belong to several entries: the user removed a file and another one took its name, or the entries
         # were stored without a download. Then nothing tells which file is there.
         return {

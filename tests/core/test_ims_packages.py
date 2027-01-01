@@ -230,14 +230,79 @@ def test_paths_with_dots_get_a_link(configured, fake_moodle, contents_page):
     assert links_in(contents_page) == ['a/b.html', 'a/b.html#top']
 
 
-def test_page_names_the_package(configured, fake_moodle, contents_page):
+@pytest.mark.parametrize(
+    ('name', 'folder', 'html_of_name'),
+    [('Golf', 'Golf', 'Golf'), ('Q&amp;A', 'Q&A', 'Q&amp;A'), ('1 &lt; 2', '1 ＜ 2', '1 &lt; 2')],
+)
+def test_page_names_the_package(configured, fake_moodle, workdir, name, folder, html_of_name):
+    # Moodle sends names as HTML, see format_string() in core_course_get_contents.
+    set_modules(fake_moodle, package(fake_moodle, name=name))
+
+    sync(*configured)
+    second_changes, _ = sync(*configured)
+
+    (page,) = workdir.rglob('Table of Contents.html')
+    text = page.read_text(encoding='utf-8')
+    assert page.parent.name == folder
+    assert f'<title>{html_of_name}</title>' in text
+    assert f'<h1>{html_of_name}</h1>' in text
+    assert changed_files(second_changes) == []
+
+
+def test_renamed_package_keeps_its_table_of_contents(configured, fake_moodle, workdir):
     set_modules(fake_moodle, package(fake_moodle, name='Golf'))
     sync(*configured)
+    saved = saved_files(workdir)
+    set_modules(fake_moodle, package(fake_moodle, name='Tennis'))
 
-    text = contents_page.read_text(encoding='utf-8')
+    changes, _ = sync(*configured)
 
-    assert '<title>Golf</title>' in text
-    assert '<h1>Golf</h1>' in text
+    assert changed_files(changes) == []
+    assert saved_files(workdir) == saved
+
+
+def test_file_with_a_number_sign_in_its_name_gets_a_link(configured, fake_moodle, contents_page):
+    module = package(fake_moodle, {'x.html': b'page'}, [entry('A', 'a#1.html'), entry('B', 'a%231.html#top')])
+    module['contents'][1]['filename'] = 'a#1.html'
+    set_modules(fake_moodle, module)
+
+    sync(*configured)
+
+    assert links_in(contents_page) == ['a%231.html', 'a%231.html#top']
+
+
+def test_closed_package_loses_its_intro_together_with_its_files(fake_moodle, workdir):
+    configured = load_configured(workdir, fake_moodle, download_descriptions=True)
+    set_modules(fake_moodle, package(fake_moodle))
+    set_intro(fake_moodle, '<p>Read this</p>')
+    sync(*configured)
+    module = package(fake_moodle, uservisible=False)
+    del module['contents']
+    set_modules(fake_moodle, module)
+    fake_moodle.ws[LIST_OF_PACKAGES] = lambda _form: {'imscps': []}
+
+    changes, _ = sync(*configured)
+
+    files = changed_files(changes)
+    assert len(files) == 5
+    assert all(file.deleted for file in files)
+
+
+def test_damaged_list_of_files_keeps_the_saved_package(configured, fake_moodle, workdir):
+    good = package(fake_moodle)
+    set_modules(fake_moodle, good)
+    sync(*configured)
+    saved = saved_files(workdir)
+    structure, *files = good['contents']
+
+    for contents in (None, 'text', [], [None, *files], [{**structure, 'type': 'other'}, *files]):
+        set_modules(fake_moodle, {**good, 'contents': contents})
+        changes, failed = sync(*configured)
+        assert (changed_files(changes), failed) == ([], []), contents
+
+    set_modules(fake_moodle, good)
+    sync(*configured)
+    assert saved_files(workdir) == saved
 
 
 def test_paths_that_lead_out_of_the_folder_stay_in_it(configured, fake_moodle, workdir):
@@ -358,7 +423,6 @@ def test_without_the_function_the_text_on_the_course_page_is_the_intro(fake_mood
         fake_moodle.site_version = '2015111500'
     else:
         fake_moodle.offered_functions = {'core_webservice_get_site_info', 'core_course_get_contents'}
-        fake_moodle.ws[LIST_OF_PACKAGES] = moodle_error('accessexception', 'Access control exception')
     set_modules(fake_moodle, package(fake_moodle, description='<p>Read this</p>'))
 
     _, failed = sync(*configured)
@@ -369,7 +433,7 @@ def test_without_the_function_the_text_on_the_course_page_is_the_intro(fake_mood
     assert b'Read this' in saved['Golf/Package intro.md']
     assert 'Golf/shared/launchpage.html' in saved
     assert changed_files(second_changes) == []
-    assert bool(fake_moodle.calls_of(LIST_OF_PACKAGES)) != is_old
+    assert fake_moodle.calls_of(LIST_OF_PACKAGES) == []
 
 
 def test_refusal_that_can_pass_does_not_replace_the_intro(fake_moodle, workdir):

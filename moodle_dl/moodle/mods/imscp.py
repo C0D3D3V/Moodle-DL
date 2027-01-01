@@ -48,31 +48,34 @@ class ImscpMod(MoodleMod):
 
     async def _add_intros(self, packages: dict[int, dict], courses: list[Course]) -> None:
         "@param packages: By course module id"
-        try:
-            entries = await self._fetch_entries_with_intros(courses)
-        except RequestRejectedError as error:
+        if self.version < INTRO_FUNCTION_MIN_VERSION or self.client.lacks(INTRO_FUNCTION):
+            logging.info('This Moodle only gives the intros of IMS content packages that the course page shows')
             for package in packages.values():
-                self.add_refused_part(package, error, _is_from_intro)
-                # The two texts differ a little. If the next sync could get the intro again, it would count as changed.
-                if self._has_no_intro_function() and isinstance(package['description'], str):
+                self.add_unread_part(package, _is_from_intro)
+                if isinstance(package['description'], str):
                     package['files'] += _build_intro(package['description'], package['name'])
             return
 
+        try:
+            entries = await self._fetch_entries_with_intros(courses)
+        except RequestRejectedError as error:
+            # The text on the course page differs a little. If it took the place of the intro, the intro would count as
+            # changed now, and again when Moodle answers.
+            for package in packages.values():
+                self.add_refused_part(package, error, _is_from_intro)
+            return
+
         for module_id, package in packages.items():
+            if module_id not in entries and package['uservisible'] is False:
+                # Moodle does not list a package that the student may not open anymore.
+                continue
             try:
                 package['files'] += _build_intro_files(entries.get(module_id), package['name'])
             except MalformedAnswerError as error:
                 self.add_refused_part(package, error, _is_from_intro)
 
-    def _has_no_intro_function(self) -> bool:
-        return self.version < INTRO_FUNCTION_MIN_VERSION or (
-            self.client.offered_functions is not None and not self.client.offers(INTRO_FUNCTION)
-        )
-
     async def _fetch_entries_with_intros(self, courses: list[Course]) -> dict[int, dict]:
         "@return: By course module id"
-        if self.version < INTRO_FUNCTION_MIN_VERSION:
-            raise RequestRejectedError('This version of Moodle has no function for the intros.')
         answer = await self.client.async_post(INTRO_FUNCTION, self.get_data_for_mod_entries_endpoint(courses))
         entries = answer.get('imscps') if isinstance(answer, dict) else None
         if not isinstance(entries, list):
@@ -90,47 +93,54 @@ class ImscpMod(MoodleMod):
             'id': module.get('instance', 0),
             'name': name if isinstance(name, str) else '',
             'description': module.get('description'),
+            'uservisible': module.get('uservisible'),
             'files': [],
         }
-        contents = module.get('contents', [])
-        entries = [entry for entry in contents if isinstance(entry, dict)] if isinstance(contents, list) else []
+        if 'contents' not in module:
+            # Moodle leaves it out if the student may not open the package.
+            return package
+
+        contents = module['contents'] if isinstance(module['contents'], list) else [None]
+        entries = [entry for entry in contents if isinstance(entry, dict)]
         listed_files = [entry for entry in entries if entry.get('type') == 'file']
         files = [entry for entry in listed_files if _has_usable_address(entry)]
-        if not isinstance(contents, list) or len(entries) < len(contents) or len(files) < len(listed_files):
+        package['files'] += [file for file in files if _path_in_package(file) != MANIFEST_PATH]
+
+        # Moodle lists the structure of each package, see imscp_export_contents() in mod/imscp/lib.php at v4.5.0.
+        structure = next((entry for entry in entries if entry.get('type') == 'content'), None)
+        if structure is None or len(entries) < len(contents) or len(files) < len(listed_files):
             logging.warning('Moodle sent a damaged list of the files of the package %r', package['name'])
             cls.add_unread_part(package, lambda file: not _is_from_intro(file) and file.content_type != 'html')
-
-        package['files'] += [file for file in files if _path_in_package(file) != MANIFEST_PATH]
-        cls._add_contents_page(package, entries)
+        if structure is None:
+            cls.add_unread_part(package, _is_contents_page)
+        else:
+            cls._add_contents_page(package, structure)
         return package
 
     @classmethod
-    def _add_contents_page(cls, package: dict, entries: list[dict]) -> None:
-        structure = next((entry for entry in entries if entry.get('type') == 'content'), None)
-        if structure is None:
-            return
+    def _add_contents_page(cls, package: dict, structure: dict) -> None:
         try:
             contents_entries = parse_contents_list(structure.get('content'))
         except MalformedAnswerError as error:
             logging.warning('The package %r is saved without its table of contents: %s', package['name'], error)
-            cls.add_unread_part(package, lambda file: file.content_type == 'html')
+            cls.add_unread_part(package, _is_contents_page)
             return
         if not contents_entries:
             return
 
         address_of_path = {_path_in_package(file): file['fileurl'] for file in package['files']}
         # The addresses have the revision of the package, which changes with each upload. The paths only change if a
-        # link leads to another page.
-        page_with_paths = _build_page(package['name'], contents_entries, {path: path for path in address_of_path})
+        # link leads to another page. The name is left out, because a renamed package keeps its folder.
+        list_with_paths = _build_list(contents_entries, {path: path for path in address_of_path})
         package['files'].append(
             {
                 'filename': 'Table of Contents',
                 'filepath': '/',
                 'type': 'html',
                 # After the download, LocalLinks points the addresses to the local files.
-                'html': _build_page(package['name'], contents_entries, address_of_path),
-                'hash_input': page_with_paths,
-                'filesize': len(page_with_paths),
+                'html': _build_page(package['name'], _build_list(contents_entries, address_of_path)),
+                'hash_input': list_with_paths,
+                'filesize': len(list_with_paths),
                 'timemodified': structure.get('timemodified'),
                 'ignores_time': True,
                 'no_search_for_urls': True,
@@ -167,6 +177,10 @@ def _is_from_intro(file: File) -> bool:
     return file.content_type in ('description', INTRO_FILE_TYPE) or file.module_modname != ImscpMod.MOD_NAME
 
 
+def _is_contents_page(file: File) -> bool:
+    return file.content_type == 'html'
+
+
 def _has_usable_address(file: dict) -> bool:
     has_name_and_url = all(isinstance(file.get(key), str) and file[key] for key in ('filename', 'fileurl'))
     return has_name_and_url and isinstance(file.get('filepath'), str | None)
@@ -176,8 +190,13 @@ def _path_in_package(file: dict) -> str:
     return f'{file.get("filepath") or "/"}{file["filename"]}'.lstrip('/')
 
 
-def _build_page(name: str, entries: list[ContentsEntry], target_of_path: dict[str, str]) -> str:
-    title = html.escape(name or 'Table of Contents')
+def _build_list(entries: list[ContentsEntry], target_of_path: dict[str, str]) -> str:
+    return build_contents_list(entries, lambda href: _find_target(href, target_of_path))
+
+
+def _build_page(name: str, contents_list: str) -> str:
+    # Moodle sends the name as HTML.
+    title = html.escape(html.unescape(name) or 'Table of Contents')
     return f'''<!DOCTYPE html>
 <html>
 <head>
@@ -187,7 +206,7 @@ def _build_page(name: str, entries: list[ContentsEntry], target_of_path: dict[st
 </head>
 <body>
 <h1>{title}</h1>
-{build_contents_list(entries, lambda href: _find_target(href, target_of_path))}
+{contents_list}
 </body>
 </html>
 '''
@@ -198,9 +217,11 @@ def _find_target(href: str, target_of_path: dict[str, str]) -> str | None:
     if href.startswith(('http://', 'https://')):
         return href
     path, _, fragment = href.partition('#')
-    for possible_path in (path, path.partition('?')[0]):
+    # A name can contain "#" and "?".
+    for possible_path in (href, path, path.partition('?')[0]):
         for decoded_path in (possible_path, unquote(possible_path)):
             for clean_path in (decoded_path, posixpath.normpath(decoded_path)):
                 if clean_path in target_of_path:
-                    return target_of_path[clean_path] + (f'#{quote(unquote(fragment))}' if fragment else '')
+                    has_fragment = fragment and possible_path != href
+                    return target_of_path[clean_path] + (f'#{quote(unquote(fragment))}' if has_fragment else '')
     return None

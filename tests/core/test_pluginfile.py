@@ -37,10 +37,11 @@ def test_other_addresses_belong_to_no_file(url):
     assert parse_pluginfile_url(url) is None
 
 
-def test_revisions_of_a_package_are_one_file_but_a_download_needs_the_revision():
+def test_revision_of_a_package_belongs_to_the_file_and_to_its_download():
     first, second = (f'{MOODLE.url_base}pluginfile.php/42/mod_imscp/content/{revision}/a.html' for revision in (1, 2))
 
-    assert parse_pluginfile_url(first) == parse_pluginfile_url(second)
+    assert parse_pluginfile_url(first) != parse_pluginfile_url(second)
+    assert parse_pluginfile_url(first).without_revision() == parse_pluginfile_url(second).without_revision()
     assert build_download_url(MOODLE, second).endswith('/webservice/pluginfile.php/42/mod_imscp/content/2/a.html')
 
 
