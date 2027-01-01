@@ -47,9 +47,9 @@ _OTHER_WAYS_TO_NAME_A_COURSE = {'name': 'shortname', 'idnumber': 'idnumber'}
 _MOST_DIGITS = 18
 _NO_ADDRESS_OF_A_COURSE = 'This is not the address of a course.'
 _LONGEST_CATEGORY = 200
-# An address with a key, also of another server, or the coded part of a login link, which holds both tokens. A name of a
-# course can have "key=" in it.
-_KEY_OR_LOGIN_LINK = re.compile(r'\A\S*[?&]key=\S*\Z|[a-z0-9+/]{64}', re.IGNORECASE)
+# A key in an address, also of another server, or the coded part of a login link, which holds both tokens. A name of a
+# course can have "key=" in it, but not behind one of these signs.
+_KEY_OR_LOGIN_LINK = re.compile(r'[?&;#](key|password|userprivateaccesskey)=|[a-z0-9+/]{64}', re.IGNORECASE)
 
 
 class UnusableTextError(ValueError):
