@@ -278,6 +278,8 @@ GONE = LeftOutCourse(103, Reason.NOT_SHOWN, name='History')
 SECOND_GONE = LeftOutCourse(4711, Reason.NOT_SHOWN)
 CLOSED = LeftOutCourse(104, Reason.NO_ACCESS, name='Python')
 DAMAGED = LeftOutCourse(105, Reason.NO_CONTENT, name='Logic')
+FAULTY = LeftOutCourse(106, Reason.SERVER_FAILS, True, 'Physics')
+FAULTY_PUBLIC = LeftOutCourse(107, Reason.SERVER_FAILS, name='Chemistry')
 LIST = whole_list_is_refused('It broke')
 TITLES_OF_LEFT_OUT_COURSES = [
     ([OWN], 'Course left out: Algebra', 'Kurs ausgelassen: Algebra'),
@@ -287,6 +289,9 @@ TITLES_OF_LEFT_OUT_COURSES = [
     ([GONE], 'Public course left out: History', 'Öffentlicher Kurs ausgelassen: History'),
     ([SECOND_GONE], 'Public course left out: course 4711', 'Öffentlicher Kurs ausgelassen: Kurs 4711'),
     ([GONE, CLOSED], '2 public courses left out', '2 öffentliche Kurse ausgelassen'),
+    ([FAULTY], 'Course left out: Physics', 'Kurs ausgelassen: Physics'),
+    ([FAULTY_PUBLIC], 'Public course left out: Chemistry', 'Öffentlicher Kurs ausgelassen: Chemistry'),
+    ([FAULTY, LIST], 'Courses left out', 'Kurse ausgelassen'),
     ([LIST], 'Your public courses are left out', 'Deine öffentlichen Kurse werden ausgelassen'),
 ]
 
@@ -326,6 +331,42 @@ def test_left_out_courses_stand_below_their_reason(send):
         '- Logic (ID 105)',
         'Your files stay. Moodle-DL tries again each time, and tells you only once.',
     ]
+
+
+@pytest.mark.parametrize(
+    ('courses', 'language', 'heading', 'advice'),
+    [
+        (
+            [FAULTY],
+            'en',
+            'Moodle has had a problem with this course for more than a day.',
+            'Open it in your browser and tell the support of your university.',
+        ),
+        (
+            [FAULTY, FAULTY_PUBLIC],
+            'en',
+            'Moodle has had a problem with these courses for more than a day.',
+            'Open them in your browser and tell the support of your university.',
+        ),
+        (
+            [FAULTY],
+            'de',
+            'Moodle hat seit mehr als einem Tag ein Problem mit diesem Kurs.',
+            'Öffne ihn im Browser und sag dem Support deiner Hochschule Bescheid.',
+        ),
+        (
+            [FAULTY, FAULTY_PUBLIC],
+            'de',
+            'Moodle hat seit mehr als einem Tag ein Problem mit diesen Kursen.',
+            'Öffne sie im Browser und sag dem Support deiner Hochschule Bescheid.',
+        ),
+    ],
+)
+def test_own_and_public_courses_with_a_lasting_fault_stand_together(send, courses, language, heading, advice):
+    sent = send('xmpp', 'left_out_courses', courses, language=language)
+
+    names = [f'- {course.name} (ID {course.course_id})' for course in courses]
+    assert [line.strip('*') for line in sent.text.splitlines()[1:] if line][:-1] == [heading, *names, advice]
 
 
 @all_channels

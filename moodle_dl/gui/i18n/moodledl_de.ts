@@ -1480,8 +1480,28 @@
         <translation>Nicht mehr anzeigen</translation>
     </message>
     <message>
+        <source>Your Moodle had a problem with the course &quot;{name}&quot;, so this scan left it out. The next scan tries it again.</source>
+        <translation>Dein Moodle hatte ein Problem mit dem Kurs &quot;{name}&quot;, deshalb hat dieser Scan ihn ausgelassen. Der nächste Scan versucht es wieder.</translation>
+    </message>
+    <message>
+        <source>Your Moodle had a problem with these courses: {names}. This scan left them out, the next one tries them again.</source>
+        <translation>Dein Moodle hatte ein Problem mit diesen Kursen: {names}. Dieser Scan hat sie ausgelassen, der nächste versucht es wieder.</translation>
+    </message>
+    <message>
         <source>Moodle does not answer the question about public courses, so they are left out. Your files stay, and each scan tries it again.</source>
         <translation>Moodle beantwortet die Frage nach öffentlichen Kursen nicht, deshalb werden sie ausgelassen. Deine Dateien bleiben, und jeder Scan versucht es wieder.</translation>
+    </message>
+    <message>
+        <source>Moodle has had a problem with {n} courses for more than a day: {names}. Your files stay, and each scan tries it again. Open the courses in your browser and tell the support of your university.</source>
+        <translation>Moodle hat seit mehr als einem Tag ein Problem mit {n} Kursen: {names}. Deine Dateien bleiben, und jeder Scan versucht es wieder. Öffne die Kurse im Browser und sag dem Support deiner Hochschule Bescheid.</translation>
+    </message>
+    <message>
+        <source>Moodle has had a problem with your course &quot;{name}&quot; for more than a day. Your files stay, and each scan tries it again. Open the course in your browser and tell the support of your university.</source>
+        <translation>Moodle hat seit mehr als einem Tag ein Problem mit deinem Kurs &quot;{name}&quot;. Deine Dateien bleiben, und jeder Scan versucht es wieder. Öffne den Kurs im Browser und sag dem Support deiner Hochschule Bescheid.</translation>
+    </message>
+    <message>
+        <source>Moodle has had a problem with the public course &quot;{name}&quot; for more than a day. Your files stay, and each scan tries it again. Open the course in your browser and tell the support of your university.</source>
+        <translation>Moodle hat seit mehr als einem Tag ein Problem mit dem öffentlichen Kurs &quot;{name}&quot;. Deine Dateien bleiben, und jeder Scan versucht es wieder. Öffne den Kurs im Browser und sag dem Support deiner Hochschule Bescheid.</translation>
     </message>
     <message>
         <source>Moodle does not give the content of your course &quot;{name}&quot;. Your files stay, and each scan tries it again. If it stays like that, open the course in your browser and tell the support of your university.</source>

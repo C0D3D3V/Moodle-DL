@@ -14,6 +14,7 @@ from moodle_dl.core.sync import sync as run_sync
 from moodle_dl.database import StateRecorder
 from moodle_dl.failures import ExpiredLoginError
 from moodle_dl.left_out_courses import LeftOutCourseStore, Reason
+from moodle_dl.moodle.core_handler import CoreHandler
 from moodle_dl.moodle.request_helper import BadStatusError, NoWebServiceError, RequestRejectedError
 from moodle_dl.notifications.notification_service import NotificationService
 from tests.conftest import load_configured, sync
@@ -523,22 +524,254 @@ def test_a_course_is_asked_for_again_after_a_fault_of_the_server(run, site, work
     assert files_on_disk(workdir) == ['101', '102', '103']
 
 
-def test_a_server_that_limits_requests_gets_no_second_round(run, site):
-    site.refused[OWN] = PASSING_FAULTS['limit']
-
-    run()
-
-    assert len(contents_calls(site, OWN)) == 5
+MANY = range(200, 398)
 
 
-def test_a_server_that_fails_at_many_courses_is_left_alone(run, site):
-    for course_id in range(200, 230):
+@pytest.fixture
+def many_courses(site):
+    "Together with the own ones 200"
+    for course_id in MANY:
         site.add_course(course_id, f'Course {course_id}', [])
-        site.refused[course_id] = PASSING_FAULTS['error']
+    return {'download_public_course_ids': []}
+
+
+def test_a_server_that_wants_fewer_requests_is_not_asked_for_the_other_courses(run, site, many_courses, caplog):
+    site.refused.update(dict.fromkeys(MANY, PASSING_FAULTS['limit']))
+
+    run(**many_courses)
+
+    # Ten run at the same time, and the client tries each of them five times.
+    assert len(site.calls_of('core_course_get_contents')) <= 2 + 2 * 10 * 5
+    assert '"Course 397" (ID 397)' in caplog.text
+
+
+def test_a_server_that_fails_at_many_courses_is_left_alone(run, site, many_courses):
+    site.refused.update(dict.fromkeys(MANY, PASSING_FAULTS['error']))
+
+    run(**many_courses)
+
+    assert len(site.calls_of('core_course_get_contents')) == 200 + 1
+
+
+def test_a_server_that_fails_at_every_course_is_asked_only_once_more(run, site, many_courses):
+    site.ws['core_course_get_contents'] = lambda _form: PASSING_FAULTS['error']
+
+    with pytest.raises(BadStatusError):
+        run(**many_courses)
+
+    assert len(site.calls_of('core_course_get_contents')) == 200 + 1
+
+
+@pytest.fixture
+def answer_after_one_fault(site):
+    """
+    @return: Each given course fails once. What comes then is its content, or what the function gives for the form.
+    """
+
+    def set_up(course_ids, answer=None):
+        waiting = {str(course_id) for course_id in course_ids}
+
+        def give_content(form):
+            if form['courseid'] in waiting:
+                waiting.discard(form['courseid'])
+                return PASSING_FAULTS['error']
+            second = answer(form) if answer else None
+            return second if second is not None else site.course_contents[int(form['courseid'])]
+
+        site.ws['core_course_get_contents'] = give_content
+
+    return set_up
+
+
+@pytest.mark.parametrize('failing', [[OWN, OTHER], [OWN, OTHER, *MANY]], ids=['two courses', '200 courses'])
+def test_faults_at_all_courses_that_pass_do_not_end_the_run(
+    run, site, workdir, caplog, answer_after_one_fault, failing
+):
+    for course_id in failing[2:]:
+        site.add_course(course_id, f'Course {course_id}', [])
+    answer_after_one_fault(failing)
+
+    run(download_public_course_ids=[])
+
+    assert len(site.calls_of('core_course_get_contents')) == 2 * len(failing)
+    assert 'The server has failed' not in caplog.text
+    assert files_on_disk(workdir) == ['101', '102']
+
+
+def test_a_connection_that_is_lost_in_the_second_try_keeps_what_has_arrived(
+    run, site, workdir, caplog, answer_after_one_fault, monkeypatch
+):
+    load = CoreHandler._load_course_core
+    tries = []
+
+    async def lose_the_connection(self, course, *args):
+        tries.append(course.id)
+        if tries.count(course.id) == 2:
+            raise ConnectionError('Connection error: gone')
+        return await load(self, course, *args)
+
+    monkeypatch.setattr(CoreHandler, '_load_course_core', lose_the_connection)
+    answer_after_one_fault([OWN])
 
     run()
 
-    assert len(site.calls_of('core_course_get_contents')) == 33 + 3
+    assert files_on_disk(workdir) == ['102', '103']
+    assert 'only this run leaves them out: "Algebra" (ID 101).' in caplog.text
+
+
+def test_maintenance_that_begins_in_the_second_try_ends_the_run(run, answer_after_one_fault):
+    maintenance = moodle_error('sitemaintenance', 'The site is undergoing maintenance')
+    answer_after_one_fault([OWN], lambda form: maintenance if form['courseid'] == str(OWN) else None)
+
+    with pytest.raises(RequestRejectedError, match='maintenance'):
+        run()
+
+
+def test_a_course_that_moodle_refuses_in_the_second_try_is_told(run, answer_after_one_fault):
+    channel = Channel()
+    answer_after_one_fault([OWN], lambda form: BROKEN if form['courseid'] == str(OWN) else None)
+
+    run(channel)
+
+    assert channel.told == [[(OWN, Reason.NO_CONTENT, True, 'Algebra')]]
+
+
+def test_a_lock_in_moodle_at_one_course_costs_only_this_course(run, site, workdir, caplog):
+    site.refused[OWN] = moodle_error('ex_unabletolock', 'Could not get a lock')
+
+    run()
+
+    assert files_on_disk(workdir) == ['102', '103']
+    assert 'only this run leaves them out: "Algebra" (ID 101).' in caplog.text
+
+
+def test_a_course_that_always_fails_takes_the_second_try_from_no_other(run, site, workdir, answer_after_one_fault):
+    site.refused[OWN] = PASSING_FAULTS['error']
+    run()
+    answer_after_one_fault([OTHER], lambda form: site.refused.get(int(form['courseid'])))
+    site.calls.clear()
+
+    run()
+
+    assert [len(contents_calls(site, course_id)) for course_id in (OWN, OTHER)] == [2, 2]
+
+
+@pytest.fixture
+def clock(monkeypatch):
+    "In hours"
+    now = [0]
+    monkeypatch.setattr('moodle_dl.left_out_courses.time', lambda: 1_800_000_000 + now[0] * 3600)
+    return now
+
+
+@pytest.mark.parametrize('course_id', [OWN, PUBLIC])
+def test_a_server_that_fails_for_more_than_a_day_is_told_once(run, site, workdir, caplog, clock, course_id):
+    channel = Channel()
+    run(channel)
+    site.refused[course_id] = PASSING_FAULTS['error']
+    for clock[0] in (0, 1, 24):
+        assert run(channel) == []
+    assert channel.told == []
+
+    clock[0] = 25
+    [warning] = run(channel)
+    clock[0] = 26
+    [still] = run(channel)
+
+    kind, brief = ('course', '101 (') if course_id == OWN else ('public course', '103 (public, ')
+    assert warning.startswith(
+        f'The {kind} "{NAMES[course_id]}" (ID {course_id}) is left out: Moodle has had a problem with it for more than'
+        ' a day. Its files stay as they are, and each run tries it again. Open it in your browser and tell the support'
+        ' of your university. The server answered with the HTTP status 500.'
+    )
+    assert still == f'Courses that are still left out: {brief}server problem).'
+    assert 'only this run leaves them out' not in caplog.text
+    assert channel.told == [[(course_id, Reason.SERVER_FAILS, course_id == OWN, NAMES[course_id])]]
+    assert files_on_disk(workdir) == ['101', '102', '103']
+    assert deleted_files(workdir) == []
+
+    site.refused.clear()
+    run(channel)
+    assert saved_rows(workdir) == []
+    site.refused[course_id] = PASSING_FAULTS['error']
+    assert run(channel) == []
+    assert len(channel.told) == 1
+
+
+def test_two_runs_are_too_few_to_tell_a_fault_of_the_server(run, site, clock):
+    channel = Channel()
+    site.refused[OWN] = PASSING_FAULTS['error']
+    for clock[0] in (0, 100):
+        run(channel)
+    assert channel.told == []
+
+    run(channel)
+
+    assert len(channel.told) == 1
+
+
+@pytest.mark.parametrize('between', [None, BROKEN], ids=['works', 'is refused'])
+def test_an_answer_of_moodle_starts_the_count_anew(run, site, workdir, clock, between):
+    channel = Channel()
+    for clock[0], answer in enumerate([500, 500, between, 500, 500]):
+        clock[0] *= 30
+        site.refused.clear()
+        if answer:
+            site.refused[OWN] = PASSING_FAULTS['error'] if answer == 500 else answer
+        run(channel)
+
+    assert [told[0][1] for told in channel.told] == ([] if between is None else [Reason.NO_CONTENT])
+    assert saved_rows(workdir) == [(OWN, None, 0, 0) if between is None else (OWN, 'no_content', 1, 0)]
+
+
+def test_a_course_that_was_told_for_another_reason_is_not_told_again(run, site, workdir, clock):
+    channel = Channel()
+    site.refused[OWN] = BROKEN
+    run(channel)
+    site.refused[OWN] = PASSING_FAULTS['error']
+    for clock[0] in (0, 30, 60):
+        [*_, line] = run(channel) or ['']
+
+    assert len(channel.told) == 1
+    assert line == 'Courses that are still left out: 101 (server problem).'
+    assert saved_rows(workdir) == [(OWN, 'server_fails', 1, 0)]
+
+
+def test_a_clock_that_was_wrong_does_not_hide_a_fault_for_years(run, site, clock):
+    channel = Channel()
+    site.refused[OWN] = PASSING_FAULTS['error']
+    for clock[0] in (100_000, 0, 30):
+        run(channel)
+
+    assert len(channel.told) == 1
+
+
+@pytest.mark.parametrize('answer', [BROKEN, PASSING_FAULTS['error']], ids=['left out', 'missed'])
+def test_the_last_line_speaks_only_of_the_other_courses(run, site, caplog, answer):
+    run()
+    run()
+    assert 'No changes found for the configured Moodle-Account.' in caplog.text
+    site.refused[OWN] = answer
+
+    run()
+
+    assert 'No changes found in the other courses of the configured Moodle-Account.' in caplog.text
+    assert 'No changes found for' not in caplog.text
+
+
+def test_the_first_channel_that_has_received_it_counts_at_once(run, site, workdir):
+    "The program can end while the next one hangs."
+    marks = []
+
+    class SecondChannel(Channel):
+        def notify_about_left_out_courses(self, courses):
+            marks.append(saved_rows(workdir))
+
+    site.refused[OWN] = BROKEN
+
+    run(Channel(), SecondChannel())
+
+    assert marks == [[(OWN, 'no_content', 1, 0)]]
 
 
 @each_passing_fault
@@ -553,17 +786,6 @@ def test_a_fault_of_the_server_at_every_course_ends_the_run(run, site, workdir, 
 
     assert channel.told == []
     assert deleted_files(workdir) == []
-
-
-def test_a_server_without_any_answer_is_not_asked_for_every_course(run, site):
-    for course_id in range(200, 260):
-        site.add_course(course_id, f'Course {course_id}', [])
-    site.ws['core_course_get_contents'] = PASSING_FAULTS['error']
-
-    with pytest.raises(BadStatusError):
-        run()
-
-    assert len(site.calls_of('core_course_get_contents')) < 60
 
 
 def test_a_fault_of_the_server_keeps_what_the_user_was_told(run, site, workdir):
@@ -581,13 +803,14 @@ def test_a_fault_of_the_server_at_the_list_of_public_courses_is_only_in_the_log(
     public_ids = [PUBLIC, SECOND_PUBLIC, THIRD_PUBLIC]
     run(download_public_course_ids=public_ids)
     list_public_courses = site.ws['core_course_get_courses_by_field']
-    site.ws['core_course_get_courses_by_field'] = fault
+    site.ws['core_course_get_courses_by_field'] = lambda _form: fault
     site.calls.clear()
     channel = Channel()
 
     assert run(channel, download_public_course_ids=public_ids) == []
 
-    assert len(site.calls_of('core_course_get_courses_by_field')) == 2
+    wants_fewer_requests = fault is PASSING_FAULTS['limit']
+    assert len(site.calls_of('core_course_get_courses_by_field')) == (1 if wants_fewer_requests else 2)
     assert '"History" (ID 103), "Python" (ID 104), "Logic" (ID 105).' in caplog.text
     assert channel.told == []
     assert files_on_disk(workdir) == ['101', '102', '103', '104', '105']
@@ -598,7 +821,7 @@ def test_a_fault_of_the_server_at_the_list_of_public_courses_is_only_in_the_log(
 
 
 def test_a_fault_of_the_server_ends_a_run_with_only_public_courses(run, site):
-    site.ws['core_course_get_courses_by_field'] = PASSING_FAULTS['error']
+    site.ws['core_course_get_courses_by_field'] = lambda _form: PASSING_FAULTS['error']
 
     with pytest.raises(BadStatusError):
         run(dont_download_course_ids=[OWN, OTHER])
@@ -647,15 +870,16 @@ def test_a_fault_of_the_server_at_one_public_course_is_not_told_as_gone(run, sit
     assert files_on_disk(workdir) == ['101', '102', '103', '105']
 
 
-def test_a_server_that_fails_at_public_courses_is_left_alone(run, site, caplog):
+@pytest.mark.parametrize(('fault', 'questions'), [('error', 3 * 2), ('limit', 1)])
+def test_a_server_that_fails_at_public_courses_is_left_alone(run, site, caplog, fault, questions):
     gone_ids = list(range(900, 910))
     run(download_public_course_ids=[PUBLIC, *gone_ids])
-    refuse_to_list(site, dict.fromkeys(gone_ids, PASSING_FAULTS['error']))
+    refuse_to_list(site, dict.fromkeys(gone_ids, PASSING_FAULTS[fault]))
     site.calls.clear()
 
     run(download_public_course_ids=[PUBLIC, *gone_ids])
 
-    assert len(site.calls_of('core_course_get_courses_by_field')) == 1 + 3 * 2
+    assert len(site.calls_of('core_course_get_courses_by_field')) == 1 + questions
     assert 'ID 909.' in caplog.text
 
 

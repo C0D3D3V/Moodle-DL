@@ -66,6 +66,8 @@
     "chosen-course-not-listed": "The ticked course is not listed",
     "scan-with-unreadable-choice": "The choice can not be read",
     "own-course-left-out": "One of your courses is left out",
+    "course-with-a-lasting-fault": "The server fails at a course for days",
+    "course-with-a-fault": "The server failed at a course",
     "public-course-left-out": "A public course is left out",
     "courses-left-out": "Several courses are left out",
     "public-courses-left-out": "All public courses are left out",

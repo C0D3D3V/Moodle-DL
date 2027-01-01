@@ -207,7 +207,8 @@ If something is wrong with one course, Moodle-DL leaves out only this course, an
 
 You see the hint after each scan until you press **Do not show again**. After that it comes back only if the course has worked in between and then fails again, or if another course fails.
 
-If only the server had a problem for a moment, there is no hint. The course is left out of this one scan, the log says why, and the next scan tries it again.
+If only the server had a problem for a moment, the sentence below the result of the scan names the course. Only this scan leaves it out, and the next one tries it again. If the problem lasts for more than
+a day and at least three scans, the course gets the same hint and message as the others.
 
 ### Failed files
 

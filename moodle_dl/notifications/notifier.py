@@ -36,11 +36,11 @@ def notify_about_error(services: list[NotificationService], error: BaseException
     _notify_each(services, lambda service: service.notify_about_error(error))
 
 
-def notify_about_left_out_courses(services: list[NotificationService], courses: list[LeftOutCourse]) -> bool:
-    "@return: Whether a channel has received it"
-    channels = [service for service in services if service.CHANNEL and service.sends_error_reports()]
-    failed = _notify_each(channels, lambda service: service.notify_about_left_out_courses(courses))
-    return len(failed) < len(channels)
+def notify_about_left_out_courses(service: NotificationService, courses: list[LeftOutCourse]) -> bool:
+    "@return: Whether the service is a channel and has received it"
+    if not service.CHANNEL or not service.sends_error_reports():
+        return False
+    return not _notify_each([service], lambda channel: channel.notify_about_left_out_courses(courses))
 
 
 def _notify_each(

@@ -1,10 +1,10 @@
 import asyncio
-import functools
 import json
 import logging
 import math
-from collections.abc import Awaitable, Callable
+from collections.abc import Callable, Collection
 from dataclasses import dataclass
+from http import HTTPStatus
 from typing import Any
 
 from moodle_dl.failures import is_fault_of_one_function
@@ -12,6 +12,7 @@ from moodle_dl.file_naming import FileNaming
 from moodle_dl.http_connections import gather_or_cancel
 from moodle_dl.moodle.request_helper import (
     BadStatusError,
+    BusyMoodleError,
     NoWebServiceError,
     RequestHelper,
     RequestRejectedError,
@@ -22,9 +23,6 @@ from moodle_dl.utils import run_with_final_message
 
 # 3.2
 FIRST_VERSION_WITH_PUBLIC_COURSES = 2016120500
-# So many faults without any content mean that every other course would fail too.
-_MOST_FAULTS_WITHOUT_AN_ANSWER = 10
-_MOST_FAULTS_OF_THE_SECOND_TRY = 3
 
 
 class DamagedAnswerError(RuntimeError):
@@ -43,15 +41,19 @@ class Account:
     full_name: str = ''
 
 
-def is_fault_of_the_server(error: Exception) -> bool:
+def is_fault_of_the_server(error: Exception | None) -> bool:
     """
     Whether the server failed before Moodle could say anything about what was asked for. It can pass by itself. A 403
     belongs here too: Moodle sends it only if web services are switched off, otherwise a firewall does. A 404 means
     that the script of the web service is not there.
     """
-    return isinstance(error, (BadStatusError, NoWebServiceError, RetryableRequestError)) or (
+    return isinstance(error, (BadStatusError, NoWebServiceError, BusyMoodleError, RetryableRequestError)) or (
         isinstance(error, RequestRejectedError) and error.error_code == 'dbconnectionfailed'
     )
+
+
+def wants_fewer_requests(error: Exception) -> bool:
+    return isinstance(error, BadStatusError) and error.status == HTTPStatus.TOO_MANY_REQUESTS
 
 
 def is_refusal_of_moodle(error: Exception) -> bool:
@@ -198,10 +200,12 @@ class CoreHandler:
         return [{'id': section['id'], 'name': section.get('name')} for section in course_sections if _has_id(section)]
 
     async def async_load_core_contents(
-        self, courses: list[Course]
+        self, courses: list[Course], ids_to_try_last: Collection[int] = ()
     ) -> tuple[dict[int, list[dict]], dict[int, Exception]]:
         """
-        Loads all course core structures for every given course
+        Loads all course core structures for every given course. Those at which the server fails are tried once more,
+        and none is asked for any more when the server wants fewer requests.
+        @param ids_to_try_last: Courses at which the server has failed in the last run too
         @return: The sections of each course, and the errors of the courses that Moodle refuses or at which the server
             fails. Both by course id.
         @raise Exception: It concerns all courses, for example the login
@@ -212,83 +216,65 @@ class CoreHandler:
             return {}, {}
         ctr_digits = int(math.log10(total_courses)) + 1
 
-        loads = []
-        for ctr, course in enumerate(courses):
-            # Example: [ 5/16] Loaded course core 123 "Best course"
-            loaded_message = (
-                f'[%(ctr){ctr_digits}d/%(total){ctr_digits}d] Loaded course core %(course_id)d "%(course_name)s"'
-            )
-
-            loads.append(
-                functools.partial(
-                    run_with_final_message,
-                    self.async_load_course_core,
-                    course,
-                    loaded_message,
-                    {
-                        'ctr': ctr + 1,
-                        'total': total_courses,
-                        'course_id': course.id,
-                        'course_name': course.fullname,
-                    },
-                )
-            )
-
         contents, errors = {}, {}
 
-        async def load_or_note_error(course: Course, load: Callable[[], Awaitable[list[dict]]]) -> None:
+        def raise_if_the_server_wants_fewer_requests() -> None:
+            for error in errors.values():
+                if wants_fewer_requests(error):
+                    raise error
+
+        async def load(course: Course) -> list[dict]:
+            return await self._load_course_core(course, raise_if_the_server_wants_fewer_requests)
+
+        async def load_or_note_error(ctr: int, course: Course) -> None:
+            # Example: [ 5/16] Loaded course core 123 "Best course"
+            message = f'[%{ctr_digits}d/%{ctr_digits}d] Loaded course core %d "%s"'
             try:
-                contents[course.id] = await load()
+                contents[course.id] = await run_with_final_message(
+                    load, course, message, ctr, total_courses, course.id, course.fullname
+                )
             except Exception as error:
                 if not is_fault_of_the_server(error) and not is_refusal_of_moodle(error):
                     raise
                 errors[course.id] = error
-                faults = sum(map(is_fault_of_the_server, errors.values()))
-                if not contents and faults >= _MOST_FAULTS_WITHOUT_AN_ANSWER:
-                    raise
 
-        await gather_or_cancel(*map(load_or_note_error, courses, loads))
-        if contents:
-            await self._try_failed_courses_again(courses, contents, errors)
+        await gather_or_cancel(*(load_or_note_error(ctr, course) for ctr, course in enumerate(courses, start=1)))
+        if not any(map(wants_fewer_requests, errors.values())):
+            failed = [course for course in courses if is_fault_of_the_server(errors.get(course.id))]
+            failed.sort(key=lambda course: course.id in ids_to_try_last)
+            await self._try_again(failed, contents, errors)
         return contents, errors
 
-    async def _try_failed_courses_again(
+    async def _try_again(
         self, courses: list[Course], contents: dict[int, list[dict]], errors: dict[int, Exception]
     ) -> None:
         """
-        One after the other, because the server may only have had too much to do.
+        One after the other until the server fails once more, because it may only have too much to do.
         @param contents: Gets what arrives now
         @param errors: Loses the courses that arrive now
         """
-        failed = [course for course in courses if _can_be_tried_again(errors.get(course.id))]
-        if failed:
+        if courses:
             await asyncio.sleep(1)
-        faults = 0
-        for course in failed:
+        for course in courses:
             try:
-                contents[course.id] = await self.async_load_course_core(course)
+                contents[course.id] = await self._load_course_core(course)
                 del errors[course.id]
             except Exception as error:
-                if not is_fault_of_the_server(error) and not is_refusal_of_moodle(error):
-                    raise
-                errors[course.id] = error
-                faults += is_fault_of_the_server(error)
-                if faults == _MOST_FAULTS_OF_THE_SECOND_TRY:
+                if is_refusal_of_moodle(error):
+                    errors[course.id] = error
+                elif is_fault_of_the_server(error) or isinstance(error, ConnectionError):
                     return
+                else:
+                    raise
 
-    async def async_load_course_core(self, course: Course) -> list[dict]:
-        "@raise DamagedAnswerError: The answer is no list"
-        data = {'courseid': course.id}
-        course_sections = await self.client.async_post('core_course_get_contents', data)
+    async def _load_course_core(self, course: Course, on_start: Callable[[], None] = lambda: None) -> list[dict]:
+        """
+        @param on_start: See async_post_with_server_time()
+        @raise DamagedAnswerError: The answer is no list
+        """
+        course_sections, _ = await self.client.async_post_with_server_time(
+            'core_course_get_contents', {'courseid': course.id}, on_start=on_start
+        )
         if not isinstance(course_sections, list):
             raise DamagedAnswerError('Moodle did not answer with a list of sections.')
         return course_sections
-
-
-def _can_be_tried_again(error: Exception | None) -> bool:
-    "The client has already tried some statuses several times."
-    return (
-        error is not None
-        and is_fault_of_the_server(error)
-        and not (isinstance(error, BadStatusError) and error.status in RequestHelper.RETRYABLE_STATUSES)
-    )

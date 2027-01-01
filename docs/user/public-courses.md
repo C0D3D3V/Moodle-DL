@@ -26,7 +26,7 @@ courses are downloaded. Your files of the course stay, and each run tries it aga
 You hear about it once, in the log and in a notification if your channel also sends error reports. The window shows a hint after each scan until you press **Do not show again**. When the course has worked in
 between and fails again, you hear about it again. To get rid of a course that is gone, remove its number from `download_public_course_ids`.
 
-If only the server had a problem for a moment, you hear nothing. The log says why, and the next run tries it again. A Moodle older than 3.2 can not give public courses at all, so there they always
+If only the server had a problem for a moment, only the log and the window say so, and the next run tries it again. If the problem lasts for more than a day and at least three runs, you hear about it like about the others. A Moodle older than 3.2 can not give public courses at all, so there they always
 count as left out.
 
 If you enrol later in a public course, it counts as one of your own courses and is downloaded only once. You can leave its number in the list.

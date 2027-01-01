@@ -2,10 +2,11 @@
 
 import logging
 from collections import defaultdict
-from collections.abc import Collection
+from collections.abc import Callable, Collection
+from dataclasses import replace
 
 from moodle_dl.database import StateRecorder
-from moodle_dl.left_out_courses import LeftOutCourse, LeftOutCourseStore, MissedCourse, Reason
+from moodle_dl.left_out_courses import LeftOutCourse, LeftOutCourseStore, Reason
 from moodle_dl.moodle.moodle_service import ScannedCourses
 from moodle_dl.notifications.notification_service import NotificationService
 from moodle_dl.notifications.notifier import notify_about_left_out_courses
@@ -14,23 +15,36 @@ _REASONS = {
     Reason.NOT_SHOWN: 'Moodle does not show it. It is gone, or you may not see it.',
     Reason.NO_ACCESS: 'Moodle does not let you see its content.',
     Reason.NO_CONTENT: 'Moodle does not give its content.',
+    Reason.SERVER_FAILS: 'Moodle has had a problem with it for more than a day.',
 }
-_REASONS_IN_BRIEF = {Reason.NOT_SHOWN: 'not shown', Reason.NO_ACCESS: 'no access', Reason.NO_CONTENT: 'no content'}
+_REASONS_IN_BRIEF = {
+    Reason.NOT_SHOWN: 'not shown',
+    Reason.NO_ACCESS: 'no access',
+    Reason.NO_CONTENT: 'no content',
+    Reason.SERVER_FAILS: 'server problem',
+}
 
 
-def remember_left_out_courses(database: StateRecorder, scanned_courses: ScannedCourses) -> None:
-    "Call it after a scan that has worked. The log explains each course only the first time."
+def remember_left_out_courses(database: StateRecorder, scanned_courses: ScannedCourses) -> ScannedCourses:
+    """
+    Call it after a scan that has worked. The log explains each course only the first time.
+    @return: The courses at which the server has failed for a long time are left out and not only missed.
+    """
     store = LeftOutCourseStore(database.db_file)
     known_ids = store.load_known_ids()
-    left_out = scanned_courses.left_out
-    for course in left_out:
+    missed_ids = [course.course_id for course in scanned_courses.missed]
+    lasting_ids = store.update(scanned_courses.left_out, missed_ids, scanned_courses.ids_without_an_answer)
+    missed = [course for course in scanned_courses.missed if course.course_id not in lasting_ids]
+    lasting = [course for course in scanned_courses.missed if course.course_id in lasting_ids]
+    scanned_courses = replace(scanned_courses.with_more_left_out(lasting), missed=tuple(missed))
+    for course in scanned_courses.left_out:
         if course.course_id not in known_ids:
             logging.warning('%s', _explain(course))
-    still_left_out = [_name_briefly(course) for course in left_out if course.course_id in known_ids]
+    still_left_out = [_name_briefly(course) for course in scanned_courses.left_out if course.course_id in known_ids]
     if still_left_out:
         logging.info('Courses that are still left out: %s.', ', '.join(still_left_out))
-    _log_missed_courses(scanned_courses.missed)
-    store.replace(left_out, kept_ids=scanned_courses.ids_without_an_answer)
+    _log_missed_courses(missed)
+    return scanned_courses
 
 
 def find_untold_courses(database: StateRecorder, scanned_courses: ScannedCourses) -> list[LeftOutCourse]:
@@ -42,12 +56,23 @@ def find_untold_courses(database: StateRecorder, scanned_courses: ScannedCourses
 
 
 def tell_about_left_out_courses(
-    services: list[NotificationService], database: StateRecorder, scanned_courses: ScannedCourses
+    services: list[NotificationService],
+    database: StateRecorder,
+    scanned_courses: ScannedCourses,
+    is_stopped: Callable[[], bool] = lambda: False,
 ) -> None:
-    "What no channel receives is sent again after the next run."
+    """
+    What no channel receives is sent again after the next run.
+    @param is_stopped: Is asked before each channel, because one that hangs can need a minute.
+    """
     untold = find_untold_courses(database, scanned_courses)
-    if untold and notify_about_left_out_courses(services, untold):
-        LeftOutCourseStore(database.db_file).mark_as_notified([course.course_id for course in untold])
+    if not untold:
+        return
+    for service in services:
+        if is_stopped():
+            return
+        if notify_about_left_out_courses(service, untold):
+            LeftOutCourseStore(database.db_file).mark_as_notified([course.course_id for course in untold])
 
 
 def find_courses_for_the_hint(database: StateRecorder, scanned_courses: ScannedCourses) -> list[LeftOutCourse]:
@@ -74,6 +99,8 @@ def _explain(course: LeftOutCourse) -> str:
         name = _name(course) if course.name else f'with the ID {course.course_id}'
         reason = _REASONS[course.reason]
         text = f'The {kind} {name} is left out: {reason} Its files stay as they are, and each run tries it again.'
+        if course.reason is Reason.SERVER_FAILS:
+            text += ' Open it in your browser and tell the support of your university.'
     return f'{text} {course.technical_text}'.strip()
 
 
@@ -84,7 +111,7 @@ def _name_briefly(course: LeftOutCourse) -> str:
     return f'{course.course_id} ({reason})' if course.is_own else f'{course.course_id} (public, {reason})'
 
 
-def _log_missed_courses(courses: Collection[MissedCourse]) -> None:
+def _log_missed_courses(courses: Collection[LeftOutCourse]) -> None:
     names = defaultdict(list)
     for course in courses:
         names[course.technical_text].append(_name(course))
@@ -97,5 +124,5 @@ def _log_missed_courses(courses: Collection[MissedCourse]) -> None:
         )
 
 
-def _name(course: LeftOutCourse | MissedCourse) -> str:
+def _name(course: LeftOutCourse) -> str:
     return f'"{course.name}" (ID {course.course_id})' if course.name else f'ID {course.course_id}'

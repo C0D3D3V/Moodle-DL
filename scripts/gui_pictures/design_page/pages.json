@@ -71,6 +71,8 @@
    {"id": "chosen-course-not-listed", "title": "The ticked course is not listed", "shows": "The same if Moodle lists only courses that are not ticked. The page counts the ticked ones that are missing."},
    {"id": "scan-with-unreadable-choice", "title": "The choice can not be read", "shows": "Moodle was not asked, because nobody knows which courses are wanted. The main button leads to the page Courses."},
    {"id": "own-course-left-out", "title": "One of your courses is left out", "shows": "Moodle refused the content of a course of the user. The scan has worked for all others. The way to the course stands first."},
+   {"id": "course-with-a-lasting-fault", "title": "The server fails at a course for days", "shows": "The server has failed at this course for more than a day and in at least three runs. Before that, only the result of the scan names it."},
+   {"id": "course-with-a-fault", "title": "The server failed at a course", "shows": "Only this scan leaves the course out. The sentence stands behind the result, without a hint or a button."},
    {"id": "public-course-left-out", "title": "A public course is left out", "shows": "Moodle does not show a chosen public course. The hint comes after each scan until the user closes it."},
    {"id": "courses-left-out", "title": "Several courses are left out", "shows": "Own and public courses in one hint. At most three names, those of the user first."},
    {"id": "public-courses-left-out", "title": "All public courses are left out", "shows": "Moodle refused the question about public courses, and also a course of the user."},

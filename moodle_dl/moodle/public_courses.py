@@ -6,7 +6,12 @@ from dataclasses import dataclass, field
 from time import sleep
 
 from moodle_dl.file_naming import FileNaming
-from moodle_dl.moodle.core_handler import CoreHandler, is_fault_of_the_server, is_refusal_of_moodle
+from moodle_dl.moodle.core_handler import (
+    CoreHandler,
+    is_fault_of_the_server,
+    is_refusal_of_moodle,
+    wants_fewer_requests,
+)
 from moodle_dl.moodle.error_answers import REFUSED_ACCESS
 from moodle_dl.moodle.request_helper import RequestRejectedError
 from moodle_dl.types import Course
@@ -54,7 +59,7 @@ def fetch_public_courses(
             if is_fault_of_the_server(error):
                 result.faults.update(dict.fromkeys(question, error))
                 number_of_faults += 1
-                if number_of_faults == _MOST_FAULTS:
+                if number_of_faults == _MOST_FAULTS or wants_fewer_requests(error):
                     result.faults.update((course_id, error) for unasked in questions for course_id in unasked)
                     break
                 continue
@@ -77,11 +82,11 @@ def fetch_public_courses(
 
 
 def _ask_twice(core_handler: CoreHandler, course_ids: list[int], naming: FileNaming) -> list[Course]:
-    "The second time only after a fault of the server"
+    "The second time only after a fault of the server that can pass at once"
     try:
         return core_handler.fetch_courses_info(course_ids, naming)
     except Exception as error:
-        if not is_fault_of_the_server(error):
+        if not is_fault_of_the_server(error) or wants_fewer_requests(error):
             raise
     sleep(1)
     return core_handler.fetch_courses_info(course_ids, naming)

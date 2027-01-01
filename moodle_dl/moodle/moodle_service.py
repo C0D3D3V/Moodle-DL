@@ -1,7 +1,7 @@
 import asyncio
 import logging
 import re
-from collections.abc import AsyncIterator, Collection, Iterator
+from collections.abc import AsyncIterator, Collection, Iterable, Iterator
 from contextlib import asynccontextmanager, contextmanager
 from dataclasses import dataclass, replace
 from urllib.parse import unquote, urlparse, urlsplit
@@ -16,7 +16,6 @@ from moodle_dl.file_naming import FileNaming
 from moodle_dl.left_out_courses import (
     LeftOutCourse,
     LeftOutCourseStore,
-    MissedCourse,
     Reason,
     whole_list_is_refused,
 )
@@ -74,15 +73,14 @@ def _in_the_order_of_moodle(changes: list[Course], courses: list[Course]) -> lis
     return sorted(changes, key=lambda course: places.get(course.id, len(places)))
 
 
-def _describe_refused_course(course_id: int, refusal: Exception, is_own: bool = False, name: str = '') -> LeftOutCourse:
-    has_no_access = getattr(refusal, 'error_code', '') == _NO_ACCESS_TO_THE_COURSE
-    return LeftOutCourse(
-        course_id,
-        Reason.NO_ACCESS if has_no_access and not is_own else Reason.NO_CONTENT,
-        is_own,
-        name,
-        describe_error(refusal),
-    )
+def _describe_failed_course(course_id: int, error: Exception, is_own: bool = False, name: str = '') -> LeftOutCourse:
+    if is_fault_of_the_server(error):
+        reason = Reason.SERVER_FAILS
+    elif getattr(error, 'error_code', '') == _NO_ACCESS_TO_THE_COURSE and not is_own:
+        reason = Reason.NO_ACCESS
+    else:
+        reason = Reason.NO_CONTENT
+    return LeftOutCourse(course_id, reason, is_own, name, describe_error(error))
 
 
 async def _let_a_stop_take_effect() -> None:
@@ -100,8 +98,8 @@ class ScannedCourses:
     public_ids: tuple[int, ...] = ()
     # Those of the user first. The whole list of public courses can be one of them.
     left_out: tuple[LeftOutCourse, ...] = ()
-    # Chosen ones that did not arrive because of a fault of the server. It can pass by itself, so only the log says it.
-    missed: tuple[MissedCourse, ...] = ()
+    # Chosen ones that did not arrive because of a fault of the server. It can pass by itself, so no channel tells it.
+    missed: tuple[LeftOutCourse, ...] = ()
 
     @property
     def are_all_left_out(self) -> bool:
@@ -112,6 +110,9 @@ class ScannedCourses:
         "Of which this scan could not find out anything"
         is_list_refused = any(course.reason is Reason.LIST_REFUSED for course in self.left_out)
         return (*(course.course_id for course in self.missed), *(self.public_ids if is_list_refused else ()))
+
+    def with_more_left_out(self, courses: Iterable[LeftOutCourse]) -> 'ScannedCourses':
+        return replace(self, left_out=tuple(sorted((*courses, *self.left_out), key=lambda course: not course.is_own)))
 
 
 class MoodleService:
@@ -170,7 +171,7 @@ class MoodleService:
             chosen_ids=(*(course.id for course in own_courses), *public_ids),
             public_ids=public_ids,
             left_out=left_out,
-            missed=tuple(MissedCourse(course_id, describe_error(error)) for course_id, error in faults.items()),
+            missed=tuple(_describe_failed_course(course_id, error) for course_id, error in faults.items()),
         )
         return own_courses + public_courses.shown
 
@@ -193,7 +194,7 @@ class MoodleService:
             return PublicCourses(), (whole_list_is_refused(describe_error(error)),)
         known_ids = {*(course.id for course in courses.shown), *courses.faults}
         return courses, tuple(
-            _describe_refused_course(course_id, courses.refusals[course_id])
+            _describe_failed_course(course_id, courses.refusals[course_id])
             if course_id in courses.refusals
             else LeftOutCourse(course_id, Reason.NOT_SHOWN)
             for course_id in course_ids
@@ -207,27 +208,19 @@ class MoodleService:
             Then this is no fault of single courses.
         """
         own_ids = set(self.scanned_courses.listed_ids)
-        faults = {course_id: error for course_id, error in errors.items() if is_fault_of_the_server(error)}
-        errors_that_end_the_run = [
-            *faults.values(),
-            *(error for course_id, error in errors.items() if course_id in own_ids),
-        ]
-        if errors_that_end_the_run and len(errors) == len(courses):
-            raise errors_that_end_the_run[0]
-        left_out = [
-            _describe_refused_course(course.id, errors[course.id], course.id in own_ids, course.fullname)
+        failed = [
+            _describe_failed_course(course.id, errors[course.id], course.id in own_ids, course.fullname)
             for course in courses
-            if course.id in errors and course.id not in faults
+            if course.id in errors
         ]
-        missed = [
-            MissedCourse(course.id, describe_error(faults[course.id]), course.fullname)
-            for course in courses
-            if course.id in faults
-        ]
+        if len(failed) == len(courses):
+            for course in failed:
+                if course.is_own or course.reason is Reason.SERVER_FAILS:
+                    raise errors[course.course_id]
         scanned = self.scanned_courses
+        missed = [course for course in failed if course.reason is Reason.SERVER_FAILS]
         self.scanned_courses = replace(
-            scanned,
-            left_out=tuple(sorted((*left_out, *scanned.left_out), key=lambda course: not course.is_own)),
+            scanned.with_more_left_out(course for course in failed if course.reason is not Reason.SERVER_FAILS),
             missed=(*missed, *scanned.missed),
         )
         return [course for course in courses if course.id not in errors]
@@ -361,13 +354,16 @@ class MoodleService:
                     ' one every 6 minutes.'
                 )
 
-        ids_to_ask_alone = LeftOutCourseStore(database.db_file).load_ids_to_ask_alone()
+        left_out_courses = LeftOutCourseStore(database.db_file)
+        ids_to_ask_alone = left_out_courses.load_ids_to_ask_alone()
         courses = await wait_for_blocking_call(
             lambda: self.get_courses_list(core_handler, user_id, naming, ids_to_ask_alone)
         )
 
         async with request_helper.connections:
-            core_contents, errors = await core_handler.async_load_core_contents(courses)
+            core_contents, errors = await core_handler.async_load_core_contents(
+                courses, ids_to_try_last=left_out_courses.load_ids_with_a_fault()
+            )
             if any(getattr(error, 'error_code', '') == REFUSED_ACCESS for error in errors.values()):
                 await wait_for_blocking_call(self.check_that_login_is_valid)
             courses = self._leave_out_failed_courses(courses, errors)

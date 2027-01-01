@@ -498,6 +498,9 @@ class DownloadPage(QWidget):
             else:
                 headline = self._count(len(remaining), self.tr('1 file to move'), self.tr('{} files to move'))
             self.panel.show_state('download', 'accent', headline, details)
+        if self._plan.scanned_courses.missed:
+            sentence = self.left_out_courses_message.describe_missed_courses(self._plan.scanned_courses.missed)
+            self.panel.show_details(f'{self.panel.details.text()} {sentence}')
         if self._is_list_replaced:
             reason = self.tr('The list is new, because Moodle-DL has also run somewhere else.')
             self.panel.show_details(f'{self.panel.details.text()} {reason}')
@@ -1263,6 +1266,7 @@ class DownloadPage(QWidget):
         "The window closes or the user logs out. Everything ends as soon as possible, without waiting for it."
         self._workers.leave()
         self._reports.leave()
+        self._reports_of_left_out_courses.leave()
 
     def log_out(self) -> None:
         "The next login can belong to somebody else, so nothing of this one stays on the page."

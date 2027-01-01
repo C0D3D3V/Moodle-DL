@@ -65,8 +65,8 @@ async def plan_sync(session: Session, control: RunControl, keep_always_skipped: 
         async with moodle.recognising_expired_login_in_a_scan():
             connection = await wait_for_blocking_call(session.connect)
             courses = await moodle.fetch_state(database, keep_always_skipped, connection)
-    remember_left_out_courses(database, moodle.scanned_courses)
-    return SyncPlan(courses, database, database.get_state_of_current_files(), scanned_courses=moodle.scanned_courses)
+    scanned_courses = remember_left_out_courses(database, moodle.scanned_courses)
+    return SyncPlan(courses, database, database.get_state_of_current_files(), scanned_courses=scanned_courses)
 
 
 def find_files_to_move(session: Session, plan: SyncPlan) -> tuple[File, ...]:
@@ -184,5 +184,8 @@ def sync(session: Session, control: RunControl, services: list[NotificationServi
         raise needed_login
     tell_about_left_out_courses(services, plan.database, plan.scanned_courses)
     if not has_changes and not any(course.files for course in plan.courses):
-        logging.info('No changes found for the configured Moodle-Account.')
+        if plan.scanned_courses.left_out or plan.scanned_courses.missed:
+            logging.info('No changes found in the other courses of the configured Moodle-Account.')
+        else:
+            logging.info('No changes found for the configured Moodle-Account.')
     return failed_downloads

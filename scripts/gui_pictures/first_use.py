@@ -625,8 +625,10 @@ class _FirstUse:
         own = LeftOutCourse(2184, Reason.NO_CONTENT, True, 'Linear Algebra')
         gone = LeftOutCourse(118, Reason.NOT_SHOWN, name='History of Mathematics')
         closed = LeftOutCourse(127, Reason.NO_ACCESS, name='Introduction to Python')
+        faulty = LeftOutCourse(2184, Reason.SERVER_FAILS, True, 'Linear Algebra')
         for name, courses in (
             ('own-course-left-out', [own]),
+            ('course-with-a-lasting-fault', [faulty]),
             ('public-course-left-out', [gone]),
             ('courses-left-out', [own, gone, closed, LeftOutCourse(4711, Reason.NOT_SHOWN)]),
             ('public-courses-left-out', [own, whole_list_is_refused('')]),
@@ -636,6 +638,13 @@ class _FirstUse:
             self.page._left_out_courses = courses
             self.page._show_preview()
             if courses:
+                self.camera.take(self.window, name)
+        plan = self.page._plan
+        for missed, name in (((faulty,), 'course-with-a-fault'), ((), '')):
+            scanned_courses = dataclasses.replace(plan.scanned_courses, missed=missed)
+            self.page._plan = dataclasses.replace(plan, scanned_courses=scanned_courses)
+            self.page._show_preview()
+            if missed:
                 self.camera.take(self.window, name)
 
     def _look_at_a_moved_folder(self) -> None:

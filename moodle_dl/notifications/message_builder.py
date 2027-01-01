@@ -503,16 +503,20 @@ class MessageBuilder:
 
     def build_left_out_courses(self, courses: list[LeftOutCourse], room: Room) -> Message:
         "@param courses: At least one"
-        own = [course for course in courses if course.is_own]
+        lasting = [course for course in courses if course.reason is Reason.SERVER_FAILS]
+        others = [course for course in courses if course.reason is not Reason.SERVER_FAILS]
+        own = [course for course in others if course.is_own]
         groups = [self._group_of_own_courses(own, room)] if own else []
         for reason in Reason:
-            public = [course for course in courses if course.reason is reason and not course.is_own]
+            public = [course for course in others if course.reason is reason and not course.is_own]
             if public:
                 groups.append(self._group_of_public_courses(reason, public, room))
+        if lasting:
+            groups.append(self._group_of_courses_with_a_lasting_fault(lasting, room))
         promise = self._gettext('Your files stay. Moodle-DL tries again each time, and tells you only once.')
         return self._create_message(
             MessageKind.PROBLEM,
-            self._title_of_left_out_courses(courses, len(own)),
+            self._title_of_left_out_courses(courses, sum(course.is_own for course in courses)),
             f'{groups[0].heading} {promise}',
             groups=groups,
             more=promise,
@@ -551,6 +555,23 @@ class MessageBuilder:
             advice=self._ngettext(
                 'If it stays like that, open it in your browser and tell the support of your university.',
                 'If it stays like that, open them in your browser and tell the support of your university.',
+                count,
+            ),
+        )
+
+    def _group_of_courses_with_a_lasting_fault(self, courses: list[LeftOutCourse], room: Room) -> Group:
+        count = len(courses)
+        return self._group_of_left_out_courses(
+            self._ngettext(
+                'Moodle has had a problem with this course for more than a day.',
+                'Moodle has had a problem with these courses for more than a day.',
+                count,
+            ),
+            courses,
+            room,
+            advice=self._ngettext(
+                'Open it in your browser and tell the support of your university.',
+                'Open them in your browser and tell the support of your university.',
                 count,
             ),
         )

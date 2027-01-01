@@ -1,4 +1,4 @@
-from collections.abc import Collection
+from collections.abc import Sequence
 
 from PySide6.QtCore import Signal
 
@@ -24,15 +24,27 @@ class LeftOutCoursesMessage(Message):
         self.hide_btn = button('hide_left_out_courses', self.tr('Do not show again'), 'x')
         self.add_button(self.hide_btn)
 
-    def show_courses(self, courses: Collection[LeftOutCourse], is_announced: bool) -> None:
+    def show_courses(self, courses: Sequence[LeftOutCourse], is_announced: bool) -> None:
         "@param courses: Nothing is shown without one."
         self.courses = list(courses)
         if not self.courses:
             self.clear()
             return
         named = self._named_courses()
-        self.open_btn.setVisible(len(named) == 1 and named[0].is_own)
+        self.open_btn.setVisible(len(named) == 1 and (named[0].is_own or named[0].reason is Reason.SERVER_FAILS))
         self.show_text(self._describe(), 'warning', is_announced)
+
+    def describe_missed_courses(self, courses: Sequence[LeftOutCourse]) -> str:
+        "For the result of the scan: the server failed at them, which can pass by itself."
+        if len(courses) == 1:
+            return self.tr(
+                'Your Moodle had a problem with the course "{name}", so this scan left it out. The next scan tries it'
+                ' again.'
+            ).format(name=self._name_of(courses[0]))
+        return self.tr(
+            'Your Moodle had a problem with these courses: {names}. This scan left them out, the next one tries them'
+            ' again.'
+        ).format(names=self._names_of(courses))
 
     def _named_courses(self) -> list[LeftOutCourse]:
         return [course for course in self.courses if course.reason is not Reason.LIST_REFUSED]
@@ -42,7 +54,9 @@ class LeftOutCoursesMessage(Message):
         own = [course for course in named if course.is_own]
         public = [course for course in named if not course.is_own]
         paragraphs = []
-        if own and public:
+        if named and all(course.reason is Reason.SERVER_FAILS for course in named):
+            paragraphs.append(self._describe_courses_with_a_lasting_fault(named))
+        elif own and public:
             paragraphs.append(self._describe_own_and_public_courses([*own, *public]))
         elif own:
             paragraphs.append(self._describe_own_courses(own))
@@ -56,6 +70,26 @@ class LeftOutCoursesMessage(Message):
                 )
             )
         return '\n\n'.join(paragraphs)
+
+    def _describe_courses_with_a_lasting_fault(self, courses: list[LeftOutCourse]) -> str:
+        if len(courses) > 1:
+            return self.tr(
+                'Moodle has had a problem with {n} courses for more than a day: {names}. Your files stay, and each scan'
+                ' tries it again. Open the courses in your browser and tell the support of your university.'
+            ).format(n=len(courses), names=self._names_of(courses))
+        [course] = courses
+        text = (
+            self.tr(
+                'Moodle has had a problem with your course "{name}" for more than a day. Your files stay, and each scan'
+                ' tries it again. Open the course in your browser and tell the support of your university.'
+            )
+            if course.is_own
+            else self.tr(
+                'Moodle has had a problem with the public course "{name}" for more than a day. Your files stay, and'
+                ' each scan tries it again. Open the course in your browser and tell the support of your university.'
+            )
+        )
+        return text.format(name=self._name_of(course))
 
     def _describe_own_courses(self, courses: list[LeftOutCourse]) -> str:
         if len(courses) == 1:
@@ -106,7 +140,7 @@ class LeftOutCoursesMessage(Message):
     def _name_of(self, course: LeftOutCourse) -> str:
         return ' '.join(course.name.split()) or self.tr('course {id}').format(id=course.course_id)
 
-    def _names_of(self, courses: list[LeftOutCourse], marks_public_ones: bool = False) -> str:
+    def _names_of(self, courses: Sequence[LeftOutCourse], marks_public_ones: bool = False) -> str:
         names = [
             self.tr('{name} (public)').format(name=self._name_of(course))
             if marks_public_ones and not course.is_own
