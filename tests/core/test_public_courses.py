@@ -3,10 +3,13 @@
 import base64
 import json
 import logging
+import sqlite3
+from contextlib import closing
 
 import pytest
 from werkzeug import Response
 
+from moodle_dl.config import ConfigHelper
 from moodle_dl.core.errors import LoginNeededError
 from moodle_dl.core.public_courses import (
     AddressOfAnotherServerError,
@@ -25,6 +28,7 @@ from moodle_dl.core.public_courses import (
     parse_question,
 )
 from moodle_dl.core.session import Session
+from moodle_dl.left_out_courses import PublicCourseStore
 from moodle_dl.types import MoodleURL
 from tests.conftest import load_configured, run_cli, sync
 from tests.fake_moodle import moodle_error, resource_module, section
@@ -352,6 +356,89 @@ def test_undo_leaves_an_unticked_own_course_unticked(workdir, fake_moodle):
     assert json.loads((workdir / 'config.json').read_bytes()) == json.loads(before)
 
 
+@pytest.fixture
+def warnings_of_a_run(workdir, site, caplog):
+    """
+    @return: Runs with these public courses, like a new start of the program, and gives the warnings about vanished
+        courses. Course 103 has a file, and `is_own` says whether the user is enrolled in it.
+    """
+    url = site.add_file('9/mod_resource/content/1/python.pdf', b'%PDF-1.4 python\n')
+    site.course_contents[103] = [section(90, 'Week 1', [resource_module(900, 'Script', url, 'python.pdf', 16, 1)])]
+    own_courses = list(site.ws['core_enrol_get_users_courses'])
+
+    def run_with(*public_ids, is_own=False):
+        enrolment = [{'id': 103, 'fullname': 'Introduction to Python'}] if is_own else []
+        site.ws['core_enrol_get_users_courses'] = own_courses + enrolment
+        caplog.clear()
+        sync(*load_configured(workdir, site, download_public_course_ids=list(public_ids)))
+        assert list(workdir.rglob('python.pdf'))
+        return [
+            (record.levelno, record.args)
+            for record in caplog.records
+            if 'is not in the list of courses of this run' in record.getMessage()
+        ]
+
+    return run_with
+
+
+VANISHED = [(logging.WARNING, (103,))]
+
+
+def test_a_vanished_own_course_is_a_warning_in_each_run(warnings_of_a_run):
+    assert warnings_of_a_run(is_own=True) == []
+
+    assert warnings_of_a_run() == warnings_of_a_run() == VANISHED
+
+
+def test_a_removed_public_course_is_no_warning_until_it_was_an_own_one(warnings_of_a_run):
+    assert warnings_of_a_run(103) == []
+    assert warnings_of_a_run() == warnings_of_a_run() == []
+
+    assert warnings_of_a_run(is_own=True) == []
+    assert warnings_of_a_run() == VANISHED
+
+    assert warnings_of_a_run(103) == []
+    assert warnings_of_a_run() == []
+
+
+def test_an_own_course_that_is_also_chosen_as_a_public_one_is_missed(warnings_of_a_run):
+    warnings_of_a_run(103, is_own=True)
+
+    assert warnings_of_a_run() == VANISHED
+
+
+def test_a_run_after_a_removal_keeps_newer_settings_of_another_program(workdir, site):
+    config, opts = load_configured(workdir, site, download_public_course_ids=[103, OWN_ID])
+    sync(config, opts)
+    config.remove_public_course(103)
+    config.remove_public_course(OWN_ID)
+    other = ConfigHelper(opts)
+    other.load()
+    other.set_property('token', 'f' * 32)
+    other.add_public_course(118)
+    newer = (workdir / 'config.json').read_bytes()
+
+    sync(config, opts)
+
+    assert (workdir / 'config.json').read_bytes() == newer
+
+
+def test_a_run_goes_on_if_the_public_courses_can_not_be_remembered(workdir, warnings_of_a_run):
+    warnings_of_a_run(103)
+    with closing(sqlite3.connect(workdir / 'moodle_state.db')) as connection, connection:
+        connection.executescript('DROP TABLE public_courses; CREATE TABLE public_courses (something text);')
+
+    assert warnings_of_a_run(103) == []
+    assert warnings_of_a_run() == VANISHED
+
+
+def test_a_number_that_no_database_can_hold_is_not_remembered(workdir):
+    store = PublicCourseStore(str(workdir / 'moodle_state.db'))
+
+    assert store.update([2**70], []) == set()
+    assert store.update([103], []) == {103}
+
+
 def test_an_added_course_gets_the_usual_options_only_if_it_has_none(configured):
     config, _ = configured
     config.update_options_of_course(118, {'overwrite_name_with': 'Hist'})
@@ -456,12 +543,10 @@ def test_an_added_course_is_downloaded_once_and_its_files_stay_after_removing(wo
     settings = json.loads((workdir / 'config.json').read_text(encoding='utf-8'))
     config.remove_public_course(103)
     caplog.clear()
-    caplog.set_level(logging.INFO)
     after_removing, _ = sync(config, opts)
     assert after_removing == []
     assert saved.is_file()
     assert [record.getMessage() for record in caplog.records if record.levelno >= logging.WARNING] == []
-    assert ('The course with id 103 is not in the list of courses' in caplog.text) is (mode == 'blacklist')
     assert json.loads((workdir / 'config.json').read_text(encoding='utf-8')) == {
         **settings,
         'download_public_course_ids': [],

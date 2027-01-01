@@ -318,6 +318,18 @@ def test_a_login_that_expires_at_the_last_course_ends_the_run(run, site):
         run()
 
 
+def test_a_public_course_that_is_added_again_is_reported_when_it_vanishes(run, site, caplog):
+    run()
+    run(download_public_course_ids=[])
+    assert [record.getMessage() for record in caplog.records if 'not in the list' in record.getMessage()] == []
+
+    run()
+    site.hidden.add(PUBLIC)
+
+    [warning] = run()
+    assert 'Moodle does not show' in warning and NAMES[PUBLIC] in warning
+
+
 def test_maintenance_ends_the_run(run, site, workdir):
     run()
     site.refused[OWN] = moodle_error('sitemaintenance', 'The site is undergoing maintenance')

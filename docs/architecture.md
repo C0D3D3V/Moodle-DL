@@ -28,7 +28,8 @@ moodle_dl/
   file_comparison.py      L1  which files of a course are the same, changed, moved or new
   file_naming.py          L0  how names on Moodle become names of files and folders
   answer_store.py         L1  AnswerStore: table remembered_answers in moodle_state.db, outside the schema version
-  left_out_courses.py     L1  courses that Moodle does not give to a run, and the table left_out_courses with what the user knows of them
+  left_out_courses.py     L1  courses that Moodle does not give to a run, and the table left_out_courses with what the user knows of them. The table public_courses
+                              tells a public course that the user has removed from an own one that has vanished
   moved_database.py       L1  gives all entries of moodle_state.db the new address of the Moodle, after a copy
   sqlite_transaction.py   L0  commit, roll back and close, for all three
   moodle/                 L1  Moodle web service client and content discovery

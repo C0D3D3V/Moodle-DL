@@ -17,6 +17,7 @@ from moodle_dl.file_naming import FileNaming
 from moodle_dl.left_out_courses import (
     LeftOutCourse,
     LeftOutCourseStore,
+    PublicCourseStore,
     Reason,
     whole_list_is_refused,
 )
@@ -355,6 +356,9 @@ class MoodleService:
         courses = await wait_for_blocking_call(
             lambda: self.get_courses_list(core_handler, user_id, naming, ids_to_ask_alone)
         )
+        remembered_public_ids = PublicCourseStore(database.db_file).update(
+            self.scanned_courses.public_ids, self.scanned_courses.listed_ids
+        )
 
         async with request_helper.connections:
             core_contents, errors = await core_handler.async_load_core_contents(
@@ -413,7 +417,8 @@ class MoodleService:
         changes = self.add_options_to_courses(changes)
         scanned = self.scanned_courses
         reported_ids = {course.course_id for course in scanned.left_out} | set(scanned.ids_without_an_answer)
-        changes = self.filter_courses(changes, self.config, are_cookies_valid, courses, reported_ids)
+        removed_ids = remembered_public_ids - set(scanned.public_ids)
+        changes = self.filter_courses(changes, self.config, are_cookies_valid, courses, reported_ids | removed_ids)
         changes = remove_files_that_would_log_a_view(
             changes, moodle_url, view_logging_mods, are_cookies_valid, database
         )
@@ -458,7 +463,7 @@ class MoodleService:
         @param config: ConfigHelper to obtain all the different filter configs
         @param are_cookies_valid: Whether links that need a Moodle cookie can be downloaded
         @param courses_list: A list of all courses that are available online
-        @param reported_ids: Courses that are not in courses_list, and the user hears about it in another way
+        @param reported_ids: Courses that are not in courses_list, and the user knows it or hears of it in another way
         @return: filtered changes course list
         """
 
@@ -495,7 +500,7 @@ class MoodleService:
                         break
                 if not_online:
                     if course.id not in reported_ids:
-                        logging.info(
+                        logging.warning(
                             'The course with id %d is not in the list of courses of this run. Its files stay as they'
                             ' are.',
                             course.id,

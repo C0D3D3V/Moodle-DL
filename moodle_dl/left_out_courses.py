@@ -173,3 +173,35 @@ class LeftOutCourseStore:
             ' reported again: %s',
             error,
         )
+
+
+class PublicCourseStore:
+    """
+    The courses that were public ones in the last run that saw them. If such a course is in no list any more, the user
+    has removed it, because nothing else takes it out of the settings. Not in config.json, where a run could overwrite
+    newer settings of another program.
+    """
+
+    def __init__(self, db_file: str):
+        self._db_file = db_file
+
+    def update(self, public_ids: Collection[int], own_ids: Collection[int]) -> set[int]:
+        """
+        @param public_ids: The chosen ones in which the user is not enrolled
+        @param own_ids: All courses in which the user is enrolled. If one of them vanishes, he has to hear about it.
+        @return: The remembered ones, also those that are not chosen any more
+        """
+        try:
+            with transaction(self._db_file) as cursor:
+                cursor.execute('CREATE TABLE IF NOT EXISTS public_courses (course_id INTEGER PRIMARY KEY);')
+                cursor.executemany(
+                    'DELETE FROM public_courses WHERE course_id = ?;', [(course_id,) for course_id in own_ids]
+                )
+                cursor.executemany(
+                    'INSERT OR IGNORE INTO public_courses (course_id) VALUES (?);',
+                    [(course_id,) for course_id in public_ids],
+                )
+                return {course_id for (course_id,) in cursor.execute('SELECT course_id FROM public_courses;')}
+        except (sqlite3.Error, OverflowError) as error:
+            logging.warning('The database can not keep which courses are public ones: %s', error)
+            return set()
