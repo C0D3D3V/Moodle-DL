@@ -120,6 +120,8 @@ the fixer removes the marker.
 
 A test waits for an event that really happens, never for a fixed time. A fixed time is too short on a busy computer and
 wasted on a fast one. A time limit only ends a test that hangs, so it has a wide margin (`LIMIT_SECONDS`, `WAIT_MS`).
+If a test replaces `asyncio.sleep` by a wait of 0 to repeat requests at once, switch off what repeats itself until the end, like
+`DownloadService.log_download_status`: without its pause it keeps the processor busy.
 
 ```python
 # A thread or another program: an event that it sets, a file that it writes, any condition
