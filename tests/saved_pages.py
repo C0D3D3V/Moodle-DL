@@ -39,16 +39,45 @@ class _Loads(HTMLParser):
             self.addresses += re.findall(r'url\(|@import', data)
 
 
+# Everything that a page of make_offline() and build_page() can have. What loads or runs something does not belong here.
+_HARMLESS_TAGS = set(
+    'html head meta title style body a abbr area audio b br button caption center cite code col colgroup div dd dl em'
+    ' dt fieldset figure filter h1 h2 h3 h4 h5 h6 hr i img input label legend li map math mi mn mo mrow mfrac mtext'
+    ' ol optgroup option p picture pre select source small span strong sub sup svg g path rect circle image text use'
+    ' table tbody td textarea tfoot th thead tr track u ul video'.split()
+)
+# A tag as OfflineHtml writes it, so that no browser can read it in another way
+_WRITTEN_TAG = re.compile(r'<(?:/[a-z][a-z0-9]*|[a-z][a-z0-9]*(?: [a-z][a-z0-9:-]*="[^"<>]*")*)>')
+_HEADERS_OF_PAGE = ('Content-Security-Policy', 'x-dns-prefetch-control')
+
+
+def assert_every_browser_finds_the_same_tags(body: str) -> None:
+    """
+    Looks at the text and not at the result of a parser, because parsers and browsers differ: each "<" begins a tag in
+    the one form that we write, and nowhere is another one.
+    """
+    rest = _WRITTEN_TAG.sub('', body)
+    assert '<' not in rest, rest
+    tags = set(re.findall(r'</?([a-z0-9]+)', body))
+    assert tags <= _HARMLESS_TAGS - {'html', 'head', 'meta', 'title', 'body'}, tags
+    for style in re.findall(r'<style>(.*?)</style>', body, re.DOTALL):
+        assert '&' not in style
+
+
 def find_loaded_addresses(text: str) -> list[str]:
     "Everything but links, which wait for a click. Scripts could load anything, so a page must have none."
+    assert re.findall(r'<meta\s[^>]*http-equiv\W*([\w-]+)', text) in ([], list(_HEADERS_OF_PAGE))
     parser = _Loads()
     parser.feed(text)
     parser.close()
-    assert parser.tags.isdisjoint({'script', 'iframe', 'object', 'embed', 'form', 'link', 'base'})
+    assert parser.tags <= _HARMLESS_TAGS, parser.tags - _HARMLESS_TAGS
     return parser.addresses
 
 
 def assert_shows_everything_offline(page: Path) -> None:
+    assert_every_browser_finds_the_same_tags(
+        page.read_text(encoding='utf-8').partition('<body>')[2].partition('</body>')[0]
+    )
     for address in find_loaded_addresses(page.read_text(encoding='utf-8')):
         assert address.startswith(('data:', '#')) or (page.parent / unquote(address)).is_file(), address
 

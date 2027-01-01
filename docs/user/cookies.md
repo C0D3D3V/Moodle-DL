@@ -78,6 +78,9 @@ logs no view. It has only what the lesson shows you:
   from the standard text "That's the correct answer".
 - If you chose several answers to one question, Moodle gives only the feedback to the first one. Of questions with pairs, it gives
   only the standard text.
+- While you still work on a lesson, each run that finds new answers replaces this page and keeps the one from before as an old
+  version, usually with the ending `_old`.
+- Formulas appear as their source text, because a saved page runs no scripts.
 
 ## Exams with the Safe Exam Browser
 

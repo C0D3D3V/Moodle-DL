@@ -1,6 +1,8 @@
+import asyncio
 import logging
 import re
 from collections.abc import Callable
+from dataclasses import dataclass
 from functools import partial
 
 from moodle_dl.config import ConfigHelper
@@ -39,8 +41,16 @@ PAGE_TYPES_WITH_CONTENT = (1, 2, 3, 5, 8, 10, 20)
 MAX_ATTEMPTS_TO_ASK_FOR = 100
 
 _FEEDBACK_FOLDER = '/feedback/'
+_NOTE_OF_SETTINGS = 'settings of the lesson'
 
 PAGE_FIELDS = ('id', 'lessonid', 'qtype', 'timemodified', 'timecreated')
+
+
+@dataclass(frozen=True)
+class _LessonFiles:
+    listed: list[dict]
+    # The address of the listed file for each one that is left out because it is the same
+    copies: dict[PluginFile, str]
 
 
 def _is_from_attempt(file: File) -> bool:
@@ -160,10 +170,10 @@ class LessonMod(MoodleMod):
             )
         if self.config.get_download_all_lesson_pages():
             reached_page_ids = None
-        copies: dict[PluginFile, str] = {}
-        lesson['files'] += await self._get_files_of_attempt(user_attempt, lesson, reached_page_ids, copies)
+        files = await self._get_files_of_attempt(user_attempt, lesson, reached_page_ids)
+        lesson['files'] += files.listed
         try:
-            lesson['files'] += await self._get_feedback_files(lesson, user_attempt, answers_of_attempts, copies)
+            lesson['files'] += await self._get_feedback_files(lesson, user_attempt, answers_of_attempts, files.copies)
         except ActivityNotReadError as err:
             logging.debug('The feedback of lesson %d is not read now: %s', lesson['id'], err)
             self.add_unread_part(
@@ -233,6 +243,35 @@ class LessonMod(MoodleMod):
             *(page_id for answer in viewed_pages for entry in answer['pages'] for page_id in entry.values()),
         }
 
+    async def _fetch_attempts_with_answers(
+        self, lesson: dict, first_attempt: dict, answers_of_attempts: dict[int, list[dict]]
+    ) -> list[AnsweredAttempt]:
+        numbers = [number for number, answers in answers_of_attempts.items() if answers]
+        later_attempts = await gather_or_cancel(*[self._fetch_attempt(lesson, number) for number in numbers if number])
+        attempts = [first_attempt, *later_attempts] if 0 in numbers else later_attempts
+        return [
+            AnsweredAttempt(
+                number, [page for page in attempt['answerpages'] if 'answerdata' in page], answers_of_attempts[number]
+            )
+            for number, attempt in zip(numbers, attempts, strict=True)
+        ]
+
+    async def _complete_settings(self, lesson: dict) -> LessonSettings:
+        """
+        @return: With the last known values for the unknown ones
+        @raise ActivityNotReadError: They can not be loaded
+        """
+        settings: LessonSettings = lesson['settings']
+        last_known = await self.remembered_answers.load_note(lesson['module_id'], _NOTE_OF_SETTINGS)
+        if last_known is None:
+            if settings.are_known:
+                return settings
+            raise ActivityNotReadError('The settings of the lesson are not known')
+        known = {**last_known, **settings.to_note()}
+        if known != last_known:
+            await self.remembered_answers.save_note(lesson['module_id'], _NOTE_OF_SETTINGS, known)
+        return LessonSettings.of(known)
+
     async def _get_feedback_files(
         self,
         lesson: dict,
@@ -240,18 +279,14 @@ class LessonMod(MoodleMod):
         answers_of_attempts: dict[int, list[dict]] | None,
         copies: dict[PluginFile, str],
     ) -> list[dict]:
-        "@raise ActivityNotReadError: The answers of an attempt are not known"
+        "@raise ActivityNotReadError: The answers of an attempt or the settings of the lesson are not known"
         if answers_of_attempts is None:
             raise ActivityNotReadError('The attempts are not known')
-        attempts = []
-        for number, answers in answers_of_attempts.items():
-            if answers:
-                attempt = first_attempt if number == 0 else await self._fetch_attempt(lesson, number)
-                pages = [page for page in attempt['answerpages'] if 'answerdata' in page]
-                attempts.append(AnsweredAttempt(number, pages, answers))
+        attempts = await self._fetch_attempts_with_answers(lesson, first_attempt, answers_of_attempts)
+        settings = await self._complete_settings(lesson)
         name = lesson.get('name') or ''
-        page = build_feedback_page(
-            name, lesson['settings'], attempts, self.page_site, self.config.get_language(), copies
+        page = await asyncio.to_thread(
+            build_feedback_page, name, settings, attempts, self.page_site, self.config.get_language(), copies
         )
         if page is None:
             return []
@@ -393,10 +428,10 @@ class LessonMod(MoodleMod):
         return page_files
 
     async def _get_files_of_attempt(
-        self, attempt: dict, lesson: dict, reached_page_ids: set[int] | None, copies: dict[PluginFile, str]
-    ) -> list[dict]:
-        "@param copies: Gets the address of the listed file for each one that is left out because it is the same"
+        self, attempt: dict, lesson: dict, reached_page_ids: set[int] | None
+    ) -> _LessonFiles:
         result = []
+        copies: dict[PluginFile, str] = {}
         attempt_pages_and_files = await self.run_async_collect_function_on_list(
             attempt['answerpages'],
             partial(self.load_attempt_page, lesson, reached_page_ids),
@@ -472,7 +507,9 @@ class LessonMod(MoodleMod):
         # https://github.com/moodle/moodle/blob/511a87f5fc357f18a4c53911f6e6c7f7b526246e/mod/lesson/report.php#L278-L366
         if any(page_contents):
             name = lesson.get('name') or ''
-            content = make_offline('\n'.join(page_contents), self.page_site, is_part_of_lesson, copies)
+            content = await asyncio.to_thread(
+                make_offline, '\n'.join(page_contents), self.page_site, is_part_of_lesson, copies
+            )
             result += list_files(content.file_urls, result, '/', 'lesson_file')
             result.append(
                 {
@@ -487,4 +524,4 @@ class LessonMod(MoodleMod):
                 }
             )
 
-        return result
+        return _LessonFiles(result, copies)

@@ -167,6 +167,9 @@ attempt for each call, from 0. It logs nothing. A student can not open this repo
 - Nothing says whether `response` is the standard text. Feedback of a teacher comes from an editor and has tags, the standard text has none.
 - For several chosen options, `response` belongs to the first one. For pairs (matching) it is always the standard text, because Moodle looks for the
   feedback in the wrong field.
+- **While a lesson is closed, needs a password or waits for another lesson, `mod_lesson_get_lessons_by_courses` leaves out `feedback` and `review`**
+  (`get_lesson_summary_for_exporter()` in `mod/lesson/classes/external.php`), but `mod_lesson_get_user_attempt` still answers. A missing
+  setting is unknown and not off, so the last known one counts.
 - Pictures are in the areas `page_contents`, `page_answers`, `page_responses`, `essay_answers` and `essay_responses`. `answers` of `mod_lesson_get_page_data` lists
   the files of all options, also of those the student did not choose, so only the files that the page shows are downloaded.
 

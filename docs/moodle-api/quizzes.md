@@ -274,4 +274,6 @@ What the review has (tried on 4.5.17 and 5.3.2):
   in hidden fields, and the places in the picture of `qtype_ddimageortext` are in the attribute `data-place-info` in 5.3, and only in the script in 4.5.
 - Pictures have addresses like `<context>/question/questiontext/<usage>/<slot>/<item>/<name>`, those of other question types `<context>/qtype_ddmarker/bgimage/...`. They differ
   for each attempt. Moodle gives them out while the student may see the review (`quiz_question_pluginfile()` in `mod/quiz/lib.php`), and a download logs nothing.
-
+- There are options of their own for the time right after the attempt, later, and after the quiz has closed. So the review can show more or less without
+  a new `timemodified` of the attempt. The saved page is replaced if a part appears that it does not have (`find_shown_parts()` in `moodle_dl/moodle/quiz_review.py`),
+  and the archive has the parts of the saved page in its hash. A page of an older version has the hash of an empty text and stays until the attempt changes.

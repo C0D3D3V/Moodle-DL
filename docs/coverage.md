@@ -19,7 +19,7 @@ with it today. This is the "parity" list: the goal is that every row is **done**
 | | Value | Kind |
 |---|---|---|
 | Content breadth | 20 of 61 rows done, 11 partial, 30 missing: ~42 % (partial counts half; 4 won't do and 1 n/a rows not counted) | measured: rows below; the drop from 46 % comes from 16 new rows, not from a regression |
-| Verified | 3 of 61 rows (COV-01 enrolled courses, COV-03 section folders, COV-10 files) | measured: tests in `tests/core`, `tests/cli`, `tests/gui` |
+| Verified | 5 of 61 rows (COV-01 enrolled courses, COV-03 section folders, COV-10 files, COV-23 quiz attempts, COV-24 lessons) | measured: tests in `tests/core`, `tests/cli`, `tests/gui` |
 
 ## Course structure
 
@@ -56,8 +56,8 @@ with it today. This is the "parity" list: the goal is that every row is **done**
 | COV-20 | Assignment: description and attachments | done | `mod_assign_get_assignments` | |
 | COV-21 | Assignment: own submissions, feedback files, grade and comments | done | `mod_assign_get_submission_status`, optional | |
 | COV-22 | Forum: posts and attachments | partial | optional, with pictures in the text; `--full-sync` fetches what older versions missed; new posts are found whatever discussions are pinned, starred or scheduled; answers in question and answer forums arrive when they become visible; one broken discussion aborts the forum load of a normal sync | T-005, #240 |
-| COV-23 | Quiz: own attempts with review | done | `mod_quiz_get_attempt_review` as HTML that opens offline, with the files of the student's answers, all pictures and all feedback the teacher shows; verified; an open attempt arrives when it is finished, or with an option of its own ([quizzes.md](moodle-api/quizzes.md)) | |
-| COV-24 | Lesson: pages and own attempts | done | pages the student has reached, all with an option; the answers of all attempts with their feedback ([lessons.md](moodle-api/lessons.md)); verified | #148 |
+| COV-23 | Quiz: own attempts with review | done | `mod_quiz_get_attempt_review` as HTML that opens offline, with the files of the student's answers, all pictures and all feedback the teacher shows, also what the teacher shows later; formulas stay as source text; verified; an open attempt arrives when it is finished, or with an option of its own ([quizzes.md](moodle-api/quizzes.md)) | |
+| COV-24 | Lesson: pages and own attempts | done | pages the student has reached, all with an option; the answers of all attempts with their feedback ([lessons.md](moodle-api/lessons.md)); formulas stay as source text; verified | #148 |
 | COV-25 | Workshop: instructions, own submissions, assessments | done | `mod_workshop_*`, optional | |
 | COV-26 | Database (`data`): entries and files | done | `mod_data_get_entries`, optional | |
 | COV-27 | Glossary: entries and attachments | missing | | T-014 |

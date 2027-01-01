@@ -36,8 +36,12 @@ def is_off_course_page_excluded(excluded_section_ids: list[int]) -> bool:
     return SECTION_ID_WITH_INSTANCE_ID in excluded_section_ids or SECTION_ID_OFF_COURSE_PAGE in excluded_section_ids
 
 
+def hash_text(text: str) -> str:
+    return hashlib.sha1(text.encode('utf-8')).hexdigest()
+
+
 # The hash of an HTML file that has everything. Otherwise ResultBuilder hashes the names of the parts it has.
-HASH_OF_COMPLETE_HTML = hashlib.sha1(b'').hexdigest()
+HASH_OF_COMPLETE_HTML = hash_text('')
 
 
 class File:
@@ -129,6 +133,9 @@ class File:
         self.oldest_omitted_part = None
         # Whether another time with the same text is no change
         self.ignores_time = False
+        # Tells of a file of the archive whether it is the same page and shows at least as much. Then it stays, unless
+        # the time differs.
+        self.is_as_complete: Callable[[File], bool] | None = None
         # Under these names, the archive can hold an earlier version of the file
         self.former_filenames = ()
         # An embedded file belongs to a text that is saved only if the user wants descriptions

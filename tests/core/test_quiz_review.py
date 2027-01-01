@@ -1,8 +1,11 @@
 """The page of a quiz attempt has all pictures and feedback that the student may see, and opens offline."""
 
+import asyncio
+import copy
 import html
 import json
 import re
+import time
 
 import pytest
 
@@ -13,7 +16,7 @@ from moodle_dl.moodle.quiz_review import build_question
 from moodle_dl.types import MoodleURL
 from tests.conftest import changed_files, load_configured, sync
 from tests.fake_moodle import moodle_error, section
-from tests.fake_quiz import REVIEW, add_quiz, attempt
+from tests.fake_quiz import REVIEW, add_quiz, answered_question, attempt
 from tests.saved_pages import assert_shows_everything_offline, load_recorded
 
 MOODLE_URL = MoodleURL(use_http=False, domain='moodle.invalid', path='/')
@@ -65,7 +68,7 @@ def test_dragged_words_pictures_and_markers_are_at_their_place(workdir, configur
 
     page = page_of(workdir).read_text(encoding='utf-8')
     assert 'The quick brown dog jumped over the lazy dog.' in re.sub(r'\s+', ' ', re.sub(r'<[^>]*>', '', page))
-    assert '<span class="placed" style="left: 53px; top: 17px">mountain<br/>belt</span>' in page
+    assert '<span class="placed" style="left: 53px; top: 17px">mountain<br>belt</span>' in page
     assert '<span class="placed-marker" style="left: 322px; top: 213px">OU</span>' in page
     assert page.count('class="placed-marker"') == 3
 
@@ -120,6 +123,158 @@ def test_pictures_stay_while_moodle_refuses_the_review(workdir, site, configured
     changes, _ = sync(*configured)
 
     assert changed_files(changes) == []
+
+
+def without(review, *parts):
+    "As Moodle answers if the teacher hides them: names of fields, classes, or `overallfeedback`"
+    review = copy.deepcopy(review)
+    if 'overallfeedback' in parts:
+        review['additionaldata'] = []
+    for question in review['questions']:
+        for part in parts:
+            question.pop(part, None)
+            question['html'] = re.sub(rf'<div class="{part}\\b.*?</div>', '', question['html'], flags=re.DOTALL)
+    return review
+
+
+HIDDEN_UNTIL_THE_END = ('specificfeedback', 'generalfeedback', 'rightanswer', 'overallfeedback')
+
+
+def kinds_of(changes):
+    return {
+        (file.content_type, 'modified' if file.modified else 'deleted' if file.deleted else 'new')
+        for file in changed_files(changes)
+    }
+
+
+def test_page_is_replaced_when_the_teacher_shows_more(workdir, site, configured):
+    "For example after the quiz closed. The time of the attempt stays."
+    complete = site.ws[REVIEW]
+    site.ws[REVIEW] = without(complete, *HIDDEN_UNTIL_THE_END)
+    sync(*configured)
+    assert 'Read chapter 1 again.' not in visible_text(page_of(workdir))
+    site.ws[REVIEW] = complete
+
+    changes, _ = sync(*configured)
+    changes_afterwards, _ = sync(*configured)
+
+    assert kinds_of(changes) == {('html', 'modified'), ('quiz_file', 'new')}
+    assert 'Read chapter 1 again.' in visible_text(page_of(workdir))
+    assert_shows_everything_offline(page_of(workdir))
+    assert changed_files(changes_afterwards) == []
+
+
+def test_complete_page_and_its_pictures_stay_when_the_teacher_shows_less(workdir, site, configured):
+    complete = site.ws[REVIEW]
+    sync(*configured)
+    page = page_of(workdir).read_bytes()
+    site.ws[REVIEW] = without(complete, *HIDDEN_UNTIL_THE_END, 'state', 'mark')
+
+    changes, _ = sync(*configured)
+    site.ws[REVIEW] = complete
+    changes_after_opening_again, _ = sync(*configured)
+
+    assert changed_files(changes) == changed_files(changes_after_opening_again) == []
+    assert page_of(workdir).read_bytes() == page
+    assert list(workdir.rglob('*_old*')) == []
+
+
+def test_page_that_shows_other_parts_is_replaced_and_the_old_one_is_kept(workdir, site, configured):
+    complete = site.ws[REVIEW]
+    site.ws[REVIEW] = without(complete, 'overallfeedback')
+    sync(*configured)
+    site.ws[REVIEW] = without(complete, 'generalfeedback')
+
+    changes, _ = sync(*configured)
+
+    assert ('html', 'modified') in kinds_of(changes)
+    assert len(list(workdir.rglob('*_old*.html'))) == 1
+
+
+def test_right_answers_of_gaps_that_open_later_arrive(workdir, site, configured):
+    complete = site.ws[REVIEW]
+    [gaps] = [question for question in complete['questions'] if 'feedbacktrigger' in question['html']]
+    complete['questions'] = [{**gaps, 'html': gaps['html'].replace('class="rightanswer"', '')}]
+    hidden = copy.deepcopy(complete)
+    hidden['questions'][0]['html'] = re.sub(r'&lt;br /&gt;The correct answer is: [\w-]+', '', gaps['html'])
+    site.ws[REVIEW] = hidden
+    sync(*configured)
+    assert 'The correct answer is: Owl' not in visible_text(page_of(workdir))
+    site.ws[REVIEW] = complete
+
+    sync(*configured)
+
+    assert 'The correct answer is: Owl' in visible_text(page_of(workdir))
+
+
+def test_page_of_an_older_version_stays_until_the_attempt_changes(workdir, site, configured, monkeypatch):
+    "Nobody knows what it shows."
+    complete = site.ws[REVIEW]
+    site.ws[REVIEW] = without(complete, *HIDDEN_UNTIL_THE_END)
+    with monkeypatch.context() as patch:
+        patch.setattr(quiz, 'describe_parts', lambda _parts: '')
+        sync(*configured)
+    site.ws[REVIEW] = complete
+
+    changes, _ = sync(*configured)
+    site.ws['mod_quiz_get_user_attempts']['attempts'][0]['timemodified'] += 60
+    changes_of_attempt, _ = sync(*configured)
+
+    assert kinds_of(changes) == {('quiz_file', 'new')}
+    assert kinds_of(changes_of_attempt) == {('html', 'modified')}
+
+
+def test_page_of_an_older_version_moves_with_its_section(site, configured, monkeypatch):
+    with monkeypatch.context() as patch:
+        patch.setattr(quiz, 'describe_parts', lambda _parts: '')
+        sync(*configured)
+    site.course_contents[101][0]['name'] = 'Week 2'
+
+    changes, _ = sync(*configured)
+
+    assert [(file.moved, file.deleted) for file in changed_files(changes) if file.content_type == 'html'] == [
+        (True, False)
+    ]
+
+
+def test_files_that_the_student_took_back_count_as_deleted(workdir, site, configured):
+    site.ws[REVIEW]['questions'].append(answered_question(site, 4, 'proof.pdf', slot=20))
+    sync(*configured)
+    site.ws[REVIEW]['questions'][-1]['responsefileareas'] = []
+
+    changes, _ = sync(*configured)
+
+    assert [(file.content_filename, file.deleted) for file in changed_files(changes)] == [('proof.pdf', True)]
+
+
+def test_pages_are_built_beside_the_requests(configured, monkeypatch):
+    "A long review would stop all other downloads meanwhile."
+    is_in_event_loop = []
+
+    def build(question, site):
+        try:
+            asyncio.get_running_loop()
+        except RuntimeError:
+            is_in_event_loop.append(False)
+        else:
+            is_in_event_loop.append(True)
+        return build_question(question, site)
+
+    monkeypatch.setattr(quiz, 'build_question', build)
+
+    sync(*configured)
+
+    assert is_in_event_loop
+    assert not any(is_in_event_loop)
+
+
+def test_many_digits_in_an_answer_cost_no_time():
+    answer = f'<input class="choices choice1" name="c" value="{"5" * 20_000}"><div class="dropzones"></div>'
+    start = time.process_time()
+
+    build_question({'html': answer}, MOODLE)
+
+    assert time.process_time() - start < 5
 
 
 @pytest.mark.parametrize(

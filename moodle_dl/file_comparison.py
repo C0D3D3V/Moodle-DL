@@ -354,7 +354,8 @@ def files_are_moveable(file1: File, file2: File) -> bool:
 def take_over_stored_versions(stored_files: list[File], current_files: list[File]) -> set[str]:
     """
     Give current files the time and hash of the stored one if they bring nothing the student should get: a page that
-    would replace a complete one with a shorter or not newer one, and a text that only has another time.
+    would replace a complete one with a shorter or not newer one, and a text that only has another time. See also
+    File.is_as_complete.
     Call it before CourseComparison, which then finds these files unchanged.
     @return: The names of the activities whose complete page stays
     """
@@ -364,6 +365,13 @@ def take_over_stored_versions(stored_files: list[File], current_files: list[File
         stored_files_of.setdefault((stored_file.activity_key, stored_file.content_type), []).append(stored_file)
 
     for current_file in current_files:
+        if current_file.is_as_complete is not None:
+            for stored_file in stored_files_of.get((current_file.activity_key, current_file.content_type), []):
+                has_same_time = current_file.content_timemodified == stored_file.content_timemodified
+                if has_same_time and current_file.is_as_complete(stored_file):
+                    current_file.hash = stored_file.hash
+                    break
+            continue
         if not current_file.lacks_parts and not current_file.ignores_time:
             continue
         for stored_file in stored_files_of.get((current_file.activity_key, current_file.content_type), []):

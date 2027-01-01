@@ -142,7 +142,7 @@ estimates. `T-...` are local plan tickets, `#n` GitHub issues.
   `tools/moodle_instance.py`, Moodle 4.5 and 5.3).
 - **Missing:** a nightly sync against that instance in CI and a check that every web
   service function we call is `read` in Moodle's `db/services.php`.
-- **Evidence:** 5 of 61 coverage rows are verified, all against the fake site.
+- **Evidence:** 5 of 61 coverage rows are verified, all with the fake site, and COV-23 and COV-24 also with a real Moodle.
 
 ## G11. Large downloads and incremental sync
 - **Missing:** size preflight for external media and a confirmation or limit for huge playlists and

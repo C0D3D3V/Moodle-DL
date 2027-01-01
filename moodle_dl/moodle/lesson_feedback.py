@@ -22,19 +22,35 @@ from moodle_dl.moodle.pluginfile import PluginFile
 _SHORT_ANSWER, _TRUE_FALSE, _MULTIPLE_CHOICE, _MATCHING, _NUMERICAL, _ESSAY = 1, 2, 3, 5, 8, 10
 _QUESTION_TYPES = (_SHORT_ANSWER, _TRUE_FALSE, _MULTIPLE_CHOICE, _MATCHING, _NUMERICAL, _ESSAY)
 
-_INPUT = re.compile(r'<input\b[^>]*>', re.IGNORECASE)
+_INPUT = re.compile(r'<input\b[^<>]*>', re.IGNORECASE)
 _IS_CHECKED = re.compile(r'\schecked\b', re.IGNORECASE)
 _TAG = re.compile(r'<[a-z!/]', re.IGNORECASE)
 
 
 @dataclass(frozen=True)
 class LessonSettings:
-    shows_default_feedback: bool
-    offers_wrong_questions_again: bool
+    "None is unknown: Moodle leaves the settings out while a lesson is closed or needs a password."
+
+    shows_default_feedback: bool | None
+    offers_wrong_questions_again: bool | None
 
     @classmethod
     def of(cls, lesson: Mapping) -> 'LessonSettings':
-        return cls(lesson.get('feedback') == 1, lesson.get('review') == 1)
+        "@param lesson: The answer of Moodle, or what to_note() returned"
+        return cls(*(_get_switch(lesson, name) for name in ('feedback', 'review')))
+
+    @property
+    def are_known(self) -> bool:
+        return None not in (self.shows_default_feedback, self.offers_wrong_questions_again)
+
+    def to_note(self) -> dict[str, bool]:
+        values = {'feedback': self.shows_default_feedback, 'review': self.offers_wrong_questions_again}
+        return {name: value for name, value in values.items() if value is not None}
+
+
+def _get_switch(lesson: Mapping, name: str) -> bool | None:
+    value = lesson.get(name)
+    return value == 1 if isinstance(value, (bool, int)) else None
 
 
 @dataclass
@@ -112,9 +128,8 @@ def build_feedback_page(
     hash_parts: list[str] = []
     file_urls: list[str] = []
     for attempt in attempts:
-        parts.append(
-            f'<h2>{html.escape(translations.gettext("Attempt {number}").format(number=attempt.number + 1))}</h2>'
-        )
+        heading = translations.gettext('Attempt {number}').format(number=attempt.number + 1)
+        parts.append(f'<h2>{html.escape(heading)}</h2>')
         for page in attempt.pages:
             texts = (page['contents'], _build_answer(page), _find_shown_feedback(page, attempt.answers, settings))
             question, answer, feedback = (make_offline(text, site, is_part_of_lesson, copies) for text in texts)
@@ -133,9 +148,11 @@ def build_feedback_page(
 def _build_question(
     title: str, question: OfflineHtml, answer: OfflineHtml, feedback: OfflineHtml, translations: NullTranslations
 ) -> str:
+    # The search for texts to translate does not see a call inside an f-string before Python 3.12.
+    heading_of_answer = html.escape(translations.gettext('Your answer'))
     parts = [
-        f'<div class="answered-page">\n<h3>{make_text(title)}</h3>\n<div>{question.html}</div>',
-        f'<h4>{html.escape(translations.gettext("Your answer"))}</h4>\n<div>{answer.html}</div>',
+        f'<div class="answered-page">\n<h3>{_escape_name(title)}</h3>\n<div>{question.html}</div>',
+        f'<h4>{heading_of_answer}</h4>\n<div>{answer.html}</div>',
     ]
     if feedback.html:
         heading = html.escape(translations.gettext('Feedback'))
@@ -143,9 +160,9 @@ def _build_question(
     return '\n'.join([*parts, '</div>'])
 
 
-def make_text(name: str) -> str:
+def _escape_name(name: str) -> str:
     "Moodle sends names encoded, sometimes with tags of a filter."
-    return html.escape(html.unescape(re.sub(r'<[^>]*>', '', name)))
+    return html.escape(html.unescape(re.sub(r'<[^<>]*>', '', name)))
 
 
 def _is_answer_of_student(row: str, page_type: int) -> bool:

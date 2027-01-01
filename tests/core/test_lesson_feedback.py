@@ -3,11 +3,13 @@
 import json
 import re
 import sqlite3
+import threading
 from contextlib import closing
 
 import pytest
 
 from moodle_dl.moodle.lesson_feedback import select_answered_page
+from moodle_dl.moodle.remembered_answers import RememberedAnswers
 from tests.conftest import changed_files, load_configured, sync
 from tests.fake_moodle import moodle_error, section
 from tests.saved_pages import assert_shows_everything_offline, load_recorded
@@ -88,7 +90,7 @@ def test_answers_and_feedback_of_all_attempts_are_there_offline(workdir, configu
     assert parts[1, 'word'].endswith('Your answer London Feedback That is in England.')
     assert parts[1, 'number'].endswith('Your answer 5 Feedback One too many.')
     assert 'Your answer cat -&gt; mammal frog -&gt; mammal' in parts[1, 'pairs']
-    assert parts[1, 'default'].endswith('Feedback That&#x27;s the wrong answer')
+    assert parts[1, 'default'].endswith('Feedback That\'s the wrong answer')
     assert 'Comment of the teacher, sent: 1.' in parts[1, 'essay']
 
 
@@ -146,6 +148,38 @@ def test_default_feedback_follows_the_settings_of_the_lesson(workdir, site, conf
     assert 'No, not B.' in parts[1, 'one']
 
 
+def test_closed_lesson_keeps_the_default_feedback_and_new_comments_arrive(workdir, site, attempts, configured):
+    "Moodle leaves the settings out then, but still answers the questions for the attempts."
+    sync(*configured)
+    set_settings(site, intro=None)
+    closed_lesson = site.ws['mod_lesson_get_lessons_by_courses']['lessons'][0]
+    del closed_lesson['intro']
+    site.ws['mod_lesson_get_page_data'] = moodle_error('lessonclosed', 'This lesson closed')
+
+    changes, _ = sync(*configured)
+    for answer in attempts[0]['questions']['attempts']:
+        answer['useranswer'] = answer['useranswer'].replace('s:4:"sent";i:0', 's:4:"sent";i:1')
+    sync(*configured)
+    parts = parts_of(workdir)
+    set_settings(site, feedback=True, review=False)
+    changes_after_opening_again, _ = sync(*configured)
+
+    assert changed_files(changes) == changed_files(changes_after_opening_again) == []
+    assert 'wrong answer' in parts[1, 'default']
+    assert 'Comment of the teacher, sent: 0.' in parts[1, 'essay without mail']
+
+
+def test_lesson_that_was_closed_at_first_gets_the_default_feedback_when_it_opens(workdir, site, configured):
+    set_settings(site)
+    sync(*configured)
+    assert 'wrong answer' not in parts_of(workdir)[1, 'default']
+    set_settings(site, feedback=True, review=False)
+
+    sync(*configured)
+
+    assert 'wrong answer' in parts_of(workdir)[1, 'default']
+
+
 def test_second_sync_changes_nothing(site, configured):
     sync(*configured)
     site.downloads.clear()
@@ -200,6 +234,46 @@ def test_only_pages_with_an_answer_are_asked_for_feedback(workdir, site, attempt
 
     assert [call['lessonattempt'] for call in site.calls_of(USER_ATTEMPT)] == ['0']
     assert {number for number, _ in parts_of(workdir)} == {1}
+
+
+def test_later_attempts_are_asked_for_at_the_same_time(site, attempts, configured):
+    site.ws['mod_lesson_get_lesson_access_information'] = {'attemptscount': 2}
+    site.ws[ANSWERS] = lambda form: attempts[min(int(form['attempt']), 1)]['questions']
+    both_are_asked = threading.Barrier(2, timeout=20)
+
+    def answer(form):
+        if form['lessonattempt'] != '0':
+            both_are_asked.wait()
+        return attempts[min(int(form['lessonattempt']), 1)]['attempt']
+
+    site.ws[USER_ATTEMPT] = answer
+
+    sync(*configured)
+
+    assert not both_are_asked.broken
+
+
+def test_odd_settings_cost_only_the_default_feedback(workdir, site, configured):
+    set_settings(site, feedback='yes', review=None)
+
+    _, failed = sync(*configured)
+
+    assert failed == []
+    assert 'No, not B.' in parts_of(workdir)[1, 'one']
+
+
+def test_feedback_stays_if_the_last_known_settings_can_not_be_loaded(site, configured, monkeypatch):
+    sync(*configured)
+    set_settings(site)
+
+    async def load_nothing(*_args):
+        return None
+
+    monkeypatch.setattr(RememberedAnswers, 'load_note', load_nothing)
+
+    changes, _ = sync(*configured)
+
+    assert changed_files(changes) == []
 
 
 def test_lesson_without_an_answer_has_no_page_with_feedback(workdir, attempts, configured):

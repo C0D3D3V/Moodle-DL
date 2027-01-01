@@ -1,20 +1,40 @@
+import asyncio
 import logging
 import re
+from dataclasses import dataclass
 from functools import partial
 
 from moodle_dl.config import ConfigHelper
 from moodle_dl.moodle.activity_updates import FIRST_VERSION_WITH_UPDATES
 from moodle_dl.moodle.answer_fields import get_objects, select_files
 from moodle_dl.moodle.mods.common import MoodleMod, path_starts_with
-from moodle_dl.moodle.offline_page import list_files
+from moodle_dl.moodle.offline_page import OfflineHtml, list_files
 from moodle_dl.moodle.open_attempts import OPEN_STATE, AttemptNotReadError, OpenAttemptReader
 from moodle_dl.moodle.pluginfile import build_download_url
 from moodle_dl.moodle.quiz_list import QuizList, QuizzesOfCourse
-from moodle_dl.moodle.quiz_review import build_attempt_page, build_overall_feedback, build_question
+from moodle_dl.moodle.quiz_review import (
+    SavedQuestion,
+    build_attempt_page,
+    build_overall_feedback,
+    build_question,
+    describe_parts,
+    find_shown_parts,
+    has_all_parts,
+)
 from moodle_dl.moodle.request_helper import RequestRejectedError
 from moodle_dl.types import SECTION_ID_OFF_COURSE_PAGE, Course, File
 
 _STATES_WITH_REVIEW = ('finished', 'abandoned')
+
+
+@dataclass(frozen=True)
+class _Review:
+    "An answer of Moodle about an attempt"
+
+    # Each with the files that the student handed in
+    questions: list[tuple[SavedQuestion, list[dict]]]
+    overall_feedback: OfflineHtml
+    shown_parts: frozenset[str]
 
 
 class QuizMod(MoodleMod):
@@ -161,9 +181,7 @@ class QuizMod(MoodleMod):
             answer = await self._fetch_attempt(quiz, attempt_id, attempt_state)
             if not isinstance(answer, dict):
                 raise RequestRejectedError('Moodle answered with something else than an object.')
-            questions = [build_question(question, self.page_site) for question in get_objects(answer, 'questions')]
-            files_of_answers = [_select_files(question) for question in get_objects(answer, 'questions')]
-            overall_feedback = build_overall_feedback(answer, self.page_site)
+            review = await asyncio.to_thread(self._parse_review, answer)
         except AttemptNotReadError as err:
             level = logging.INFO if quiz.get('reads_open_attempts', False) else logging.DEBUG
             logging.log(level, 'Attempt %s of the quiz %r is not read now: %s', attempt_id, quiz_name, err)
@@ -176,8 +194,11 @@ class QuizMod(MoodleMod):
             self.add_unread_part(quiz, contains, only_if_stored=partial(_can_be_page_of_open_attempt, attempt_id))
             return []
 
+        # A teacher can hide the feedback again. The page that shows its pictures stays then.
+        self.add_unread_part(quiz, partial(_is_picture_of_attempt, attempt_id))
+
         result = []
-        for question, answer_files in zip(questions, files_of_answers, strict=True):
+        for question, answer_files in review.questions:
             folder = f'{_get_folder(attempt_id)}question {question.number}/'
             for file in answer_files:
                 # Moodle gives the address for a browser, which refuses the token.
@@ -186,7 +207,7 @@ class QuizMod(MoodleMod):
             self.set_props_of_files(answer_files, type='quiz_file')
             self.set_base_file_path_of_files(answer_files, folder)
             result += [*answer_files, *list_files(question.content.file_urls, answer_files, folder, 'quiz_file')]
-        result += list_files(overall_feedback.file_urls, result, _get_folder(attempt_id), 'quiz_file')
+        result += list_files(review.overall_feedback.file_urls, result, _get_folder(attempt_id), 'quiz_file')
 
         title = f'{quiz_name} (attempt {attempt_id} {attempt_state})'
         result.append(
@@ -200,13 +221,27 @@ class QuizMod(MoodleMod):
                 ],
                 'filepath': '/',
                 'timemodified': attempt.get('timemodified', 0),
-                'html': build_attempt_page(title, questions, overall_feedback),
+                'html': build_attempt_page(
+                    title, [question for question, _ in review.questions], review.overall_feedback
+                ),
+                'hash_input': describe_parts(review.shown_parts),
+                'is_as_complete': partial(_is_as_complete, attempt_id, attempt_state, review.shown_parts),
                 'type': 'html',
                 'no_search_for_urls': True,
             }
         )
 
         return result
+
+    def _parse_review(self, answer: dict) -> _Review:
+        return _Review(
+            questions=[
+                (build_question(question, self.page_site), _select_files(question))
+                for question in get_objects(answer, 'questions')
+            ],
+            overall_feedback=build_overall_feedback(answer, self.page_site),
+            shown_parts=find_shown_parts(answer),
+        )
 
     def _build_page_name(self, quiz_name: str, attempt_id: int, state: str) -> str:
         return self.naming.to_valid_name(f'{quiz_name} (attempt {attempt_id} {state})', is_file=False)
@@ -248,6 +283,17 @@ def _find_attempt_and_state(page: File) -> tuple[str, str] | None:
     # A restricted name has underscores and no brackets.
     found = re.search(r'attempt[ _](\d+)[ _](\w+?)\)?$', page.content_filename)
     return (found[1], found[2]) if page.content_type == 'html' and found else None
+
+
+def _is_picture_of_attempt(attempt_id: int, file: File) -> bool:
+    "Not the files that the student handed in, like `question/response_attachments`. Moodle always lists them."
+    is_file_of_attempt = file.content_type == 'quiz_file' and path_starts_with(_get_folder(attempt_id), file)
+    return is_file_of_attempt and '/question/response_' not in file.content_fileurl
+
+
+def _is_as_complete(attempt_id: int, state: str, shown_parts: frozenset[str], saved_page: File) -> bool:
+    is_same_page = _find_attempt_and_state(saved_page) in (None, (str(attempt_id), state))
+    return is_same_page and has_all_parts(saved_page.hash, shown_parts)
 
 
 def _can_be_page_of_open_attempt(attempt_id: int, file: File) -> bool:

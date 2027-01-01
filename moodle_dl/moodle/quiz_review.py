@@ -5,21 +5,73 @@ import json
 import re
 from collections.abc import Callable
 from dataclasses import dataclass
+from functools import lru_cache
 from html.parser import HTMLParser
+from itertools import combinations
 
 from moodle_dl.moodle.answer_fields import get_objects, get_text
 from moodle_dl.moodle.offline_page import VOID_TAGS, OfflineHtml, PageSite, build_page, make_offline
+from moodle_dl.types import HASH_OF_COMPLETE_HTML, hash_text
 
 # The places in the picture of qtype_ddimageortext. Moodle 5 has them in an attribute, older versions in a script:
 # init("question-4-8", true, {"1": {"xy": [...], "fieldname": ...}})
 _PLACES_IN_PICTURE = re.compile(r'\binit\(\s*"question-[\w-]+"\s*,\s*(?:true|false)\s*,\s*(?=\{)')
-_COORDINATES = re.compile(r'(\d+(?:\.\d+)?),\s*(\d+(?:\.\d+)?)')
+_COORDINATES = re.compile(r'(?<![\d.])(\d{1,6}(?:\.\d{1,20})?),\s*(\d{1,6}(?:\.\d{1,20})?)')
+
+# What the review options of a quiz show or hide. See display_options::make_from_quiz() in
+# mod/quiz/classes/question/display_options.php, question() in question/engine/renderer.php and feedback_popup() in
+# question/type/multianswer/renderer.php, v4.5.0.
+_FIELDS_OF_OPTIONS = ('state', 'mark', 'maxmark')
+_CLASSES_OF_OPTIONS = ('specificfeedback', 'generalfeedback', 'rightanswer', 'comment')
+_OVERALL_FEEDBACK = 'overallfeedback'
+# Whether an answer to a gap is right, its feedback, the right answer and the marks each have a line.
+_LINES_OF_GAPS = ('gap 1', 'gap 2', 'gap 3', 'gap 4')
+_ALL_PARTS = (*_FIELDS_OF_OPTIONS, *_CLASSES_OF_OPTIONS, _OVERALL_FEEDBACK, *_LINES_OF_GAPS)
+_CLASS_ATTRIBUTE = re.compile(r'\bclass="([^"]*)"')
+_FEEDBACK_OF_GAP = re.compile(r'\bdata-(?:bs-)?content="([^"]*)"')
 
 
 @dataclass(frozen=True)
 class SavedQuestion:
     number: str
     content: OfflineHtml
+
+
+def find_shown_parts(review: dict) -> frozenset[str]:
+    "@return: Which of the parts that a teacher can hide the review has, in any of its questions"
+    shown: set[str] = set()
+    for question in get_objects(review, 'questions'):
+        text = get_text(question, 'html') or ''
+        shown.update(name for name in _FIELDS_OF_OPTIONS if question.get(name) is not None)
+        shown.update(*(names.split() for names in _CLASS_ATTRIBUTE.findall(text)))
+        if 'feedbacktrigger' in text:
+            lines = max((found.count('&lt;br') + 1 for found in _FEEDBACK_OF_GAP.findall(text) if found), default=0)
+            shown.update(_LINES_OF_GAPS[:lines])
+    if any(get_text(part, 'content') for part in get_objects(review, 'additionaldata')):
+        shown.add(_OVERALL_FEEDBACK)
+    return shown.intersection(_ALL_PARTS)
+
+
+def describe_parts(shown_parts: frozenset[str]) -> str:
+    "@return: The text whose hash the archive has for a page with these parts"
+    return f'shows: {", ".join(part for part in _ALL_PARTS if part in shown_parts)}'
+
+
+def has_all_parts(saved_hash: str | None, shown_parts: frozenset[str]) -> bool:
+    """
+    @param saved_hash: The hash of a saved page. Those of older versions do not tell what the page shows, and they count
+        as complete.
+    """
+    saved_parts = _get_parts_by_hash().get(saved_hash)
+    return saved_hash == HASH_OF_COMPLETE_HTML or (saved_parts is not None and saved_parts >= shown_parts)
+
+
+@lru_cache(maxsize=1)
+def _get_parts_by_hash() -> dict[str, frozenset[str]]:
+    all_selections = (
+        frozenset(selection) for count in range(len(_ALL_PARTS) + 1) for selection in combinations(_ALL_PARTS, count)
+    )
+    return {hash_text(describe_parts(parts)): parts for parts in all_selections}
 
 
 def _is_part_of_quiz(component: str) -> bool:
@@ -75,6 +127,8 @@ def _show_dragged_answers(text: str) -> str:
     Where the student put a word, picture or marker is only in hidden fields, and a script of Moodle moves it there.
     So write it to its place. See renderer.php of qtype_ddwtos, qtype_ddimageortext and qtype_ddmarker (v4.5.0).
     """
+    if 'placeinput' not in text and 'choices' not in text:
+        return text
     fields = [element for element in _find_elements(text, 'placeinput', 'choices') if element.attributes.get('name')]
     if not fields:
         return text
@@ -113,6 +167,8 @@ def _show_feedback_of_gaps(text: str) -> str:
     """
     A question with several gaps (qtype_multianswer) has the feedback to each one in an attribute, which a script shows.
     """
+    if 'feedbacktrigger' not in text:
+        return text
     for trigger in reversed(_find_elements(text, 'feedbacktrigger')):
         # The second name is that of Moodle 5.
         feedback = trigger.attributes.get('data-content') or trigger.attributes.get('data-bs-content')
@@ -137,12 +193,12 @@ def _find_content(text: str, elements: list[_Element], classes: set[str]) -> str
 
 def _find_places_in_picture(text: str, areas: list[_Element]) -> dict[str, tuple[str, str]]:
     "@return: The distance from the left and the top in pixels, by the name of the hidden field"
-    sources = [area.attributes.get('data-place-info', '') for area in areas]
-    sources += [text[match.end() :] for match in _PLACES_IN_PICTURE.finditer(text)]
+    sources = [(area.attributes.get('data-place-info', ''), 0) for area in areas]
+    sources += [(text, match.end()) for match in _PLACES_IN_PICTURE.finditer(text)]
     result = {}
-    for source in sources:
+    for source, start in sources:
         try:
-            places, _ = json.JSONDecoder().raw_decode(source)
+            places, _ = json.JSONDecoder().raw_decode(source, start)
         except (ValueError, RecursionError):
             continue
         for place in places.values() if isinstance(places, dict) else []:
