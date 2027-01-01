@@ -37,6 +37,8 @@ Only start working on the Pull Request after the team assigned the issue to you 
 
 If you have questions about one of the issues, please comment on them, and one of the maintainers will clarify.
 
+We do not send you back with a list of changes. What is missing in your pull request, for example a test or a line in the docs, we add on your branch ourselves and tell you what and why. For this, please leave "Allow edits by maintainers" switched on.
+
 We kindly ask you to follow the [Pull Request Checklist](#Pull-Request-Checklist) to ensure reviews can happen accordingly.
 
 ## Contributing Code

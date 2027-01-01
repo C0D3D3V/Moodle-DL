@@ -100,6 +100,7 @@ Project skills live in `.claude/skills/`:
 | `ticket-finish` | end of every ticket: gates, record step, independent review, merge |
 | `ticket-review` | independent review of a ticket branch, in a fresh subagent; changes nothing |
 | `orchestrate` | several tickets in parallel with review rounds (only when the user calls `/orchestrate`) |
+| `contributor-prs` | pull requests of other contributors: own plan, review, our changes on their branch, acceptance (only when the user calls `/contributor-prs`, in a session of its own) |
 | `moodle-check` | check against a real local Moodle: start, browser login, compare with a sync, record responses |
 | `worktree` | one worktree per ticket with its own `.venv`; `plan/`, `log/`, `reference/` linked |
 | `plan-check` | plan, ticket states, branches and progress docs agree with each other and the code |

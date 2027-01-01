@@ -155,11 +155,12 @@ and push to `origin`, as follows. This is a standing permission for ticket work;
    only after a release. When the maintainer pushed or a pull request was merged, look at the CI runs
    (`gh run list --branch main`); a red run is fixed like a red gate.
 6. **Never rewrite or discard history:** no force push, no pushing tags, no push to a remote other than
-   `origin`, no `reset --hard`, no rebase of `main` or of a pushed branch, no
+   `origin` (one exception: the `contributor-prs` skill pushes to the branch of a contributor's pull request, if the
+   contributor allows edits by maintainers), no `reset --hard`, no rebase of `main` or of a pushed branch, no
    amending of pushed or merged commits, no deleting unmerged branches (local or on `origin`), no
    `git clean` of untracked files you did not create.
 7. **Issues and pull requests: only the orchestrator, and only like this.** The orchestrator (the
-   `orchestrate` skill, or the maintainer's own session) may comment on issues and pull requests, edit and
+   `orchestrate` or `contributor-prs` skill, or the maintainer's own session) may comment on issues and pull requests, edit and
    close them, and open a pull request for a ticket branch. Implementing agents, reviewers and the
    unattended loop only read.
    - A pull request for a ticket branch exists so that the CI and the maintainer can check the branch before
@@ -173,6 +174,8 @@ and push to `origin`, as follows. This is a standing permission for ticket work;
    - A pull request is closed when `main` already contains what it changes (for example a Dependabot PR
      after the dependency was updated), with a comment that names the commit. A contributor's pull
      request is closed only when the maintainer said so for this pull request.
+   - Nobody asks a contributor for changes. The `contributor-prs` skill makes them on the branch of the contributor, keeps
+     the commits that are there, and says in one comment what was changed and why. Foreign code is read before it runs.
 8. **Nothing else goes to GitHub.** Agents never open issues, never merge a pull request without the
    maintainer's ok (rule 7), never review one on GitHub, never create releases or tags, never rerun or start workflows and never change repository
    settings or secrets. Releases are the maintainer's.

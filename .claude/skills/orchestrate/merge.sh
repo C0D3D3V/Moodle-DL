@@ -69,7 +69,10 @@ done
 
 timeout 60 git pull --ff-only || failed_after_merge "git pull failed"
 git merge-base --is-ancestor "$sha" main || failed_after_merge "main does not contain $sha"
-git merge-base --is-ancestor "$branch" main || failed_after_merge "main does not contain all of $branch"
+# The branch of a contributor does not exist here.
+if git show-ref --quiet --verify "refs/heads/$branch"; then
+  git merge-base --is-ancestor "$branch" main || failed_after_merge "main does not contain all of $branch"
+fi
 git log --oneline -1
 timeout 300 uv sync --all-extras > "$log_dir/sync.log" 2>&1 || failed_after_merge "uv sync failed, see $log_dir/sync.log"
 
