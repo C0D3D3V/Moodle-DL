@@ -74,7 +74,6 @@ class ImscpMod(MoodleMod):
                         'former_filenames': (package['name'],),
                         'filepath': '/',
                         'description': entry['intro'],
-                        'filesize': len(entry['intro']),
                         'type': 'description',
                     }
                 )

@@ -121,6 +121,7 @@ def test_sync_only_calls_read_only_web_service_functions(workdir, fake_moodle):
     fake_moodle.ws['core_calendar_get_calendar_events'] = {'events': [event]}
     add_assignment_with_feedback_and_lesson(fake_moodle)
     fake_moodle.course_contents[101][0]['modules'].append({'id': 602, 'name': 'Quiz', 'modname': 'quiz'})
+    fake_moodle.course_contents[101][0]['modules'].append({'id': 603, 'name': 'Package', 'modname': 'imscp'})
     add_quiz(fake_moodle, attempt(2, 'finished'), attempt(3, 'inprogress'))
     fake_moodle.ws[REVIEW] = fake_moodle.ws[SUMMARY] = {'questions': []}
 
@@ -134,6 +135,7 @@ def test_sync_only_calls_read_only_web_service_functions(workdir, fake_moodle):
     writing = {name for name in called if '_view_' in name or name.split('_')[-1] in {'view', 'submit', 'save'}}
     assert writing == set()
     assert {REVIEW, 'core_calendar_get_calendar_events', 'tool_mobile_get_config'} <= called
+    assert 'mod_imscp_get_imscps_by_courses' in called
     assert SUMMARY not in called
     allowed_once = {'mod_assign_get_submission_status', 'mod_lesson_get_page_data'}
     assert allowed_once <= set(first_calls)

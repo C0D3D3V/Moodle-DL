@@ -177,9 +177,10 @@ def test_intro_arrives_with_its_files(fake_moodle, workdir):
     assert changed_files(second_changes) == []
 
 
-def test_text_on_the_course_page_in_an_old_archive_is_not_saved_again(fake_moodle, workdir):
+def test_text_on_the_course_page_in_an_old_archive_becomes_the_intro(fake_moodle, workdir):
     config, opts = load_configured(workdir, fake_moodle, download_descriptions=True)
-    intro = '<p>Read this</p>'
+    # Moodle wraps the text only on the course page.
+    text_on_course_page = '<div class="no-overflow"><p>Read this</p></div>'
     path = workdir / 'Linear Algebra' / 'Week 1' / 'Golf.md'
     path.parent.mkdir(parents=True)
     path.write_text('Read this', encoding='utf-8')
@@ -191,22 +192,25 @@ def test_text_on_the_course_page_in_an_old_archive_is_not_saved_again(fake_moodl
         content_filepath='/',
         content_filename='Golf',
         content_fileurl='',
-        content_filesize=len(intro),
+        content_filesize=len(text_on_course_page),
         content_timemodified=0,
         module_modname='imscp',
         content_type='description',
         content_isexternalfile=False,
         saved_to=str(path),
-        file_hash=hashlib.sha1(intro.encode()).hexdigest(),
+        file_hash=hashlib.sha1(text_on_course_page.encode()).hexdigest(),
     )
     StateRecorder(config, opts).new_file(text, 101, 'Linear Algebra')
-    set_modules(fake_moodle, package(fake_moodle, description=intro))
-    set_intro(fake_moodle, intro)
+    set_modules(fake_moodle, package(fake_moodle, description=text_on_course_page))
+    set_intro(fake_moodle, '<p>Read this</p>')
 
     changes, _ = sync(config, opts)
+    second_changes, _ = sync(config, opts)
 
-    assert {file.content_type for file in changed_files(changes)} == {'file', 'html'}
-    assert [name for name in saved_files(workdir) if name.endswith('.md')] == ['Golf.md']
+    texts = [file for file in changed_files(changes) if file.content_type == 'description']
+    assert [(file.content_filename, file.modified, file.deleted) for file in texts] == [('Package intro', True, False)]
+    assert {name for name in saved_files(workdir) if name.endswith('.md')} == {'Golf_old.md', 'Golf/Package intro.md'}
+    assert changed_files(second_changes) == []
 
 
 def test_refused_intro_costs_only_the_intro(fake_moodle, workdir):
