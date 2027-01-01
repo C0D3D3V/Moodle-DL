@@ -154,7 +154,7 @@ class _MovedFiles:
     @staticmethod
     def _place(file: File) -> Hashable:
         return _key(
-            file.section_name,
+            file.section_path,
             file.module_id,
             file.content_type,
             file.content_filepath,
@@ -303,7 +303,7 @@ def files_have_same_path(current_file: File, stored_file: File) -> bool:
 
     if (
         current_file.activity_key == stored_file.activity_key
-        and current_file.section_name == stored_file.section_name
+        and current_file.section_path == stored_file.section_path
         and _is_same_path_or_was_cut_longer(current_file.content_filepath, stored_file.content_filepath)
         and (
             _is_same_path_or_was_cut_longer(current_file.content_filename, stored_file.content_filename)
@@ -404,10 +404,10 @@ def take_over_texts_before_a_move(stored_files: list[File], current_files: list[
     """
     stored_texts: dict[tuple, dict[str | None, set[int]]] = {}
     for file in stored_files:
-        texts = stored_texts.setdefault((file.content_type, str(file.content_filename)), {})
+        texts = stored_texts.setdefault(_key(file.content_type, file.content_filename), {})
         texts.setdefault(file.hash, set()).add(file.content_filesize)
     for file in current_files:
-        sizes_of_hash = stored_texts.get((file.content_type, str(file.content_filename)), {})
+        sizes_of_hash = stored_texts.get(_key(file.content_type, file.content_filename), {})
         if file.content_filesize in sizes_of_hash.get(file.hash, ()):
             continue
         for old_hash, old_size in file.texts_before_a_move:

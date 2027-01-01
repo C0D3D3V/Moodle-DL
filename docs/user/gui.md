@@ -104,6 +104,7 @@ After the login you see the page **Courses** with all your courses.
 - **Create a folder for each section:** without the tick, the files of all sections are saved in one folder.
 - **Save open quiz attempts:** yes or no for this course, or the same as for all courses. Read [the risk](#open-quiz-attempts) first.
 - **Sections:** press **Load sections**, then untick the sections you do not want, for example an old archive.
+  A subsection is in the list too. To leave out a section with all its subsections, untick each of them.
 
 This window has its own **Save**.
 

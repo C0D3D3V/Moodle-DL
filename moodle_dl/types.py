@@ -6,7 +6,7 @@ from enum import Enum
 from typing import Any
 
 from moodle_dl.error_text import describe_error
-from moodle_dl.file_naming import FileNaming
+from moodle_dl.file_naming import FileNaming, clean_section_name
 
 # Activity types (modname) that can only be downloaded through a page that logs a view, and what they contain.
 VIEW_LOGGING_MODS = {
@@ -30,6 +30,9 @@ SECTION_ID_WITH_INSTANCE_ID = -1
 SECTION_ID_OF_EVENTS = -2
 SECTION_ID_OFF_COURSE_PAGE = -3
 SECTION_NAME_OFF_COURSE_PAGE = '{} not on main page'
+
+# Between the names of a section and its subsection, for people
+SEPARATOR_OF_SECTIONS = ' / '
 
 
 def is_off_course_page_excluded(excluded_section_ids: list[int]) -> bool:
@@ -68,12 +71,15 @@ class File:
         file_hash: str = None,
         file_id: int = None,
         old_file_id: int = None,
+        parent_section_name: str = '',
     ):
         self.file_id = file_id
 
         self.module_id = module_id
         self.section_name = section_name
         self.section_id = section_id
+        # Only for a file in a subsection
+        self.parent_section_name = parent_section_name
         self.module_name = module_name
 
         self.content_filepath = content_filepath
@@ -164,6 +170,7 @@ class File:
             'module_id': self.module_id,
             'section_name': self.section_name,
             'section_id': self.section_id,
+            'parent_section_name': self.parent_section_name,
             'module_name': self.module_name,
             'content_filepath': self.content_filepath,
             'content_filename': self.content_filename,
@@ -190,6 +197,7 @@ class File:
             module_id=row['module_id'],
             section_name=row['section_name'],
             section_id=row['section_id'],
+            parent_section_name=row['parent_section_name'],
             module_name=row['module_name'],
             content_filepath=row['content_filepath'],
             content_filename=row['content_filename'],
@@ -208,6 +216,21 @@ class File:
             file_hash=row['hash'],
             old_file_id=row['old_file_id'],
         )
+
+    @property
+    def section_path(self) -> tuple[str, ...]:
+        "The names of the sections the file lies in, the outer one first"
+        return tuple(name for name in (self.parent_section_name, self.section_name) if name)
+
+    @property
+    def section_title(self) -> str:
+        "For people. Entries of older versions have the name of a subsection as Moodle sends it."
+        return SEPARATOR_OF_SECTIONS.join(clean_section_name(name) for name in self.section_path)
+
+    @property
+    def has_section_name_of_older_version(self) -> bool:
+        "Whether it lies in a subsection, and its name still has the tag of Moodle"
+        return clean_section_name(self.section_name) != self.section_name
 
     @property
     def has_instance_id(self) -> bool:
@@ -244,13 +267,13 @@ class File:
 
     INSERT = """INSERT INTO files
             (course_id, course_fullname, module_id, section_name, section_id,
-            module_name, content_filepath, content_filename,
+            parent_section_name, module_name, content_filepath, content_filename,
             content_fileurl, content_filesize, content_timemodified,
             module_modname, content_type, content_isexternalfile,
             saved_to, time_stamp, modified, moved, deleted, notified,
             hash, old_file_id)
             VALUES (:course_id, :course_fullname, :module_id,
-            :section_name, :section_id, :module_name, :content_filepath,
+            :section_name, :section_id, :parent_section_name, :module_name, :content_filepath,
             :content_filename, :content_fileurl, :content_filesize,
             :content_timemodified, :module_modname, :content_type,
             :content_isexternalfile, :saved_to, :time_stamp,
@@ -265,6 +288,7 @@ class File:
 
         message += f'module_id: {self.module_id}'
         message += f', section_name: "{naming.to_valid_name(self.section_name, is_file=False)}"'
+        message += f', parent_section_name: "{naming.to_valid_name(self.parent_section_name, is_file=False)}"'
         message += f', section_id: "{self.section_id}"'
         message += f', module_name: "{naming.to_valid_name(self.module_name, is_file=False)}"'
         message += f', content_filepath: {self.content_filepath}'
@@ -276,13 +300,12 @@ class File:
             )
         else:
             message += f', content_filename: "{valid_content_filename}"'
-        if len(self.content_fileurl) > 256:
-            message += (
-                f', content_fileurl (longer then 256 chars): "{self.content_fileurl[:200]}[...]'
-                + f'{self.content_fileurl[-50:]}"'
-            )
+        # Moodle can send values of any type.
+        address = str(self.content_fileurl)
+        if len(address) > 256:
+            message += f', content_fileurl (longer then 256 chars): "{address[:200]}[...]{address[-50:]}"'
         else:
-            message += f', content_fileurl: "{self.content_fileurl}"'
+            message += f', content_fileurl: "{address}"'
         message += f', content_filesize: {self.content_filesize}'
         message += f', content_timemodified: {self.content_timemodified}'
         message += f', module_modname: {self.module_modname}'

@@ -5,11 +5,13 @@ import mimetypes
 import re
 import urllib.parse as urlparse
 
+from moodle_dl.file_naming import clean_section_name
 from moodle_dl.moodle.answer_fields import get_file_size, get_file_time
 from moodle_dl.moodle.former_addresses import FormerAddresses, name_of_link
 from moodle_dl.moodle.html_addresses import decode_address, find_addresses
 from moodle_dl.moodle.page_guard import find_path_on_moodle
 from moodle_dl.moodle.pluginfile import EMBEDDED_FILE_TYPE, build_download_url, parse_pluginfile_url
+from moodle_dl.moodle.subsections import find_parent_names
 from moodle_dl.types import (
     SECTION_ID_OFF_COURSE_PAGE,
     SECTION_NAME_OFF_COURSE_PAGE,
@@ -42,15 +44,16 @@ class ResultBuilder:
     def get_files_in_sections(self, course_sections: list[dict], fetched_mods: dict[str, dict]) -> list[File]:
         """
         Iterates over all sections of a course to find files (or modules).
-        @param course_sections: Contains the sections of the course
+        @param course_sections: The sections of the course, of read_sections()
         @param fetched_mods: Contains the fetched mods of the course
         @return: A list of files of the course.
         """
         files = []
-        for section in course_sections:
+        for section, parent_name in zip(course_sections, find_parent_names(course_sections), strict=True):
             location = {
                 'section_id': section.get('id', 0),
-                'section_name': section.get('name', ''),
+                'section_name': clean_section_name(section.get('name')),
+                'parent_section_name': parent_name,
             }
             section_modules = section.get('modules', [])
             files += self._get_files_in_modules(section_modules, fetched_mods, **location)
@@ -78,6 +81,7 @@ class ResultBuilder:
         @param location: contains
             section_id: int,
             section_name: str,
+            parent_section_name: str,
         @return: A list of files of the section.
         """
         files = []
@@ -104,7 +108,8 @@ class ResultBuilder:
 
             if location['module_modname'] in VIEW_LOGGING_MODS:
                 location['module_modname'] = 'cookie_mod-' + location['module_modname']
-                files += self._handle_cookie_mod(module_url, **location)
+                if module_url:
+                    files += self._handle_cookie_mod(module_url, **location)
 
             elif location['module_modname'].startswith(('resource', 'akarifolder', 'url', 'index_mod', 'pdfannotator')):
                 files += self._handle_files(module_contents, **location)
@@ -225,6 +230,7 @@ class ResultBuilder:
         @param location: contains
             section_id: int,
             section_name: str,
+            parent_section_name: str,
             module_id: str,
             module_name: str,
             module_modname: str,
@@ -323,6 +329,7 @@ class ResultBuilder:
         @param location: contains
             section_id: int,
             section_name: str,
+            parent_section_name: str,
             module_id: str,
             module_name: str,
             module_modname: str,
@@ -347,6 +354,7 @@ class ResultBuilder:
         @param location: contains
             section_id: int,
             section_name: str,
+            parent_section_name: str,
             module_id: str,
             module_name: str,
             module_modname: str,
@@ -418,6 +426,7 @@ class ResultBuilder:
         @param location: contains
             section_id: int,
             section_name: str,
+            parent_section_name: str,
             module_id: str,
             module_name: str,
             module_modname: str,
@@ -453,6 +462,13 @@ class ResultBuilder:
         return files
 
     @staticmethod
+    def _get_unread_parts_of_page(course_sections: list[dict]) -> list[UnreadPart]:
+        "An odd text can show any file, and the archive can have it at another text."
+        if any(section.get('is_damaged') for section in course_sections):
+            return [UnreadPart(module_modname='', module_id=None, contains=lambda _file: True)]
+        return []
+
+    @staticmethod
     def _get_unread_parts(fetched_mods: dict[str, dict]) -> list[UnreadPart]:
         return [
             UnreadPart(mod_name, module_id, contains, only_if_stored)
@@ -479,4 +495,7 @@ class ResultBuilder:
                 fetched_mods[mod_name] = mod_courses.get(course.id, {})
 
             course.files = self.get_files_in_sections(course_sections, fetched_mods)
-            course.unread_parts = self._get_unread_parts(fetched_mods)
+            course.unread_parts = [
+                *self._get_unread_parts(fetched_mods),
+                *self._get_unread_parts_of_page(course_sections),
+            ]

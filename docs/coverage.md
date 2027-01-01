@@ -1,6 +1,6 @@
 # Content coverage
 
-> **Last reviewed:** 2026-10-23 · **Last updated:** 2026-10-23 · **Change:** T-000 systematic walk, every row decided · **Target:** everything a student can see in Moodle 4.5 LTS to 5.x
+> **Last reviewed:** 2026-10-23 · **Last updated:** 2027-01-01 · **Change:** COV-23, COV-24: quiz reviews and lessons are complete · **Target:** everything a student can see in Moodle 4.5 LTS to 5.x
 
 Every kind of content a student can see in a Moodle course, one row each, with what Moodle-DL does
 with it today. This is the "parity" list: the goal is that every row is **done** and **verified**.
@@ -18,8 +18,8 @@ with it today. This is the "parity" list: the goal is that every row is **done**
 
 | | Value | Kind |
 |---|---|---|
-| Content breadth | 20 of 61 rows done, 11 partial, 30 missing: ~42 % (partial counts half; 4 won't do and 1 n/a rows not counted) | measured: rows below; the drop from 46 % comes from 16 new rows, not from a regression |
-| Verified | 5 of 61 rows (COV-01 enrolled courses, COV-03 section folders, COV-10 files, COV-23 quiz attempts, COV-24 lessons) | measured: tests in `tests/core`, `tests/cli`, `tests/gui` |
+| Content breadth | 21 of 61 rows done, 10 partial, 30 missing: ~43 % (partial counts half; 4 won't do and 1 n/a rows not counted) | measured: rows below; the drop from 46 % comes from 16 new rows, not from a regression |
+| Verified | 6 of 61 rows (COV-01 enrolled courses, COV-03 section folders, COV-05 subsections, COV-10 files, COV-23 quiz attempts, COV-24 lessons) | measured: tests in `tests/core`, `tests/cli`, `tests/gui` |
 
 ## Course structure
 
@@ -29,7 +29,7 @@ with it today. This is the "parity" list: the goal is that every row is **done**
 | COV-02 | Public courses (not enrolled) | partial | found by name, address or number in the window and with `--add-public-course`, checked before they are saved; no browsing of categories, and no adding of many at once; a course that fails is left out alone and told once | T-026, #236 |
 | COV-03 | Sections and their names, as folders | done | `core_course_get_contents`; verified | |
 | COV-04 | Section summaries and their embedded files | done | `section_summary` descriptions with `download_descriptions`; embedded files with this option or `download_links_in_descriptions` (tests, and Moodle 4.5 and 5.3); a file that Moodle does not have, or that is above `max_file_size`, is skipped and tried again in each run; a picture replaced under the same name is not noticed | |
-| COV-05 | Subsections (`mod_subsection`, Moodle 4.5+) | partial | folder names contain raw HTML and land in the course root | T-012, #252 |
+| COV-05 | Subsections (`mod_subsection`, Moodle 4.5+) | done | a folder inside that of the section above, as on the course page (`subsections.py`); an archive of an older version moves in the next sync (tests, and Moodle 4.5 and 5.3); verified | #252 |
 | COV-06 | Order of sections and activities | missing | names only; the order on the course page is lost | T-012, #217 |
 | COV-07 | Course categories as folders | missing | | T-012, #65 |
 | COV-08 | Course summary and overview files (course image, summary attachments) | missing | not requested from `core_course_get_courses_by_field` | T-017 |
@@ -133,7 +133,7 @@ Not content kinds, but they decide whether "everything" arrives reliably.
 
 | Date | Change |
 |---|---|
-| 2027-01-01 | COV-23, COV-24 done: pictures and feedback of quiz reviews and lessons, readable offline, checked with Moodle 4.5 and 5.3; breadth from ~40 % to ~42 % |
+| 2027-01-01 | COV-23, COV-24 done: pictures and feedback of quiz reviews and lessons, readable offline, checked with Moodle 4.5 and 5.3; breadth from ~41 % to ~43 % |
 | 2026-12-31 | COV-23: files of the student's answers and given up attempts arrive, checked with Moodle 4.5 and 5.3; the breadth numbers do not change |
 | 2026-12-27 | COV-10: an error that Moodle sends instead of a file is a failure and no longer saved, checked with Moodle 4.5 and 5.3; the breadth numbers do not change |
 | 2026-12-27 | COV-04, COV-13, COV-15, COV-22, COV-58: files embedded in texts are downloaded once, on every site; the breadth numbers do not change |
