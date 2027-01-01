@@ -5,7 +5,7 @@ import os
 from PySide6.QtCore import QCoreApplication
 
 from moodle_dl.config import ConfigHelper
-from moodle_dl.failures import RunFailureKind, classify_failed_run, find_folder_of_problem
+from moodle_dl.failures import ArchiveNotMovedError, RunFailureKind, classify_failed_run, find_folder_of_problem
 from moodle_dl.gui.pages.chosen_courses_texts import advise_to_choose_courses
 
 
@@ -67,5 +67,11 @@ def explain_failed_scan(error: BaseException, config: ConfigHelper) -> str:
     text = texts.get(kind, unexpected)
     if kind in (kinds.DISK_FULL, kinds.NOT_WRITABLE):
         folder = find_folder_of_problem(error, config.get_download_path(), config.get_misc_files_path())
-        return text.format(os.path.abspath(folder))
+        text = text.format(os.path.abspath(folder))
+    if isinstance(error, ArchiveNotMovedError):
+        not_moved = QCoreApplication.translate(
+            'FailedScan',
+            'Your files do not have the new address yet. Nothing was changed, and you stay logged in.',
+        )
+        return f'{not_moved} {text}'
     return text

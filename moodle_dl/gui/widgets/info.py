@@ -7,7 +7,7 @@ from moodle_dl.gui.accessibility import announce
 from moodle_dl.gui.icon_loader import set_icon
 from moodle_dl.gui.theme import SPACE, SPACE_MEDIUM, current_theme, info_button_size, set_kind
 from moodle_dl.gui.widgets.adaptive import TextLabel
-from moodle_dl.gui.widgets.page_scroll import page_scroll_around
+from moodle_dl.gui.widgets.page_scroll import bring_into_sight
 
 
 class Explanation(QWidget):
@@ -65,8 +65,7 @@ class InfoButton(QToolButton):
         self._explanation.show()
         self.setAccessibleDescription(self._explanation.label.text())
         announce(self, self._explanation.label.text())
-        if scroll := page_scroll_around(self):
-            scroll.follow(self, until=self._explanation)
+        bring_into_sight(self._explanation, focused=self)
 
     def keyPressEvent(self, event) -> None:
         if event.key() in (Qt.Key.Key_Return, Qt.Key.Key_Enter):

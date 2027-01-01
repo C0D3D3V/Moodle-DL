@@ -68,7 +68,7 @@ jobs:
     # Workers can hide state that leaks from one test to the next.
     if: github.event_name == 'push'
     name: Core and CLI in one process (ubuntu-latest)
-    timeout-minutes: 10
+    timeout-minutes: 20
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
@@ -96,13 +96,35 @@ jobs:
         with:
           python-version: "3.13"
       - run: uv sync --all-extras
-      - run: uv run pytest -m gui --durations=15
+      - if: runner.os == 'Windows'
+        # For the same reasons as in the job for the core.
+        run: |
+          netsh int ipv4 set dynamicport tcp start=10000 num=55536
+          "TMPDIR=$env:RUNNER_TEMP" >> $env:GITHUB_ENV
+      - run: uv run pytest -m gui ${{ env.TEST_WORKERS }} --durations=15
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: always()
         with:
           name: ui-shots-${{ matrix.os }}
           path: ui-shots
           if-no-files-found: ignore
+
+  gui-in-one-process:
+    # As for the core. The tests share the QApplication, its theme and its translators.
+    if: github.event_name == 'push'
+    name: GUI in one process (ubuntu-latest)
+    timeout-minutes: 20
+    runs-on: ubuntu-latest
+    env:
+      QT_QPA_PLATFORM: offscreen
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: tlambert03/setup-qt-libs@19e4ef2d781d81f5f067182e228b54ec90d23b76 # v1.8
+      - uses: astral-sh/setup-uv@d4b2f3b6ecc6e67c4457f6d3e41ec42d3d0fcb86 # v5.4.2
+        with:
+          python-version: "3.13"
+      - run: uv sync --all-extras
+      - run: uv run pytest -m gui
 
   gui-with-the-oldest-pyside:
     name: GUI (ubuntu-latest, oldest PySide6)
@@ -121,7 +143,7 @@ jobs:
       # The last 6.5. pyproject.toml allows the first one too.
       - run: uv pip install "PySide6==6.5.*"
       - run: uv run --no-sync python -c "import PySide6; print(PySide6.__version__)"
-      - run: uv run --no-sync pytest -m gui --durations=15
+      - run: uv run --no-sync pytest -m gui ${{ env.TEST_WORKERS }} --durations=15
 
   macos:
     # Runners are scarce: a job often waits longer than it runs, or gets no runner at all.
@@ -144,7 +166,7 @@ jobs:
       - run: uv run pytest -p no:pytest-qt -m "not gui" ${{ env.TEST_WORKERS }}
       - run: uv sync --all-extras
         if: ${{ !cancelled() }}
-      - run: uv run pytest -m gui --durations=15
+      - run: uv run pytest -m gui ${{ env.TEST_WORKERS }} --durations=15
         if: ${{ !cancelled() }}
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: always()

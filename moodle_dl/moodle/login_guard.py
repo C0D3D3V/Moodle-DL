@@ -3,6 +3,7 @@
 import ipaddress
 import re
 from collections.abc import Collection
+from dataclasses import dataclass
 from urllib.parse import unquote, urljoin, urlsplit
 
 import requests
@@ -10,15 +11,27 @@ from requests.exceptions import InvalidURL
 from requests.utils import urldefragauth
 from yarl import URL
 
-from moodle_dl.moodle.hosts import host_and_port, is_other_server, is_same_host, without_password
+from moodle_dl.moodle.hosts import (
+    ascii_host,
+    host_and_port,
+    is_other_server,
+    is_same_host,
+    port_of,
+    without_password,
+)
 from moodle_dl.types import MoodleURL
 
+# Without port 0: nobody can answer there, and requests leaves it out.
 _PLAIN_SERVER = re.compile(
-    r'https?://(?P<host>[a-z0-9._\-\x80-\U0010ffff]+|\[[0-9a-f:.]+\])(:[0-9]{1,5})?(?=[/?#]|\Z)', re.IGNORECASE
+    r'https?://(?P<host>[a-z0-9._\-\x80-\U0010ffff]+|\[[0-9a-f:.]+\])(:(?!0+(?![0-9]))[0-9]{1,5})?(?=[/?#]|\Z)',
+    re.IGNORECASE,
 )
 # Its first part can not be read as a scheme or as a server.
 _PLAIN_RELATIVE_ADDRESS = re.compile(r'(?! |[/\\]{2})[^:\\/?#]*([/?#]|\Z)')
+_ADDRESS_WITH_SCHEME = re.compile(r'[a-z][a-z0-9+.\-]*://', re.IGNORECASE)
 _CONTROL_CHARACTER = re.compile(r'[\x00-\x1f\x7f]')
+# As Moodle makes it, or a private one. A single word is a server too, and the window shows the servers.
+LOOKS_LIKE_A_TOKEN = re.compile(r'(?<![a-z0-9])([0-9a-f]{32}|[a-z0-9]{64})(?![a-z0-9])', re.IGNORECASE)
 # An address can be a parameter of an address, and then it is encoded once more.
 _MOST_ENCODINGS = 5
 
@@ -83,12 +96,46 @@ class FileElsewhereError(RefusedFileError):
 
 
 class UnencryptedFileError(RefusedFileError):
-    def __init__(self, host: str, is_led: bool) -> None:
+    def __init__(self, host: str, is_led: bool, server_to_allow: str = '') -> None:
+        "@param server_to_allow: As find_address_for_secrets() compares it, only if the user can allow it"
         super().__init__(
             f'The file is at {host} without encryption. Others in the same network could read your login, so nothing'
             ' was sent there.',
             is_led,
         )
+        self.server_to_allow = server_to_allow
+
+
+class NoServerError(ValueError):
+    "Its text does not repeat what was given, because after a typing error that can be a token."
+
+    def __init__(self, given: str, is_encrypted: bool = False) -> None:
+        "@param is_encrypted: It is one, but with https, so it needs no permission."
+        super().__init__('This is not a server. Write it like files.uni.example')
+        self.given = given
+        self.is_encrypted = is_encrypted
+
+
+def read_unencrypted_server(text: str) -> str:
+    """
+    Reads what the user allows by the same rules as the addresses that Moodle lists.
+    @param text: A host, perhaps with a port, or an address with http
+    @return: The host in small letters and the port if it is not 80. Nothing else belongs to it, also not `www.`
+    @raise NoServerError: Also for an address with https, which needs no permission.
+    """
+    address = text.strip(' \t\r\n')
+    if not _ADDRESS_WITH_SCHEME.match(address):
+        address = f'http://{address}'
+    try:
+        server = _find_server(address)
+    except InvalidURL:
+        raise NoServerError(text) from None
+    if not server.use_http:
+        raise NoServerError(text, is_encrypted=True)
+    name = host_and_port(server)
+    if LOOKS_LIKE_A_TOKEN.fullmatch(name):
+        raise NoServerError(text)
+    return name
 
 
 def find_target_of_redirect(address: str, location: str) -> str:
@@ -129,31 +176,51 @@ def check_that_login_may_go_to(address: str, known_site: MoodleURL, is_temporary
         raise MovedMoodleError(host_and_port(target), is_temporary)
 
 
-def find_address_for_secrets(listed_address: str, known_site: MoodleURL) -> str:
+@dataclass(frozen=True)
+class AddressForSecrets:
+    address: str
+    # As read_unencrypted_server() writes it. Only if the token goes there because the user has allowed it
+    allowed_server: str = ''
+
+
+def find_address_for_secrets(
+    listed_address: str, known_site: MoodleURL, allowed_servers: Collection[str] | None = None
+) -> AddressForSecrets:
     """
     The only place that decides about files that Moodle lists without encryption.
     @param listed_address: Of a file that is asked for with the token or the cookies
+    @param allowed_servers: Of read_unencrypted_server(). The token may go there without encryption. None for a file
+        that needs the cookies, because no permission counts for them
     @return: Where it is asked for
     @raise UnencryptedFileError: It is at another server without encryption, although the known one has it.
     @raise InvalidURL: Nobody knows which server that is.
     """
     listed_site = _find_server(listed_address)
     if known_site.use_http or not listed_site.use_http:
-        return listed_address
+        return AddressForSecrets(listed_address)
     if not is_same_host(known_site, listed_site):
-        raise UnencryptedFileError(host_and_port(listed_site), is_led=False)
+        server = host_and_port(listed_site)
+        if allowed_servers is None:
+            raise UnencryptedFileError(server, is_led=False)
+        if server not in allowed_servers:
+            raise UnencryptedFileError(server, is_led=False, server_to_allow=server)
+        return AddressForSecrets(listed_address, server)
     # The web service answers there in the same run. A page can show its address to the server of a video.
     netloc = without_password(known_site.domain)
-    return urlsplit(listed_address)._replace(scheme='https', netloc=netloc).geturl()
+    return AddressForSecrets(urlsplit(listed_address)._replace(scheme='https', netloc=netloc).geturl())
 
 
 class TokenGuard:
     "For downloads, whose address has the token. A server that repeats the whole address in a redirect passes it on."
 
-    def __init__(self, token: str, known_sites: Collection[MoodleURL]):
-        "@param known_sites: Each of them may get the token. At least one"
+    def __init__(self, token: str, known_sites: Collection[MoodleURL], allowed_server: str = ''):
+        """
+        @param known_sites: Each of them may get the token. At least one
+        @param allowed_server: Of find_address_for_secrets(). Only exactly this one, so not with or without `www.`
+        """
         self._token = token
         self._known_sites = known_sites
+        self._allowed_server = allowed_server
 
     def is_token_in(self, text: str) -> bool:
         "Plain or percent encoded. In any other form, for example base64, it is not found."
@@ -173,6 +240,8 @@ class TokenGuard:
         if not self.is_token_in(url):
             return
         target = _find_server(url)
+        if self._allowed_server and host_and_port(target) == self._allowed_server:
+            return
         gives_up_encryption = False
         for site in self._known_sites:
             if _gives_up_encryption(site, target):
@@ -203,9 +272,10 @@ def _find_server(address: str) -> MoodleURL:
         if not _is_host_unchanged(match['host'].lower(), written):
             raise InvalidURL()
         target = MoodleURL(written.scheme == 'http', written.raw_authority, '/')
-        # Reads the port, which can be too large.
-        if not host_and_port(target):
+        if not ascii_host(target):
             raise InvalidURL()
+        # Raises an error if it is too large.
+        port_of(target)
     except (requests.RequestException, ValueError):
         # Its text would repeat the address.
         raise InvalidURL() from None

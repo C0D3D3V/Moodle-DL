@@ -28,10 +28,14 @@ moodle_dl/
   file_comparison.py      L1  which files of a course are the same, changed, moved or new
   file_naming.py          L0  how names on Moodle become names of files and folders
   answer_store.py         L1  AnswerStore: table remembered_answers in moodle_state.db, outside the schema version
-  sqlite_transaction.py   L0  commit, roll back and close, for both
+  left_out_courses.py     L1  courses that Moodle does not give to a run, and the table left_out_courses with what the user knows of them. The table public_courses
+                              tells a public course that the user has removed from an own one that has vanished
+  moved_database.py       L1  gives all entries of moodle_state.db the new address of the Moodle, after a copy
+  sqlite_transaction.py   L0  commit, roll back and close, for all three
   moodle/                 L1  Moodle web service client and content discovery
     request_helper.py         REST calls (sync requests and async aiohttp), retries, error parsing
     core_handler.py           site info, enrolled courses, course contents
+    public_courses.py         asks for the chosen public courses, one by one if Moodle refuses all together, but not after a fault of the server
     page_guard.py             which URLs may be requested, so that no request logs a view
     pluginfile.py             recognises a file of Moodle by its address
     error_answers.py          tells an error that Moodle sends instead of a file from the file
@@ -43,6 +47,7 @@ moodle_dl/
     places_of_saved_posts.py  finds saved posts that Moodle lists again under another name or id
     same_named_events.py      keeps events with the same time and name apart
     event_addresses.py        the address of an event, with its start and id
+    former_addresses.py       writes the addresses of a Moodle that has moved in the way of today
     html_addresses.py         finds the addresses in the tags of a text
     unfinished_html.py        ends what a page starts and never ends, before it is converted
     embedded_files.py         each file that a text shows arrives once, also in archives of older versions
@@ -51,7 +56,9 @@ moodle_dl/
     login_guard.py            token, password and autologin key go only to the server that the user knows
     remembered_answers.py     calls web service functions that log a view only after a change, and keeps notes, such as
                               which posts a forum discussion had when it was read
+    open_attempts.py          reads open quiz attempts, only with their option and only if their time is not over
     quiz_list.py              asks for the lists of quizzes, only after a change if Moodle logs an entry for it
+    quiz_rules.py             which rules block a quiz, only for the option for open attempts
     view_logging.py           opt in and "only once" for activities whose page logs a view
     cookie_handler.py         autologin key -> MoodleSession cookie for cookie only content
     event_pages.py            the page of a calendar event, in the language of the user
@@ -125,12 +132,18 @@ and after that `gui/start_error.py` shows it.
 
 1. `main.py` parses options into `MoodleDlOpts`, loads `config.json` (`Session.load_config()`), takes the
    lock of the run in the misc files folder and calls `sync()` in `core/sync.py`, which does the steps 2 to 4.
-2. `plan_sync()` opens the database, connects and calls `MoodleService.fetch_state()`:
+2. `plan_sync()` follows a move of the Moodle, opens the database, connects and calls `MoodleService.fetch_state()`:
    - `core_webservice_get_site_info` -> user id and Moodle version (or taken from the config);
    - optionally `tool_mobile_get_autologin_key` -> session cookie;
    - `core_enrol_get_users_courses` (+ `core_course_get_courses_by_field` for public courses), course
-     filter (whitelist or blacklist);
-   - `core_course_get_contents` per course, in parallel;
+     filter (whitelist or blacklist). A course in both lists is loaded once, as one of the user;
+   - `core_course_get_contents` per course, in parallel. A course that Moodle does not show, or whose content it refuses, is left out of the
+     run like one that it no longer lists, so its files never count as deleted. If all are refused and the user is enrolled in one of them, the run ends with the error.
+     Only an answer of Moodle itself (`is_refusal_of_moodle()`) counts as a refusal and is told to the user. After a fault of the server or of what stands before it (`is_fault_of_the_server()`: any HTTP
+     status other than 200, a web page, no database), only this run leaves the course out (`ScannedCourses.missed`),
+     and the user is told when that has lasted for more than a day and three runs (`LeftOutCourseStore.update()`). `async_load_core_contents()` asks for each course once, and then once more for those with such a fault, one after
+     the other until the next fault. After a 429, or after five minutes of faults without any course, no further course is asked for. If no course
+     arrives because of it, the run ends with the error;
    - every mod in `mods/` fetches its instances for all courses at once (`*_get_*_by_courses`) and the
      details per instance (attempts, submissions, discussions...), skipping work when the mod is
      switched off and using the last known timestamp per module to load only newer content; submissions and
@@ -138,6 +151,7 @@ and after that `gui/start_error.py` shows it.
    - `ResultBuilder` turns sections, modules, descriptions, mod results and links found in HTML into
      a flat `Course.files` list of `File` objects. A file of Moodle that a text shows or links becomes an
      `embedded_file`;
+   - after a move, `take_over_texts_before_a_move()` finds texts that differ only by the address of the Moodle;
    - in a full sync (`MoodleDlOpts.full_sync`), the mods ignore the last timestamps and read everything;
    - `use_places_of_saved_posts()` gives posts that Moodle lists again the names they have in the archive, in a normal sync only
      those whose entry has the instance id of the forum;
@@ -188,6 +202,9 @@ and the run ends only if that leads away too.
 
 **The address of a file** may also be on another host that Moodle itself lists. `find_address_for_secrets()` is the only place that decides about
 files that a Moodle with https lists with http: on its own host they are asked for with https, on another host they fail before anything is sent.
+The user can allow such a server by name (`send_token_unencrypted_to`). `read_unencrypted_server()` reads the name by the same strict rules as a listed address, and only exactly this host and port counts,
+only for a file that Moodle lists there and that is asked for with the token. Then `TokenGuard` lets the token stay at this server, and all redirects, cookies and activities are treated as without a permission.
+`save_checked_login()` takes the permissions away in the same write as the new login, unless it is certain that the same account has allowed them.
 For a Moodle with https, `keep_cookies_encrypted()` marks its cookies as `Secure` in each run. `GuardedYoutubeDL` takes the token out of all
 headers and out of everything that it writes down, because yt-dlp names the page of a video to the server of the video and to ffmpeg.
 A user name and a password for the web server in the saved address go only to the web service and into the built-in browser of the login, never
@@ -220,10 +237,31 @@ asked or remembered. The log of such a start lies in the log folder of the user,
 all pages anew for each folder, so nothing of the last one can stay.
 
 **One window for each folder** (`gui/one_window.py`). Each window locks a file with the hash of the course folder as its name, on Linux in the
-runtime folder of the session, elsewhere in the data folder of the user. It listens on a `QLocalServer` with the same name as soon as it can come to the front and handles events. A second
+runtime folder of the session, elsewhere in the data folder of the user. It listens on a `QLocalServer` with the same name half a second after it handles its first events, so usually after its first painting, which can be slow. A second
 double click finds the lock taken, calls the open window to the front and ends. If nobody listens yet, the window still starts, and the second start waits up to a
-minute. An open window that switches its folder waits only 5 seconds, because it does not react meanwhile. A window that can not listen gives its lock back. A window that listens but does not answer within 5 seconds hangs. The caller ends the connection, because Windows throws away what was not read yet. This lock says nothing
+minute. An open window that switches its folder waits only 5 seconds, because it does not react meanwhile. A window that can not listen gives its lock back. A window that listens but does not answer within 5 seconds is named as one that hangs, also if it is only busy for so long. The caller ends the connection, because Windows throws away what was not read yet. This lock says nothing
 about work in the folder, so an open window never holds up cron. A start from the terminal always opens its own window.
+
+**Public courses** (`core/public_courses.py`). `parse_question()` recognises a name, an address or a number, `find_courses()` asks Moodle, and `check_public_course()` asks for the content before
+`ConfigHelper.add_public_course()` saves. None of them saves by itself, so a window that is closed during a check adds nothing. The window (`AddPublicCourseDialog`) and `cli/public_courses.py` use the same functions.
+
+**A moved Moodle** (`core/moved_moodle.py`). Only the student knows whether another address is still the same Moodle, so nothing is guessed. After the check of a login at
+another address with the same user id, `find_former_moodle()` (`core/login.py`) finds out whether the folder has only entries of the old address, and the front end asks. A "yes" is
+written together with the login, as `moodle_moved_from` in `config.json`. `plan_sync()` calls `follow_moved_moodle()` before it asks the Moodle anything, under the lock of the run, so a scan
+never goes on without the move, and a failure is one of the scan. In one transaction, after a copy of the database (`moodle_state.before_move_<date>.db`), `change_address()` writes the new address into:
+- `files`: the address, and the name of a link in a text, which is its address;
+- `pending_files`: the same two fields;
+- `remembered_answers`: the site, and the addresses of files inside of the answers. If an answer is there for both addresses, the new one counts and the old one goes.
+
+Links that are always skipped get the new address in `config.json`. `saved_error_answers` and `left_out_courses` have no address. Cookies belong to the old host and stay as useless as they are, the files on the disk
+are not touched. The hash of a text can not be changed, because the text is not stored. So the table `former_addresses` keeps where the Moodle was, and
+`take_over_texts_before_a_move()` compares each listed text also as it was at each former address. Links in texts that still have a former address count as links to the present one. An older version of
+Moodle-DL ignores the table.
+
+If only the scheme or `www.` changes, it is the same Moodle (`is_same_moodle()`), so nobody is asked: `save_checked_login()` writes the note by itself if the user id is not another one. Such a move never takes another one back.
+
+A login back at a former address takes the move back: it is no longer a former one, and the address that the files leave does not become one, because links to another Moodle would lead to the own one after a wrong "yes".
+The table also has the last remembered answer from before each move. Later ones are deleted on the way back, because another Moodle with the same ids could have given them. If somebody logs in elsewhere during a move, the note in `config.json` then names the address that the files have now.
 
 **A moved folder** (`core/moved_folder.py`). `saved_to` has whole paths, and config.json can have them too. Before each scan of the window and each command, `find_move()` looks
 at the files whose path is not in the folder for the downloads. Nothing remembers the old folder: the end of an old path that leads to a file here (at least the course folder and the
@@ -262,14 +300,14 @@ events, so who shows them reads `RunControl.download.status` at an interval of h
 A worker is deleted when it has finished: after that, only its Python attributes can be read, not `isFinished()` and other methods of Qt.
 A page or dialog starts its workers through `gui/worker_slot.py`, never by itself: after a logout or a new start, an older worker can
 still send a result, and the slot leaves it out. `WorkerSlot.is_running` stays true until the old worker has ended, so that no two runs
-use the database at the same time. The report about a failed run has a slot of its own, because a channel can hang and a new scan must not wait for it. Only `gui_main()` waits for threads, after the window is closed, never a page or dialog. Give every dialog a parent: without one, the garbage collector of Python can delete it
+use the database at the same time. The report about a failed run and the one about courses that are left out have slots of their own and no run lock, because a channel can hang and no button must wait for it. Only `gui_main()` waits for threads, after the window is closed, never a page or dialog. Give every dialog a parent: without one, the garbage collector of Python can delete it
 inside the thread of a worker, and the process crashes. Open it with `gui/dialogs/run_dialog()`, which deletes it after it was closed. A list
 of rows with check boxes or buttons gets `gui/widgets/row_keys.py`: one stop for the Tab key, and arrow keys inside.
 
 The look of the GUI has one source: `gui/theme.py` holds the colours of the light, dark and high contrast theme, the
 spacing and the style sheet, and `gui/icons/` the icons. Pages are built from the parts in `gui/widgets/` and only name the
 kind of a widget (`primary`, `danger`, `flat`...). A long explanation goes as `more` to `option()` or `field()`, which put it behind an info
-icon ([gui-design.md](gui-design.md)). Do not install a Python event filter on the application: PySide6
+icon. Which part is for what: [gui-design.md](gui-design.md) section 4. Do not install a Python event filter on the application: PySide6
 then sees every event of the web view of the SSO login, and the process crashes.
 
 **Does the built-in browser start?** Chromium ends its whole process if it can not start, for example without a sandbox. So
@@ -343,12 +381,16 @@ goes on in the normal browser.
 - **The site tells which functions it offers** (`functions` of `core_webservice_get_site_info`). `RequestHelper` logs the first call of each function that is
   missing there, so a function that a new Moodle removed is noticed. A type of activity without any function is left out quietly if no course has such an
   activity. Where Moodle replaced a function, `offers()` chooses, like the Moodle app does.
-- **An open quiz attempt is not read**, because the call for it can hand it in ([quizzes.md](moodle-api/quizzes.md)). It arrives when it is finished.
+- **An open quiz attempt is not read by default**, because the call for it can hand it in ([quizzes.md](moodle-api/quizzes.md)). It arrives when it is finished. With
+  `download_open_quiz_attempts`, `open_attempts.py` reads it: `find_reason_against_reading()` holds all checks, and it gets lists that were read right before the call.
 - **The list of quizzes of a course with an exam is asked for only after a change** (`quiz_list.py`), because Moodle logs "access prevented" for each quiz with the
   Safe Exam Browser in it. The same check leaves out the field `hasquestions`, so a course in which every quiz has it can cause no entry. All these courses are asked in
   each sync, in one call. For the others a note keeps the last list, and they are asked again if the quizzes on the course page are others than before, or if Moodle reports a
   change of the settings or of a file of the introduction. If Moodle can not say what changed, the note is used. Versions before 3.2 can never say it, but do not know the
   Safe Exam Browser either, so they are asked every time. A refused list costs only the quizzes.
+- **With `download_open_quiz_attempts`, `quiz_rules.py` finds out which rules block a quiz,** and the note keeps them until the quiz changes. A question that failed
+  is noted too and repeated after a change of the course, or after a day by the clock of the server, because Moodle can log its entries and then fail. If none of them logs anything,
+  the course is asked in each sync and its open attempts are read. With the Safe Exam Browser or an unknown rule they are left out, because the look right before each call would log an entry.
 - **A size or a time that is no usable number** counts as unknown (`get_file_size()` and `get_file_time()` in `answer_fields.py`), and the file is saved like any other.
 - **Missing files** (`core/archive.py`) are offered without those that the next scan would not bring for one of these reasons: the course or the section is not chosen,
   the kind is switched off, or the filters for file types, sizes and cookies leave them out. For an activity with an option of its own, `MoodleMod.is_switched_off()` says which of its saved files need the option.

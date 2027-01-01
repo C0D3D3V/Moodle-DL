@@ -8,8 +8,7 @@ A missing field and a scalar that is null are allowed. Moodle never sends null o
 from collections.abc import Mapping
 
 from moodle_dl.moodle.request_helper import RequestRejectedError
-
-LARGEST_NUMBER_IN_DATABASE = 2**63 - 1
+from moodle_dl.sqlite_transaction import LARGEST_NUMBER_IN_DATABASE
 
 
 class MalformedAnswerError(RequestRejectedError):

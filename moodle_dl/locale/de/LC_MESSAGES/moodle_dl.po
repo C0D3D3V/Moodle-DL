@@ -64,6 +64,15 @@ msgstr "Wähle deine Kurse auf der Seite Kurse neu aus, oder führe moodle-dl --
 msgid "Close it in the other program."
 msgstr "Schließe sie im anderen Programm."
 
+#: moodle_dl/notifications/message_builder.py
+#, python-brace-format
+msgid "Course left out: {name}"
+msgstr "Kurs ausgelassen: {name}"
+
+#: moodle_dl/notifications/message_builder.py
+msgid "Courses left out"
+msgstr "Kurse ausgelassen"
+
 #: moodle_dl/moodle/event_pages.py
 msgid "December"
 msgstr "Dezember"
@@ -105,6 +114,11 @@ msgid "Friday"
 msgstr "Freitag"
 
 #: moodle_dl/notifications/message_builder.py
+#, python-brace-format
+msgid "ID {id}"
+msgstr "ID {id}"
+
+#: moodle_dl/notifications/message_builder.py
 msgid ""
 "If Moodle does not open in your browser either, just wait. Otherwise check the internet connection of the computer "
 "that runs Moodle-DL."
@@ -118,6 +132,12 @@ msgid "If it never works, run {command} once. Then Moodle-DL stops trying."
 msgstr "Wenn es nie klappt, starte einmal {command}. Dann versucht Moodle-DL es nicht mehr."
 
 #: moodle_dl/notifications/message_builder.py
+msgid "If it stays like that, open it in your browser and tell the support of your university."
+msgid_plural "If it stays like that, open them in your browser and tell the support of your university."
+msgstr[0] "Wenn das so bleibt, öffne ihn im Browser und sag dem Support deiner Hochschule Bescheid."
+msgstr[1] "Wenn das so bleibt, öffne sie im Browser und sag dem Support deiner Hochschule Bescheid."
+
+#: moodle_dl/notifications/message_builder.py
 #, python-brace-format
 msgid "If this keeps happening, report it at {url} with the text below. Remove private data first."
 msgstr "Wenn das wieder passiert, melde es unter {url} mit dem Text unten. Entferne vorher private Daten."
@@ -129,6 +149,13 @@ msgstr "Wenn das wieder passiert, starte den Computer neu, auf dem Moodle-DL lä
 #: moodle_dl/notifications/message_builder.py
 msgid "If this stays, ask the support of your university whether the Moodle app is allowed."
 msgstr "Wenn das so bleibt, frag den Support deiner Hochschule, ob die Moodle-App erlaubt ist."
+
+#: moodle_dl/notifications/message_builder.py
+#, python-brace-format
+msgid "If you do not want it any more, remove it in Moodle-DL under Courses, or run {command}."
+msgid_plural "If you do not want them any more, remove them in Moodle-DL under Courses, or run {command}."
+msgstr[0] "Wenn du ihn nicht mehr willst, entferne ihn in Moodle-DL unter Kurse, oder führe {command} aus."
+msgstr[1] "Wenn du sie nicht mehr willst, entferne sie in Moodle-DL unter Kurse, oder führe {command} aus."
 
 #: moodle_dl/notifications/message_builder.py
 msgid ""
@@ -180,12 +207,46 @@ msgid "Moodle cannot be reached"
 msgstr "Moodle ist nicht erreichbar"
 
 #: moodle_dl/notifications/message_builder.py
+msgid "Moodle does not answer the question about public courses."
+msgstr "Moodle beantwortet die Frage nach öffentlichen Kursen nicht."
+
+#: moodle_dl/notifications/message_builder.py
+msgid "Moodle does not give its content."
+msgid_plural "Moodle does not give their content."
+msgstr[0] "Moodle gibt seinen Inhalt nicht heraus."
+msgstr[1] "Moodle gibt ihren Inhalt nicht heraus."
+
+#: moodle_dl/notifications/message_builder.py
+msgid "Moodle does not give the content of your course."
+msgid_plural "Moodle does not give the content of these courses of yours."
+msgstr[0] "Moodle gibt den Inhalt deines Kurses nicht heraus."
+msgstr[1] "Moodle gibt den Inhalt dieser Kurse von dir nicht heraus."
+
+#: moodle_dl/notifications/message_builder.py
 msgid "Moodle does not let Moodle-DL in"
 msgstr "Moodle lässt Moodle-DL nicht herein"
 
 #: moodle_dl/notifications/message_builder.py
+msgid "Moodle does not let you see its content."
+msgid_plural "Moodle does not let you see their content."
+msgstr[0] "Moodle lässt dich seinen Inhalt nicht sehen."
+msgstr[1] "Moodle lässt dich ihren Inhalt nicht sehen."
+
+#: moodle_dl/notifications/message_builder.py
+msgid "Moodle does not show it. It is gone, or you may not see it."
+msgid_plural "Moodle does not show them. They are gone, or you may not see them."
+msgstr[0] "Moodle zeigt ihn nicht. Es gibt ihn nicht mehr, oder du darfst ihn nicht sehen."
+msgstr[1] "Moodle zeigt sie nicht. Es gibt sie nicht mehr, oder du darfst sie nicht sehen."
+
+#: moodle_dl/notifications/message_builder.py
 msgid "Moodle has a problem at the moment"
 msgstr "Moodle hat gerade ein Problem"
+
+#: moodle_dl/notifications/message_builder.py
+msgid "Moodle has had a problem with this course for more than a day."
+msgid_plural "Moodle has had a problem with these courses for more than a day."
+msgstr[0] "Moodle hat seit mehr als einem Tag ein Problem mit diesem Kurs."
+msgstr[1] "Moodle hat seit mehr als einem Tag ein Problem mit diesen Kursen."
 
 #: moodle_dl/notifications/message_builder.py
 msgid "Moodle is redirecting to another address at the moment"
@@ -218,6 +279,24 @@ msgstr "Moodle möchte erst etwas von dir, zum Beispiel ein neues Passwort."
 #: moodle_dl/notifications/message_builder.py
 msgid "Moodle wants to go on without encryption"
 msgstr "Moodle will ohne Verschlüsselung weitermachen"
+
+#: moodle_dl/notifications/message_builder.py
+#, python-brace-format
+msgid ""
+"Moodle-DL can load it all the same, but then others could read the key to your account. The program offers this after"
+" a download, and the command line has {command}."
+msgstr ""
+"Moodle-DL kann sie trotzdem laden, aber dann könnten andere den Schlüssel zu deinem Konto mitlesen. Das Programm "
+"bietet das nach einem Download an, auf der Kommandozeile geht es mit {command}."
+
+#: moodle_dl/notifications/message_builder.py
+#, python-brace-format
+msgid ""
+"Moodle-DL can load some of these files all the same, but then others could read the key to your account. The program "
+"offers this after a download, and the command line has {command}."
+msgstr ""
+"Moodle-DL kann einen Teil dieser Dateien trotzdem laden, aber dann könnten andere den Schlüssel zu deinem Konto "
+"mitlesen. Das Programm bietet das nach einem Download an, auf der Kommandozeile geht es mit {command}."
 
 #: moodle_dl/notifications/message_builder.py
 msgid "Moodle-DL can not read its database"
@@ -338,6 +417,12 @@ msgid "Open Moodle-DL, choose \"Log in again\" and check the address, or run {co
 msgstr "Öffne Moodle-DL, wähle \"Neu anmelden\" und prüfe die Adresse, oder führe {command} aus."
 
 #: moodle_dl/notifications/message_builder.py
+msgid "Open it in your browser and tell the support of your university."
+msgid_plural "Open them in your browser and tell the support of your university."
+msgstr[0] "Öffne ihn im Browser und sag dem Support deiner Hochschule Bescheid."
+msgstr[1] "Öffne sie im Browser und sag dem Support deiner Hochschule Bescheid."
+
+#: moodle_dl/notifications/message_builder.py
 msgid "Open the course on Moodle"
 msgstr "Kurs auf Moodle öffnen"
 
@@ -359,6 +444,11 @@ msgstr "Beitrag \"{name}\" von {author}"
 #: moodle_dl/notifications/message_builder.py
 msgid "Problem report"
 msgstr "Fehlerbericht"
+
+#: moodle_dl/notifications/message_builder.py
+#, python-brace-format
+msgid "Public course left out: {name}"
+msgstr "Öffentlicher Kurs ausgelassen: {name}"
 
 #: moodle_dl/notifications/message_builder.py
 msgctxt "state of a file"
@@ -394,6 +484,12 @@ msgstr "Sonntag"
 #: moodle_dl/notifications/message_builder.py
 msgid "Technical text:"
 msgstr "Technischer Text:"
+
+#: moodle_dl/notifications/message_builder.py
+msgid "Tell the support of your university. If you open the file in your browser, do not log in on a page without https."
+msgstr ""
+"Sag dem Support deiner Hochschule Bescheid. Wenn du die Datei im Browser öffnest, melde dich nicht auf einer Seite "
+"ohne https an."
 
 #: moodle_dl/notifications/message_builder.py
 msgctxt "kind of a mail"
@@ -548,10 +644,10 @@ msgstr "Dein Moodle ist wahrscheinlich umgezogen"
 
 #: moodle_dl/notifications/message_builder.py
 #, python-brace-format
-msgid "Your Moodle is now probably at {host}. Nothing was sent there, so Moodle-DL finds no new files."
+msgid "Your Moodle is now probably at {host}. Nothing was sent there, so Moodle-DL finds no new files. Your files stay."
 msgstr ""
 "Dein Moodle ist jetzt wahrscheinlich unter {host}. Dorthin wurde nichts gesendet, deshalb findet Moodle-DL keine "
-"neuen Dateien."
+"neuen Dateien. Deine Dateien bleiben."
 
 #: moodle_dl/notifications/message_builder.py
 #, python-brace-format
@@ -561,6 +657,14 @@ msgstr "Dein Moodle leitet gerade auf {host} um. Dorthin wurde nichts gesendet, 
 #: moodle_dl/notifications/message_builder.py
 msgid "Your files are not changed. Moodle-DL tries again next time."
 msgstr "Deine Dateien sind unverändert. Moodle-DL versucht es beim nächsten Mal erneut."
+
+#: moodle_dl/notifications/message_builder.py
+msgid "Your files stay. Moodle-DL tries again each time, and tells you only once."
+msgstr "Deine Dateien bleiben. Moodle-DL versucht es jedes Mal wieder und sagt es dir nur einmal."
+
+#: moodle_dl/notifications/message_builder.py
+msgid "Your public courses are left out"
+msgstr "Deine öffentlichen Kurse werden ausgelassen"
 
 #: moodle_dl/notifications/message_builder.py
 #, python-brace-format
@@ -579,6 +683,11 @@ msgstr[1] "und {n} weitere Kurse"
 #: moodle_dl/notifications/message_builder.py
 msgid "changed"
 msgstr "geändert"
+
+#: moodle_dl/notifications/message_builder.py
+#, python-brace-format
+msgid "course {id}"
+msgstr "Kurs {id}"
 
 #: moodle_dl/notifications/message_builder.py
 msgid "deleted on Moodle"
@@ -626,6 +735,11 @@ msgstr "{course}: {summary}"
 
 #: moodle_dl/notifications/message_builder.py
 #, python-brace-format
+msgid "{name} (ID {id})"
+msgstr "{name} (ID {id})"
+
+#: moodle_dl/notifications/message_builder.py
+#, python-brace-format
 msgid "{name} ({course})"
 msgstr "{name} ({course})"
 
@@ -642,6 +756,13 @@ msgid "{n} changed"
 msgid_plural "{n} changed"
 msgstr[0] "{n} geändert"
 msgstr[1] "{n} geändert"
+
+#: moodle_dl/notifications/message_builder.py
+#, python-brace-format
+msgid "{n} course left out"
+msgid_plural "{n} courses left out"
+msgstr[0] "{n} Kurs ausgelassen"
+msgstr[1] "{n} Kurse ausgelassen"
 
 #: moodle_dl/notifications/message_builder.py
 #, python-brace-format
@@ -677,6 +798,13 @@ msgid "{n} new file"
 msgid_plural "{n} new files"
 msgstr[0] "{n} neue Datei"
 msgstr[1] "{n} neue Dateien"
+
+#: moodle_dl/notifications/message_builder.py
+#, python-brace-format
+msgid "{n} public course left out"
+msgid_plural "{n} public courses left out"
+msgstr[0] "{n} öffentlicher Kurs ausgelassen"
+msgstr[1] "{n} öffentliche Kurse ausgelassen"
 
 #: moodle_dl/notifications/message_builder.py
 #, python-brace-format

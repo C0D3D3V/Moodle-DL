@@ -21,7 +21,7 @@ from moodle_dl.gui.unsaved_changes import describe_loss, settle_changes, values_
 from moodle_dl.gui.widgets.adaptive import Columns, FlowRow
 from moodle_dl.gui.widgets.channel_list import ChannelEntry, ChannelList
 from moodle_dl.gui.widgets.channel_panel import ChannelPanel
-from moodle_dl.gui.widgets.forms import button, field, lines_field, option, text_label
+from moodle_dl.gui.widgets.forms import button, field, let_the_page_scroll_over, lines_field, option, text_label
 from moodle_dl.gui.widgets.info import close_explanations
 from moodle_dl.gui.widgets.message import Message
 from moodle_dl.gui.widgets.page_scroll import PageScroll, bring_into_sight
@@ -370,6 +370,7 @@ class NotificationsPage(QWidget):
         self.channel_list.setObjectName('channels')
         self.channel_list.setAccessibleName(list_name)
         columns.addWidget(self.channel_list)
+        let_the_page_scroll_over([self.channel_choice, self.mail.port_spin])
         self.tabs = QStackedWidget()
         for panel in (*(panel for _icon, panel in self._channels), self.length):
             scroll = PageScroll()

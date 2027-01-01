@@ -42,9 +42,9 @@ The gates: `ruff check`, `ruff format --check`, `lint-imports` (layers), `check_
 style), `pytest` (GUI tests on the offscreen platform), `check_translations.py`, and
 `core_translations.py` (texts outside the GUI). They run at the same time,
 and the output of each gate is printed as one block, always in this order. `--fix` formats and fixes first,
-before the gates start. The tests without GUI are spread over at most 5 worker processes (pytest-xdist), so that
-gates in several worktrees can run side by side. `PYTEST_XDIST_AUTO_NUM_WORKERS=2` asks for fewer. The GUI tests
-run in one process. Ctrl+C stops the gates and shows what each of them has printed so far.
+before the gates start. The tests are spread over worker processes (pytest-xdist), at most 5 for those without GUI
+and 6 for those with GUI. `PYTEST_XDIST_AUTO_NUM_WORKERS=2` asks for fewer of both, for example if gates of several
+worktrees run side by side. Ctrl+C stops the gates and shows what each of them has printed so far.
 
 The script is close to CI, but not the same: CI uses one worker per core and runs the tests on more systems. CI
 (`.github/workflows/tests.yml`) runs the core and CLI tests on Linux (Python 3.11.3, 3.12, 3.14) and Windows,
@@ -75,6 +75,7 @@ uv run pytest tests/core -q                          # one area
 uv run pytest -k second_sync -q                      # one behaviour
 uv run pytest -x --lf -q                             # stop at the first failure, rerun failures first
 uv run pytest -q -m "not gui" -n 5 --dist worksteal -p tests.worker_exits   # like the gate
+QT_QPA_PLATFORM=offscreen uv run pytest -q -m gui -n 6 --dist worksteal -p tests.worker_exits   # the same with GUI
 QT_QPA_PLATFORM=offscreen uv run pytest tests/gui -q
 ```
 
@@ -162,34 +163,51 @@ without the picture. `tests/gui/test_gui_pictures.py` compares the script, the l
 | the pictures in `uploads.json` | Moodle-DL contributors, made by `scripts/make_gui_pictures.py`; all courses, files and names in them are invented | GPL-3.0, like Moodle-DL |
 | icons in these pictures | [Lucide](https://lucide.dev), see `moodle_dl/gui/icons/LICENSE` | ISC |
 
-## 8. The design book
+## 8. Pictures of the GUI and the design guide
 
-A private artifact shows all pages, states and dialogs of the GUI in light, dark and high contrast, English and German, two window sizes and with a font of
-200 percent, with their rules and decisions. It is the reference for every change of the GUI ([gui-design.md](gui-design.md)). Only the maintainer can open
-the artifact. Everybody else makes the same pages with the command below on `main`, and compares with them. The pictures, colours, icons, words and
-mails come from the program:
+After a change of the GUI, only the pictures of the pages that it touches are made and looked at:
 
 ```sh
-uv run python scripts/make_design_page.py    # into ui-shots/design, which git ignores, three to six minutes
+uv run python scripts/make_page_pictures.py                      # lists all pages and their states
+uv run python scripts/make_page_pictures.py download settings    # these pages, into ui-shots/pages, which git ignores
+uv run python scripts/make_page_pictures.py no-new-files         # a single state
 ```
 
-The script writes only into a new or empty folder, or one that it made before, and takes only its own files away.
+They show each state in light, dark and high contrast, English and German, two window sizes and with a font of 200 percent, as
+`<language>/<state>/<size>-<theme>.png`. A second run names the states that look different from the first one, so run it before and after the
+change (a state with a moving bar always differs). The script replaces and removes only the pictures that it made itself, which it knows from the list
+`pictures.json` in the folder. It stops if there is another file in the way. The window goes the whole way through the program each time, so a single state takes nearly as
+long as a small page. `login`, `courses`, `settings` and `notifications` are a page and a state: the name stands for the whole page.
 
-The texts lie in `scripts/gui_pictures/design_page/`: `pages.json` (states and rules of each page), `rules.json` (icons, texts, accessibility, keys),
-`words.json`, `decisions.json` and `open.json`. The principles come from section 2 of [gui-design.md](gui-design.md). A state without a text stops the script. A new state gets its picture in `scripts/gui_pictures/first_use.py`, like those of the guide.
+`scripts/gui_pictures/states.json` lists the pages and states. A new state gets its name there and its picture in
+`scripts/gui_pictures/first_use.py`, like those of the guide. A state without a name in the list stops the script.
 
-After each change of the GUI:
+`components` shows the parts that pages are built from. It has no window size, like a dialog. `mails` makes web pages (`mail-light.html`, `mail-dark.html`) in place of
+pictures, with real mails about invented news.
 
-1. The implementer adapts the texts and the way through the program in the same branch, runs the script and looks at the pages that changed
-   (open `ui-shots/design/index.html`).
-2. The reviewer runs it too and compares the pages with the agreed design in the ticket and with the published book.
-3. After the merge, the orchestrator runs it on `main` in the main checkout and updates the artifact "Moodle-DL design book"
-   (<https://claude.ai/artifact/Qf6YHbb32Huq3zySG3sKE7>, slug `bf93ddc1-01f9-496c-bf53-1b421c261f10`) with the tools of the `claude-artifacts` server:
-   - `get_artifact` with the slug gives the live version, `list_files` its files with their SHA-256. `ui-shots/design/files.json` has the same for the new ones.
-   - `publish_files` with the slug, `base_version` and, for each file that differs, `as` (the path as in `files.json`) and `path` (its absolute path). Files that
-     are not made any more go into `remove`. `files.json` itself is not published. One call takes 256 files and 64 MB. The tool only reads files below the
-     folder of the session.
-   - It stays private. Variants that were rejected leave the texts now.
+The rules of the design, and the way a change of the GUI takes, stand in [gui-design.md](gui-design.md). `tests/gui/test_design_guide.py` checks its components, words and pages
+against the program.
+
+### The page of the design guide
+
+A private artifact, "Moodle-DL design guide", shows the maintainer the guide with one picture of each page and of the components, in light and dark. No agent has to open it: the
+guide in the repository counts. This command makes it, in about a minute:
+
+```sh
+uv run python scripts/make_design_guide.py    # into ui-shots/design-guide, which git ignores
+```
+
+It has no texts of its own. The orchestrator makes it once at the end of a run that changed the GUI or the guide, and before a release, on `main` in the main checkout, and
+publishes it with the tools of the `claude-artifacts` server. It is never made for a single ticket.
+
+- Its slug is `ab7f5ff4-dc7f-4250-ab73-3eb7d6c3cf3c` (<https://claude.ai/artifact/NBHGXEjT3P8HDRkeF984Wf>). `get_artifact` with it gives the live version, which is the `base_version`.
+- `publish_files` gets each file as in `files.json`: `as` (its name there) and `path` (its absolute path). Only the files that the script names as changed are sent, and those that are
+  not made any more go into `remove`. If nobody knows what was published last, `list_files` has the SHA-256 of each file.
+- `files.json` itself is not published. The tool only reads files below the folder of the session. An artifact holds at most 512 files, one call takes 256 files and 64 MB.
+- It stays private.
+
+`ui-shots/design` in the main checkout and the artifact "Moodle-DL design book" (slug `bf93ddc1-01f9-496c-bf53-1b421c261f10`) hold the last book of all states, which is kept.
+The scripts refuse this folder. Never write into it, and never publish to this slug.
 
 ## 9. Packages
 
@@ -224,6 +242,9 @@ workflow for the commands. A package can only be built on its own system, except
   brings another Python, change `RELEASE_OF_PYTHON` and `PARTS_OF_PYTHON`. The build stops until both fit.
 - **Update and removal on Windows** wait until Moodle-DL has ended, also a run of the task planner. The programs create
   two named mutexes for this, and `setup.iss` names them in `AppMutex`.
+- **A window that hangs:** if none of two double clicks ends, the smoke test shows for both what they wrote, where Python was every 2 seconds, and
+  on macOS all stacks after 8 seconds and at the end (`packaging/double_clicks.py`).
+  The look at all stacks can itself hold both programs up.
 - **Updates for videos:** the smoke test also installs a yt-dlp with a newer version from an index on this computer (`tests/fake_updates.py`), and damages it
   afterwards. Another one fails only in a normal start, and both programs have to forget it. It asks neither pypi.org nor GitHub. How it works is in [architecture.md](architecture.md) section 1.1.
 - **No signature:** Windows and macOS warn before the first start. On a Mac the app has the free ad hoc signature, so
@@ -236,11 +257,12 @@ and `packages.yml` (the packages for students).
 
 1. Check that the jobs of the commit on `main` are green, above all the macOS job, and that the last weekly run of "Packages" is green.
 2. Check that `moodle_dl/version.py` has the new version. The packages and PyPI take it from there, not from the tag.
-3. On GitHub, open **Releases**, **Draft a new release**, create the tag (the version, for example `2.4.0`) on `main`, and write the text. Link
+3. If the GUI changed since the last release, make the page of the design guide on `main` and publish it (section 8).
+4. On GitHub, open **Releases**, **Draft a new release**, create the tag (the version, for example `2.4.0`) on `main`, and write the text. Link
    [the installation guide](user/install.md) and [the form for problems](https://github.com/C0D3D3V/Moodle-DL/issues/new?template=installation.yml) in it. Then press
    **Publish release**. All three workflows start then, not before, so you can save the release as a draft and publish it later.
    A pre-release gets the packages too, and also goes to PyPI and Docker, but the links to the latest release skip it.
-4. After about 15 minutes, longer if GitHub has no free Mac, look at the page of the release. Until then the links to the latest release lead to a page
+5. After about 15 minutes, longer if GitHub has no free Mac, look at the page of the release. Until then the links to the latest release lead to a page
    without packages. In the end it has:
    - `Moodle-DL-Windows-Setup.exe`, `Moodle-DL-macOS.dmg` and `Moodle-DL-Linux-x86_64.AppImage`. The names never change, so the links in the guide stay right.
    - The source of ffmpeg, which its licence asks for, and `SHA256SUMS`.

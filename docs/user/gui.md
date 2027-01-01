@@ -102,9 +102,15 @@ After the login you see the page **Courses** with all your courses.
 
 - **Own folder name:** a shorter or clearer name for the folder of the course.
 - **Create a folder for each section:** without the tick, the files of all sections are saved in one folder.
+- **Save open quiz attempts:** yes or no for this course, or the same as for all courses. Read [the risk](#open-quiz-attempts) first.
 - **Sections:** press **Load sections**, then untick the sections you do not want, for example an old archive.
 
 This window has its own **Save**.
+
+### Public courses
+
+You can also download courses in which you are not enrolled, if Moodle lets you open them. Press **Add public course...** below the list, and search for the name, the address or the number of the course.
+They stand below your own courses, each with a button to remove it. What the states mean: [Public courses](public-courses.md).
 
 ## Choose what to download
 
@@ -115,6 +121,26 @@ The second tab of the page **Courses** is **What to download**. It applies to al
 The files, folders and text pages that your teachers put into a course are always downloaded. Here you choose what you want in addition. At the beginning nothing is ticked.
 **Descriptions** and **Forums** are a good start. **Linked files** can be large, because videos on other websites belong to it too
 ([more about linked files](linked-files.md)). If the page says that ffmpeg is missing, [install it](ffmpeg.md) for videos in full quality. Do not forget to press **Save**.
+
+### Open quiz attempts
+
+With **Quizzes**, an attempt is saved after it is finished. With **Also open attempts** below it, each scan also reads attempts you have not handed in yet, with the
+questions and your answers so far.
+
+**This has a risk:** if the time of an attempt is over, Moodle can hand it in because Moodle-DL reads it. An attempt that is handed in stays handed in. Moodle-DL looks at the
+time right before it reads an attempt, but it can not rule this out: a teacher can change the time in the same moment.
+
+Left out are attempts with less than ten minutes left, and all open attempts of a course that has an exam with the Safe Exam Browser. Otherwise Moodle could write
+"access prevented" with your name into the log that teachers read, see [exams with the Safe Exam Browser](cookies.md#exams-with-the-safe-exam-browser). Other quizzes that you can not open
+at the moment (not open yet, already closed, or allowed only in the network of the university) do not matter for the rest of the course.
+
+Quizzes with an access rule that your university has added to Moodle (a plugin) are left out too, because such a rule can set an end that Moodle-DL does not see. While
+you can not open such a quiz, all open attempts of its course are left out.
+
+While you work on a quiz, each download that finds new saved answers keeps the page from before as an [outdated copy](#outdated-copies). With
+[runs in the background](periodic-runs.md) every hour, that can be one more copy each hour. You can delete them under **Outdated copies**.
+
+Do not turn it on for all courses if you need it only for one. Use the [options of the course](#options-of-a-course) that needs it.
 
 ### What "Teachers see a view" means
 
@@ -175,6 +201,20 @@ At the end the list stays, so you can see what happened to each file. The next s
 From now on this is all you do: start Moodle-DL, look at the list, press **Start download**. Each start of the program begins with a scan. **Scan again** starts
 one at any time. If there is nothing new, you read **No new files**. If you read **No course is ticked**, press **Choose courses**.
 
+### Courses that are left out
+
+If something is wrong with one course, Moodle-DL leaves out only this course, and says so after the scan. All others are downloaded, and your files of the course stay.
+
+- **One of your courses:** if Moodle does not give the content of one of your courses, Moodle-DL leaves out only this course. Your files of it stay, and each scan tries it again. If it stays
+  like that, open the course in your browser and tell the support of your university. **Open in Moodle** leads there.
+- **A [public course](public-courses.md):** it is gone, or you may not see it or its content any more. Each scan looks for it again.
+- **All public courses:** Moodle does not answer the question about them at the moment.
+
+You see the hint after each scan until you press **Do not show again**. After that it comes back only if the course has worked in between and then fails again, or if another course fails. **Show public courses** leads to the button that removes a public course.
+
+If only the server had a problem for a moment, the sentence below the result of the scan names the course. Only this scan leaves it out, and the next one tries it again. If the problem lasts for more than
+a day and at least three scans, the course gets the same hint and message as the others.
+
 ### Failed files
 
 If files could not be downloaded, a window lists them with the reason. After that they stand at the top of the list.
@@ -184,8 +224,13 @@ If files could not be downloaded, a window lists them with the reason. After tha
 The window and the page also say what helps. Often the connection was only lost for a moment: press **Scan again** and start the download once more. Sometimes you have to do something
 first, for example free up space or close a file. If the server refuses a file, open it in the browser. If that does not work either, ask your teacher. Hold the mouse over the word **Failed** to read the reason again.
 
-**"The file is at ... without encryption"** or **"The file leads to ..."**: to load it, Moodle-DL would have to send your login to another server, or over a connection that
-others in the same network can read. So it sent nothing. Open the file in the browser. Every run tries it again, in case the university has repaired it.
+**"The file is at ... without encryption"**: to load it, Moodle-DL would have to send the key to your account over a connection that others in the same network can read. So it sent nothing.
+Tell the support of your university, **Copy a text for the support** has the words for it. If you open the file in the browser, do not log in on a page without https. **Allow this server...** loads the
+file all the same, after a question that says what can happen. You take it back under **Settings**, Connection and log. The buttons are missing if a permission would not help, for example after a redirect.
+
+**"The file leads to ..."**: to load it, Moodle-DL would have to send your login to another server. So it sent nothing. Open the file in the browser.
+
+Every run tries both again, in case the university has repaired it.
 
 If a video from another website failed, the page can offer an update that often helps. [More about updates](updates.md).
 
@@ -194,7 +239,8 @@ from you, for example a new password, **Open Moodle** leads you there. The text 
 
 If your login has expired, the page says so. Press **Log in again**: your files stay, and the scan continues after the login.
 
-If your Moodle has moved, the page names the address where it probably is now. **Log in again** shows it once more, and you go on only if you know it.
+If your Moodle has moved, the page names the address where it probably is now. **Log in again** shows it once more, and you go on only if you know it. Then Moodle-DL asks
+whether your Moodle has moved, see [Your Moodle has a new address](login.md#your-moodle-has-a-new-address).
 If the page says that your Moodle is redirecting there "at the moment", try again later first.
 
 ### Full scan
@@ -259,7 +305,10 @@ Most students need only the first three groups.
 - **Updates:** what is new, and whether Moodle-DL looks for it once a week. [More about updates](updates.md).
 - **Speed:** how much happens at the same time. If your Moodle or your internet connection is slow, smaller numbers can help.
 - **Connection and log:** only for problems. **Detailed log** helps if you want to report an error. Do not tick **Do not check certificates** without a good reason:
-  others in your network could then read your data.
+  others in your network could then read your data. **Servers without encryption** get the key to your account although others in the same network could read it there and could
+  replace the files. Remove a line to withdraw the permission. A login of another account empties the list, and so does the first login after a log out, because it can be somebody
+  else. If you think that somebody has read the key, ask the support of your university to end it. A log out in Moodle-DL only removes it from this computer, by default it is valid
+  for 12 weeks, and a new password ends it only if the university has set Moodle up like that.
 
 Press **Save settings** at the end. If you forget it, Moodle-DL asks when you leave the page or close the window. If you started Moodle-DL with flags on the command line, the page names them at the top. They count only until you close the program.
 
@@ -283,8 +332,8 @@ Moodle-DL can send you a message when it has found something new. This is most u
 **Pause** stops the messages for a while, also those of runs on the command line. The button then says **Turn on**: one press, and the messages start again. What was new during the
 pause is not sent later. **Delete data...** removes everything that is saved for this channel. It asks first, and you cannot undo it.
 
-With **Also send error reports** you also get a message about files that could not be downloaded, and about errors that stop a scan or a download, here in the window or on
-the command line. The message says why, and what you can do. While the window is open, the same reason is sent only once, until a scan has worked.
+With **Also send error reports** you also get a message about files that could not be downloaded, about courses that are left out, and about errors that stop a scan or a download, here in the window or on
+the command line. The message says why, and what you can do. While the window is open, the same reason is sent only once, until a scan has worked. A course that is left out is always reported only once, until it works again.
 
 The passwords for these channels are saved as plain text in `config.json`, so use an account that you need for nothing else. With ntfy, everyone who knows the name of the topic can read along, so
 choose one that nobody guesses.
@@ -302,6 +351,8 @@ You can do everything without a mouse. On a Mac, press Cmd in place of Ctrl, and
 |---|---|
 | Tab, Shift+Tab | go to the next or previous field, button or list |
 | Arrow keys, Page Up, Page Down, Home, End | move inside a list of courses, sections or files |
+| Page Up, Page Down | scroll the page, while you are on a button, a check box or a field with one line. In a field with a number or a choice, they never change the value, but the arrow keys and typing do, and in a choice also Home and End. If you have scrolled away from the field, the first key only brings it back into sight |
+| Page Up, Page Down, Home, End | scroll the text of a question that is too long for the screen, while you are on one of its buttons |
 | Space | tick a course or a file, press a button. On a crossed out file: stop skipping it. On a file that is downloading: skip it |
 | Ctrl+A | tick all files, while you are in a list of files |
 | F5 | scan, on the page **Download** |
@@ -320,7 +371,6 @@ window, the page names on the left become icons. Hold the mouse over an icon to 
 ## What is not there
 
 - **You can not open files from the program.** Open them in your folder. Every course has a folder of its own.
-- **What to download is the same for all courses.** For a single course you can only leave out sections or the whole course.
+- **What to download is the same for all courses.** For a single course you can only leave out sections or the whole course, and choose whether open quiz attempts are saved.
 - **It does not run by itself.** You start it, or you set up [runs in the background](periodic-runs.md). They use the same settings and the same files.
-- **Courses you are not enrolled in** are not in the list, see [public courses](public-courses.md).
 - **Rare options** are only in the file `config.json`, see [all options](configuration.md).

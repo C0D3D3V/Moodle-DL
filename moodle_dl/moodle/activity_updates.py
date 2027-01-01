@@ -12,12 +12,14 @@ FIRST_VERSION_WITH_UPDATES = 2016120500  # 3.2
 MAX_ACTIVITIES_PER_REQUEST = 100
 
 
-@dataclass(frozen=True)
+@dataclass
 class ActivityUpdates:
     # What changed, by course module id. The names of the areas come from Moodle, for example "grades" or "pages".
     changed_areas: dict[int, set[str]] = field(default_factory=dict)
     # The course module ids of which Moodle can not say whether they changed.
     unknown: set[int] = field(default_factory=set)
+    # When the server answered (Unix seconds of its own clock). None if it did not answer or does not say its time.
+    server_time: int | None = None
 
 
 async def fetch_activity_updates(
@@ -50,7 +52,9 @@ async def _fetch_updates_of(
         for position, (module_id, since) in enumerate(since_of_activity.items())
     }
     try:
-        answer = await client.async_post('core_course_check_updates', {'courseid': course_id, 'tocheck': to_check})
+        answer, updates.server_time = await client.async_post_with_server_time(
+            'core_course_check_updates', {'courseid': course_id, 'tocheck': to_check}
+        )
     except (RequestRejectedError, ConnectionError) as err:
         logging.debug('The changes of course %d are unknown: %s', course_id, err)
         answer = None

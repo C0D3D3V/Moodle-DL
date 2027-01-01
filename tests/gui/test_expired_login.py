@@ -197,7 +197,7 @@ def test_the_page_courses_leads_to_the_new_login_too(open_window, qtbot, site, a
         for button in courses.findChildren(QAbstractButton)
         if button.isVisible() and button.property('kind') == 'primary' and button is not courses.save_btn
     ]
-    shot(window, f'courses-login-expired-{are_courses_shown}')
+    shot(window, 'courses-login-expired')
     problems = cut_off_texts(window) + pages_that_scroll_sideways(window)
 
     message.new_login_btn.click()
@@ -340,11 +340,11 @@ def test_the_message_fits_into_a_small_window(request, qtbot, site, language, fo
 
     page.start_btn.click()
     wait_for_the_end(window, qtbot)
-    shot(window, f'download-login-expired-{language}-{font}')
+    shot(window, 'download-login-expired')
     problems = cut_off_texts(window) + pages_that_scroll_sideways(window)
     page.scan_btn.click()
     wait_for_the_end(window, qtbot)
-    shot(window, f'scan-login-expired-{language}-{font}')
+    shot(window, 'scan-login-expired')
 
     assert problems + cut_off_texts(window) + pages_that_scroll_sideways(window) == []
 
@@ -450,26 +450,24 @@ def test_a_move_during_the_download_is_told_once(open_window_of_the_old_address,
 @pytest.mark.parametrize('font', ['normal', 'large'])
 @pytest.mark.parametrize('language', ['english', 'german'])
 @pytest.mark.parametrize(
-    ('state', 'target', 'status'),
-    [('moved', NEW, 308), ('moved-for-now', NEW, 302), ('unencrypted', UNENCRYPTED, 308)],
+    ('target', 'status'),
+    [(NEW, 308), (NEW, 302), (UNENCRYPTED, 308)],
+    ids=['moved', 'moved for now', 'unencrypted'],
 )
-def test_the_message_about_the_address_fits_into_a_small_window(
-    request, qtbot, names, language, font, state, target, status
-):
+def test_the_message_about_the_address_fits_into_a_small_window(request, qtbot, names, language, font, target, status):
     names.status = status
     if language == 'german':
         request.getfixturevalue('german')
     if font == 'large':
         request.getfixturevalue('large_font')
     window = request.getfixturevalue('open_window_of_the_old_address')(target)
-    name = f'{state}-{language}-{font}'
     problems = cut_off_texts(window) + pages_that_scroll_sideways(window)
-    shot(window, f'scan-{name}')
+    shot(window, 'scan-address')
 
     window.download_page.login_needed_message.new_login_btn.click()
     wait_for_the_login(window.login_page, qtbot)
     let_qt_finish()
-    shot(window, f'login-{name}')
+    shot(window, 'login-address')
 
     assert problems + cut_off_texts(window) + pages_that_scroll_sideways(window) == []
 

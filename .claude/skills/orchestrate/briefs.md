@@ -43,19 +43,15 @@ You are the designer of the GUI of Moodle-DL for ticket <T-xxx> (<one sentence o
 an implementer builds what you both agree on.
 
 - Goal: a tool with the full range of functions that is easy to use, above all accessible, and still offers every function.
-- Read docs/gui-design.md (principles), the ticket, docs/user/gui.md, and look at the design book: <path of ui-shots/design/index.html made on main>.
-  Look at the real program, not only at pictures of the usual state: German, 800 x 600, font at 200 percent, dark, high contrast, errors, empty lists.
+- Read docs/gui-design.md from start to end (the way of a change, principles, rules, components, words, pages), the ticket, docs/user/gui.md and the code that the ticket
+  touches. Use the components and words of the guide. Make the pictures of the pages in question before anything is changed and look at them:
+  `cd <worktree> && uv run python scripts/make_page_pictures.py <page> --out <scratchpad>/<t-xxx>/designer/pages` (without a page it lists all).
 - Worktree to look at: <worktree>. Every command begins with `cd <worktree> &&`. Change nothing there. Your files go into <scratchpad>/<t-xxx>/designer/.
-- Write <scratchpad>/<t-xxx>/designer/design.md: for each part what is decided and why, all states, the texts in English and German, sizes and
-  colours as names of gui/theme.py, order and keys, what a screen reader says, what happens in a narrow window and with a large font, what the tests have to
-  prove. The window offers the action itself instead of telling the user what to do by hand. Mark what belongs to this ticket and what to a later one.
-- Draw a sketch only for what is new, with real Qt widgets and the real theme.
-- Facts in texts (what a service does, what is saved where) are checked in the code or the documentation, or marked as not checked.
+- Write <scratchpad>/<t-xxx>/designer/design.md with everything that section 1 step 2 of the guide asks for, and why it is decided so. It ends with "Changes to the guide".
+  Colours and sizes are names of gui/theme.py. Mark what belongs to this ticket and what to a later one, and each fact that you did not check.
 - What only the maintainer can decide: options, your recommendation, the consequences in one sentence each.
-- Your design is a template and nothing to copy to the pixel. The implementer may deviate in small things (spacing, exact sizes, what Qt does by itself)
-  without asking again. What the user can do, the words, the states and accessibility stay as agreed.
 - Objections of the implementer: take them or answer them with an argument.
-- When it is built, you get the commit: compare the built pages with your draft and report what differs without a reason.
+- When it is built, you get the commit: compare the built pages and the changed lines of the guide with your draft and report what differs without a reason.
 Report the path, the most important decisions and what you did not look at.
 ```
 
@@ -87,7 +83,7 @@ goal is done in the ticket, not postponed to a new ticket.
 - <For a group: review <T-xxx>, <T-yyy> and <T-zzz> together, each against its own ticket file, and list the findings per ticket.>
 - Look for new faults in the fixes first. <From round 2>
 - Look for tests that can fail by chance (speed of the machine, order, leftovers, installed fonts), wait for a fixed time or check exact pixels.
-- Check each new text of the GUI: does it tell the user to do something by hand that the window could offer itself?
+- For a change of the GUI: compare it with docs/gui-design.md, also each new text.
 - Deliberately left out of this ticket: <tickets, one sentence each>.
 - Rejected by the implementer with an argument (bring back only with a counter argument):
   1. <finding>: <argument>

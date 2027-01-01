@@ -96,8 +96,9 @@ Check every point and note only real findings.
   not silently taken.
 - The ticket is a guide, not a contract. A detail that is literally in the ticket but contradicts the
   project goal, AGENTS.md or the rest of the ticket is a finding against the ticket, not against the code.
-- Scope beyond the ticket is fine when it serves the goal and is recorded in the ticket log. Unrelated
-  work that should have become its own ticket (plan/execution-plan.md section 4 rule 5) is a finding.
+- Scope beyond the ticket is fine when it fits the topic, serves the goal and is recorded in the ticket
+  log. Unrelated work in the branch without the maintainer's ok (plan/execution-plan.md section 4 rule 5)
+  is a finding.
 
 ### Project goal and plan
 
@@ -162,8 +163,9 @@ Check every point and note only real findings.
 - Tests are named after the behaviour, arrange, act, assert, assert on what the user sees.
 - **No test was weakened, skipped or deleted to get green** (`git diff main...HEAD -- tests/`). A known bug
   is an `xfail(strict=True)` with the ticket id.
-- A GUI change was agreed with a designer before it was built, if docs/gui-design.md section 1 asks for one. Run `uv run python scripts/make_design_page.py --out <scratch dir>`,
-  look at the changed pages and compare them with the agreement in the ticket and with the design book. Everything that differs without a reason is a finding.
+- A GUI change was agreed with a designer before it was built, if docs/gui-design.md section 1 asks for one. Make the pictures of the
+  touched pages only (`uv run python scripts/make_page_pictures.py <page> --out <scratch dir>`), look at them and compare them with the agreement in the ticket. Everything that differs without a reason is a finding.
+- The change follows docs/gui-design.md. A new rule, word or component that has no line there, or a line that the change made untrue, is a finding.
 - A GUI change has a `tests/gui` test with a `shot(...)` for every changed state, and the screenshots show
   what the ticket promises.
 
@@ -211,7 +213,7 @@ to the end, top to bottom, like someone looking for a bug. Findings are:
   aligned; the finding says which side and why. Two patterns side by side do not stay.
 
 Every finding of this part names the change (what goes where, what it is called afterwards), the gain,
-the rough effort (small, medium, own ticket) and whether it belongs to this ticket.
+the rough effort (small, medium, large) and whether it belongs to this ticket.
 
 ### Docs and plan
 
@@ -236,12 +238,12 @@ In English, plain ASCII punctuation, no dashes.
    - **Important:** architecture, tests or docs not according to the rules, clearly worse maintainability,
      duplicate code, unverified Moodle behaviour the ticket depends on.
    - **Note:** smaller improvements, and refactoring around the ticket that does not belong to it. Larger
-     items become a proposal for a new ticket.
+     items become a proposal; say whether they fit the topic of this ticket.
 
    Every finding with `file:line`, the broken requirement or rule with its source, and a concrete fix.
 4. **Structure and readability** as its own section: one paragraph on how the code reads for someone who
    does not know the project, what is cut well and where they stumble. Below it the maintainability
-   findings, ordered by gain, each with change, effort and "this ticket" or "own ticket". The section is
+   findings, ordered by gain, each with change, effort and "this ticket" or "proposal". The section is
    always there, even if it only says the structure holds.
 5. **Questions** for the maintainer, when a requirement is unclear or ticket and docs contradict each other.
 6. **Not checked:** what the review did not read or run, and in a split review, which findings are not

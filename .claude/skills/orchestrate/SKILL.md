@@ -27,13 +27,18 @@ use this skill for the small tickets without dependencies.
    deviation goes into the ticket log with its reason.
 3. **Refactoring stays in the ticket.** When a review names a refactoring that makes the touched code
    clearer or more maintainable, serves the goal and cannot be argued against, it is done in the ticket.
-   What is unrelated or too big becomes a new ticket.
+   What is unrelated or too big goes the way of rule 5.
 4. **One writer for the shared plan.** `plan/` and `log/` are shared by all worktrees (symlinks). Only the
    orchestrator writes `plan/STATUS.md`, `plan/ticket-index.md`, new ticket files and `log/devlog.md`. An
    implementing agent writes only its own ticket file and reports everything else.
-5. **New tickets on the orchestrator's desk.** Agents and reviewers only propose follow up work. The
-   orchestrator turns a proposal into a ticket file (next free number, same format, with the "best possible
-   solution" note), takes it into the running ticket, or drops it with a reason in the report.
+5. **New tickets only with the user's ok.** Agents and reviewers only propose follow up work. The orchestrator decides:
+   - It fits the topic of a ticket of the run, and nothing speaks against it: it is done there, without a question. The ticket gets it
+     in "Direction" and "Acceptance", and the user reads it in the next status message.
+   - It fits, but something speaks against it (it is too big, holds up a merge, needs a review of its own, changes defaults, config or database): the
+     orchestrator asks the user, with a recommendation.
+   - It fits no ticket of the run: the orchestrator asks the user whether it becomes a ticket, joins an open one or is dropped. Such
+     questions are collected. Until the answer, the proposal stands under "Open questions for the maintainer" in `plan/STATUS.md`.
+   Only after the ok does the orchestrator write the ticket file (next free number, same format, with the "best possible solution" note).
 6. **Maintainer decisions are not taken.** A decision that docs/agents.md section 6 reserves for the
    maintainer goes into the ticket and into "Open questions for the maintainer" in `plan/STATUS.md`; the
    agent continues with everything that does not depend on it. If the user is present, the orchestrator asks
@@ -121,10 +126,9 @@ Set the ticket (in a group, each one) to `in progress (<agent>, <date>, branch <
 
 ### 2a. A ticket that changes the GUI: first the designer
 
-Before each visible change is built, start a designer with the brief from [briefs.md](briefs.md#designer). Pass its result on, and the
-objections of the implementer back, until both agree. The agreement stands in the ticket, and only that is built; what the maintainer has to
-decide goes the usual way. A pure bug fix needs no designer if nothing visible changes, or if it only uses a kind of message or dialog that was
-already agreed (docs/gui-design.md section 1). When it is built, the designer compares the pages with the draft before the review starts.
+docs/gui-design.md section 1 says when a designer is needed and which way the change takes. Start the designer with the brief from
+[briefs.md](briefs.md#designer). Pass its result on, and the objections of the implementer back, until both agree. What the maintainer has to
+decide goes the usual way. A small question of an implementer goes to a designer too, with the question, the guide and one picture. When it is built, the designer compares the pages with the draft before the review starts.
 
 ### 3. Review loop
 
@@ -212,8 +216,7 @@ Then, per ticket:
 5. `git fetch --prune origin`: GitHub deletes the merged branch on `origin` by itself. Look at the CI run of `main`
    (`gh run list --branch main --limit 3`); a red run is handled like a red gate in point 2. macOS is optional: it is mostly
    not available and no reason to wait, but a red run that ran is looked at.
-6. If the GUI changed: take rejected variants out of `scripts/gui_pictures/design_page/`, make the design book on `main` and publish the new version
-   (docs/development.md section 8, with the slug and the steps).
+6. If the GUI changed: the lines under "Changes to the guide" in the agreement stand in docs/gui-design.md. The page of the guide is not made for a single merge (step 8).
 
 Only then the next merge.
 
@@ -221,8 +224,8 @@ Only then the next merge.
 
 When the user asks for more work while the run is going (a bug, an issue, a dependency alert):
 
-1. Write a ticket file for it (next free number, same format) and add it to `plan/ticket-index.md`, unless
-   it clearly belongs to a running ticket; then pass it to that implementer.
+1. If it fits the topic of a running ticket and nothing speaks against it (rule 5), pass it to that implementer. Otherwise ask the user whether it becomes a ticket of its own
+   (rule 5), unless the user already said so; then write the file and add it to `plan/ticket-index.md`.
 2. Compare the files it will touch with the running tickets (step 1). If it overlaps, it waits for that
    merge; otherwise it starts like any other ticket (step 2).
 3. Tell the user where it was queued and add it to the table.
@@ -246,11 +249,17 @@ the reset instead of starting a new one.
 
 ### 8. Report
 
+If the run changed the GUI or docs/gui-design.md, make the page of the design guide once before the report, on `main` with
+`uv run python scripts/make_design_guide.py`, and publish it to its artifact (docs/development.md section 8). Never write into `ui-shots/design`.
+
 At the end, and when the user asks: what the orchestrator did on GitHub (comments, closed pull requests)
 and what is left for the user there, the table from step 3, fixes checked only by the orchestrator,
 merged tickets with their merge commit,
-tickets left on their branch with the reason, new tickets created, open questions for the maintainer,
+tickets left on their branch with the reason, new tickets with the user's ok, proposals without an answer, open questions for the maintainer,
 whether Fable was asked and what it said, and the CI state of `main` after the last merge.
+
+Last, look for open pull requests of other contributors (`gh pr list`, without bots and our own branches). Name them with one sentence each, and say that the
+[contributor-prs](../contributor-prs/SKILL.md) skill brings them to a merge, in a new session with `/contributor-prs`. They are not reviewed in this run.
 
 ## GitHub
 
@@ -268,12 +277,12 @@ branches under AGENTS.md section 6 rule 7; implementers and reviewers never do.
   with the next release (leave it open). After a release that contains it, close it with the version.
 - A reporter is asked for details (logs, Moodle version, the module) when a ticket cannot go on without
   them; the question goes into the ticket log too.
-- Every comment ends with `(Written by an AI agent for the maintainer.)`. Contributor PRs and anything
-  else not listed here: only when the user says so for that issue or pull request.
+- Every comment ends with `(Written by an AI agent for the maintainer.)`. Contributor PRs belong to the
+  [contributor-prs](../contributor-prs/SKILL.md) skill. Anything else not listed here: only when the user says so for that issue or pull request.
 
 ## Special cases
 
 - **Partial ticket:** if a ticket cannot be finished, its branch stays unmerged with green commits, the
   ticket log says what is missing, and STATUS.md names the branch.
-- **Flaky test:** rerun once. If it repeats, it becomes its own ticket, not part of the running one.
+- **Flaky test:** rerun once. If it repeats, it is repaired in the running ticket only if that ticket caused it or the test fits its topic. Otherwise rule 5 applies.
 - **Gate red on `main` from another merge:** stop all merges until it is green again.

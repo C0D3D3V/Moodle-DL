@@ -5,7 +5,6 @@ import json
 import pytest
 
 from moodle_dl.database import StateRecorder
-from moodle_dl.failures import ExpiredLoginError
 from tests.conftest import load_configured, run_cli, sync, write_config
 from tests.fake_moodle import add_course_with_two_files, moodle_error, resource_module, section
 
@@ -209,7 +208,6 @@ def test_public_courses_that_can_not_be_listed_cost_only_themselves(workdir, fak
 
     assert [course.id for course in changes] == [202]
     assert (workdir / 'Analysis' / 'Week 1' / 'new.pdf').is_file()
-    assert 'The public courses are left out of this run' in caplog.text
     assert 'no longer available' not in caplog.text
     assert (workdir / 'Public' / 'Week 1' / 'rules.pdf').read_bytes() == b'rules'
     stored = {course.id: course.files for course in StateRecorder(config, opts).get_stored_files()}
@@ -218,14 +216,3 @@ def test_public_courses_that_can_not_be_listed_cost_only_themselves(workdir, fak
     fake_moodle.ws['core_course_get_courses_by_field'] = listed
     changes, _ = sync(config, opts)
     assert changes == []
-
-
-def test_an_expired_login_at_the_public_courses_ends_the_run(workdir, fake_moodle, caplog):
-    config, opts = load_configured(workdir, fake_moodle, download_public_course_ids=[103])
-    fake_moodle.expires_before = 'core_course_get_courses_by_field'
-
-    with pytest.raises(ExpiredLoginError):
-        sync(config, opts)
-
-    assert 'left out of this run' not in caplog.text
-    assert 'mod_' not in ''.join(fake_moodle.requests)
