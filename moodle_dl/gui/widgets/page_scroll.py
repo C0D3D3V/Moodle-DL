@@ -44,7 +44,8 @@ class PageScroll(QScrollArea):
         if until is not None:
             # The name of a field stands directly above it.
             names = [label for label in self.widget().findChildren(QLabel) if label.buddy() is focused]
-            self._followed = [until, focused, *names]
+            is_on_the_page = self.widget().isAncestorOf(focused)
+            self._followed = [until, focused, *names] if is_on_the_page else [until]
         elif not is_same:
             self._followed = [focused]
         self._start_to_follow(focused)

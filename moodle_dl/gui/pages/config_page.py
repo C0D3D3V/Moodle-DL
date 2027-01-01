@@ -70,8 +70,8 @@ class ConfigPage(QWidget):
         # Also the removed ones, so that Undo knows their names and states
         self._known_public_courses: dict[int, ChosenPublicCourse] = {}
         self._last_answer = ChosenPublicCourses()
-        # Otherwise it explains the list.
-        self._tells_status_about_loading = False
+        # While a new one loads, or after that failed. Then the page explains that, and not the list.
+        self._is_list_outdated = False
         # Its id and its place in config.json
         self._removed_course: tuple[int, int] | None = None
         # What the page showed when it was loaded or saved last
@@ -507,8 +507,8 @@ class ConfigPage(QWidget):
         self.fetch_btn.setEnabled(False)
         self.login_needed_message.clear()
         self.setCursor(QCursor(Qt.CursorShape.BusyCursor))
+        self._is_list_outdated = True
         if self._is_list_shown():
-            self._tells_status_about_loading = True
             self.courses_status.show_text(self.tr('Your courses are loading...'), 'info')
         else:
             self._show_no_courses('loader-circle', 'accent', self.tr('Your courses are loading...'), '', True)
@@ -534,6 +534,7 @@ class ConfigPage(QWidget):
         self._known_public_courses |= {course.course_id: course for course in public_courses.courses}
         unsaved_ticks, was_answer_unsaved = self._unsaved_ticks(), self._is_answer_unsaved()
         was_blacklist = self.radio_blacklist.isChecked()
+        focused_name = self._find_name_of_focused_control_of_a_row()
         self._remove_courses()
         self.add_public_course_btn.show()
         self._can_choose_courses(bool(courses))
@@ -552,7 +553,7 @@ class ConfigPage(QWidget):
             self._course_checkboxes[course_id] = row.checkbox
         # The user can have added or removed one while the list was loading.
         self.public_courses.show_courses(self._choose_known_public_courses())
-        self._tells_status_about_loading = False
+        self._is_list_outdated = False
         self._explain_list()
         self._load_saved_courses(list(self._course_checkboxes))
         self._show_choice_of_courses(
@@ -565,6 +566,9 @@ class ConfigPage(QWidget):
         self._show_number_of_chosen_courses()
         self._show_if_no_course_is_ticked(is_announced=False)
         self._on_filter_changed(self.course_filter_input.text())
+        for control in self._controls_of_rows():
+            if control.objectName() == focused_name:
+                control.setFocus()
         if self.tabs.tabBar().hasFocus():
             if self._public_course_to_show is not None:
                 self.show_public_course(self._public_course_to_show)
@@ -581,7 +585,7 @@ class ConfigPage(QWidget):
         ]
 
     def _explain_list(self) -> None:
-        if self._tells_status_about_loading:
+        if self._is_list_outdated:
             return
         self.courses_status.clear()
         if not self._is_list_shown():
@@ -611,9 +615,19 @@ class ConfigPage(QWidget):
         if texts:
             self.courses_status.show_text('\n'.join(texts), level)
 
-    def _lead_keys_through_the_rows(self) -> None:
+    def _rows_of_controls(self) -> list[list[QWidget]]:
         own_rows = [[row.checkbox, row.options_btn] for row in self._course_rows.values()]
-        self._row_keys.set_rows([*own_rows, *self.public_courses.rows_of_controls()], after=self.deselect_all_btn)
+        return [*own_rows, *self.public_courses.rows_of_controls()]
+
+    def _controls_of_rows(self) -> list[QWidget]:
+        return [control for row in self._rows_of_controls() for control in row]
+
+    def _find_name_of_focused_control_of_a_row(self) -> str | None:
+        focused = self.window().focusWidget()
+        return focused.objectName() if focused in self._controls_of_rows() else None
+
+    def _lead_keys_through_the_rows(self) -> None:
+        self._row_keys.set_rows(self._rows_of_controls(), after=self.deselect_all_btn)
 
     def _on_add_public_course(self) -> None:
         from moodle_dl.gui.dialogs.add_public_course_dialog import AddPublicCourseDialog
@@ -695,7 +709,10 @@ class ConfigPage(QWidget):
             return
         self._show_public_courses()
         self.removed_message.clear()
-        self.public_courses.row_of(course_id).remove_btn.setFocus()
+        row = self.public_courses.row_of(course_id)
+        if row.isHidden():
+            self.course_filter_input.clear()
+        row.remove_btn.setFocus()
         self.config_saved.emit()
 
     def _can_choose_courses(self, can_choose: bool) -> None:
@@ -753,7 +770,6 @@ class ConfigPage(QWidget):
     def _on_login_needed(self, reason: LoginNeededError) -> None:
         self.fetch_btn.setEnabled(True)
         self.unsetCursor()
-        self._tells_status_about_loading = False
         self.courses_status.clear()
         self.add_public_course_btn.hide()
         if not self._is_list_shown():
@@ -803,7 +819,7 @@ class ConfigPage(QWidget):
         self._courses_loaded = False
         self.fetch_btn.setEnabled(True)
         self.unsetCursor()
-        self._tells_status_about_loading = False
+        self._is_list_outdated = False
         self.courses_status.clear()
         self.login_needed_message.clear()
         self._remove_courses()

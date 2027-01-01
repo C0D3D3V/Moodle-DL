@@ -8,6 +8,7 @@ import pytest
 pytest.importorskip('PySide6')
 
 from PySide6.QtCore import QPoint, Qt  # noqa: E402
+from PySide6.QtWidgets import QWidget  # noqa: E402
 from werkzeug import Response  # noqa: E402
 
 from moodle_dl.gui.dialogs import add_public_course_dialog as dialog_module  # noqa: E402
@@ -393,6 +394,48 @@ def test_removing_and_undo_keep_the_order_and_unsaved_ticks(open_page, qtbot):
     assert page.removed_message.isHidden()
     assert page._unsaved_ticks() == {304: False}
     assert saved(page.config)['dont_download_course_ids'] == []
+
+
+def test_undo_shows_a_course_that_the_filter_hides(open_page):
+    page = open_page(103, 118)
+    page.public_courses.row_of(118).remove_btn.click()
+    page.course_filter_input.setText('python')
+
+    page.undo_btn.click()
+
+    assert page.public_courses.row_of(118).remove_btn.hasFocus()
+    assert page.public_courses.row_of(118).isVisible()
+
+
+@pytest.mark.parametrize('control', ['course_304', 'course_options_304', 'remove_public_course_118'])
+def test_a_control_of_a_row_keeps_the_focus_when_the_list_is_replaced(open_page, qtbot, site, control):
+    page = open_page(103, 118)
+    was_asked, may_answer = hold_back(site, 'core_course_get_courses_by_field')
+    page.fetch_btn.click()
+    qtbot.waitUntil(was_asked.is_set, timeout=WAIT_MS)
+    before = page.findChild(QWidget, control)
+    before.setFocus()
+
+    may_answer.set()
+    qtbot.waitUntil(lambda: not page._workers.is_running, timeout=WAIT_MS)
+
+    assert page.focusWidget().objectName() == control
+    assert page.focusWidget() is not before
+
+
+def test_after_an_expired_login_no_button_adds_a_course(open_page, qtbot, site):
+    site.ws['core_enrol_get_users_courses'] = []
+    page = open_page(103)
+    site.expire_login()
+    page.fetch_btn.click()
+    qtbot.waitUntil(lambda: not page._workers.is_running, timeout=WAIT_MS)
+
+    page.public_courses.row_of(103).remove_btn.click()
+
+    assert not page.add_public_course_btn.isVisible() and not page.add_first_public_course_btn.isVisible()
+    assert page.login_needed_message.isVisible()
+    assert page.undo_btn.hasFocus()
+    shot(page.window(), 'last-public-course-removed-after-an-expired-login')
 
 
 def test_the_last_public_course_leads_the_focus_to_the_button_for_adding(open_page):
