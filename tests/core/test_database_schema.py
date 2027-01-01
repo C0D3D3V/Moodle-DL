@@ -246,16 +246,61 @@ def test_entries_left_in_old_files_come_back(database, tmp_path, number, create_
     assert load_shape(database) == shape_of_a_new_database(tmp_path)
 
 
-@pytest.mark.parametrize('deleted', ['WHERE file_id = 1', ''])
-def test_a_copy_that_somebody_made_by_hand_is_left_alone(database, deleted):
+@pytest.fixture
+def current_database(database) -> Path:
     load_old_database(database, 5)
     bring_up_to_date(str(database))
-    execute(database, 'CREATE TABLE old_files AS SELECT * FROM files;', f'DELETE FROM files {deleted};')
-    content = database.read_bytes()
+    return database
 
-    bring_up_to_date(str(database))
 
-    assert database.read_bytes() == content
+def copy_by_hand(path: Path, with_key: bool) -> None:
+    with closing(sqlite3.connect(path)) as connection, connection:
+        sql = connection.execute("SELECT sql FROM sqlite_master WHERE name = 'files';").fetchone()[0]
+        if with_key:
+            connection.execute(sql.replace('files', 'old_files', 1))
+            connection.execute('INSERT INTO old_files SELECT * FROM files;')
+        else:
+            connection.execute('CREATE TABLE old_files AS SELECT * FROM files;')
+
+
+@pytest.mark.parametrize('with_key', [True, False])
+@pytest.mark.parametrize('deleted', ['WHERE file_id = 1', ''])
+def test_a_copy_that_somebody_made_by_hand_is_left_alone(current_database, deleted, with_key):
+    copy_by_hand(current_database, with_key)
+    execute(current_database, f'DELETE FROM files {deleted};')
+    content = current_database.read_bytes()
+
+    bring_up_to_date(str(current_database))
+
+    assert current_database.read_bytes() == content
+
+
+@pytest.mark.parametrize('with_key', [True, False])
+@pytest.mark.parametrize('number', [0, 3])
+def test_a_copy_made_by_hand_is_no_obstacle_if_the_number_is_wrong(current_database, number, with_key):
+    expected = load_rows(current_database)
+    copy_by_hand(current_database, with_key)
+    execute(current_database, f'PRAGMA user_version = {number};')
+
+    bring_up_to_date(str(current_database))
+
+    assert load_rows(current_database) == load_rows(current_database, 'old_files') == expected
+    assert load_shape(current_database)[0] == CURRENT_VERSION
+
+
+def test_a_table_without_its_key_is_only_used_if_the_number_fits(current_database):
+    execute(
+        current_database,
+        'CREATE TABLE copy AS SELECT * FROM files;',
+        'DROP TABLE files;',
+        'ALTER TABLE copy RENAME TO files;',
+    )
+    expected = load_rows(current_database)
+    bring_up_to_date(str(current_database))
+    assert load_rows(current_database) == expected
+
+    execute(current_database, 'PRAGMA user_version = 0;')
+    assert_refused(current_database)
 
 
 @pytest.mark.parametrize('version', OLDER_VERSIONS)
@@ -279,25 +324,51 @@ def test_names_in_upper_case_are_the_same_names(database, version, changes):
     assert database.read_bytes() == content
 
 
-@pytest.fixture
-def step_that_adds_a_table(monkeypatch):
-    def add_things(cursor: sqlite3.Cursor) -> None:
-        cursor.execute('CREATE TABLE IF NOT EXISTS Things (name text);')
+def add_things(cursor: sqlite3.Cursor) -> None:
+    cursor.execute('CREATE TABLE IF NOT EXISTS Things (name text);')
 
-    monkeypatch.setattr(database_schema, 'STEPS', (*STEPS, add_things))
+
+def mark_as_notified(cursor: sqlite3.Cursor) -> None:
+    cursor.execute('UPDATE files SET notified = 1;')
+
+
+@pytest.fixture
+def next_step(request, monkeypatch):
+    monkeypatch.setattr(database_schema, 'STEPS', (*STEPS, request.param))
     monkeypatch.setattr(database_schema, 'CURRENT_VERSION', CURRENT_VERSION + 1)
     database_schema._columns_of_version.cache_clear()
-    yield
+    yield request.param
     database_schema._columns_of_version.cache_clear()
 
 
-@pytest.mark.usefixtures('step_that_adds_a_table')
+@pytest.mark.parametrize('next_step', [add_things], indirect=True)
 @pytest.mark.parametrize('newer_by', [0, 1])
-def test_a_table_of_a_new_step_is_missed_without_an_entry_elsewhere(database, newer_by):
+def test_a_table_of_a_new_step_is_missed_without_an_entry_elsewhere(database, next_step, newer_by):
     bring_up_to_date(str(database))
     execute(database, 'DROP TABLE Things;', f'PRAGMA user_version = {CURRENT_VERSION + 1 + newer_by};')
 
     assert_refused(database)
+
+
+def has_done(step, path: Path) -> bool:
+    if step is add_things:
+        return 'Things' in load_shape(path)[1]
+    return all(row['notified'] == 1 for row in load_rows(path))
+
+
+@pytest.mark.parametrize('next_step', [add_things, mark_as_notified], indirect=True)
+@pytest.mark.parametrize('number', [0, 4, CURRENT_VERSION])
+def test_a_new_step_that_adds_no_column_runs_on_a_current_database(current_database, next_step, number):
+    # Fails if the fixtures were made in the other order.
+    assert not has_done(next_step, current_database)
+    expected = [row | {'notified': 0} for row in load_rows(current_database)]
+    execute(current_database, f'PRAGMA user_version = {number};')
+
+    bring_up_to_date(str(current_database))
+
+    assert has_done(next_step, current_database)
+    assert load_shape(current_database)[0] == CURRENT_VERSION + 1
+    assert [row | {'notified': 0} for row in load_rows(current_database)] == expected
 
 
 def test_entries_in_both_tables_stay_untouched(database):
@@ -325,13 +396,11 @@ def test_an_empty_table_beside_the_entries_is_no_obstacle(database):
 @pytest.mark.parametrize('name', UNSUITABLE)
 def test_tables_of_another_version_stay_untouched(database, name):
     load_old_database(database, *UNSUITABLE[name])
-    content = database.read_bytes()
 
-    with pytest.raises(RuntimeError, match=r'^Could not (update|complete) the database') as caught:
-        bring_up_to_date(str(database))
+    message = assert_refused(database)
 
-    assert database.read_bytes() == content
-    assert classify_failed_run(caught.value) is RunFailureKind.DATABASE
+    assert re.match('Could not (update|complete) the database', message)
+    assert 'Please keep this file' in message
 
 
 @pytest.mark.parametrize(
@@ -485,7 +554,7 @@ STEPS_OF_2_3_13 = (
 
 def open_like_2_3_13(path: Path) -> Iterator[None]:
     "Stops before each statement, and at the end."
-    with closing(sqlite3.connect(path, timeout=0)) as connection:
+    with closing(sqlite3.connect(path)) as connection:
         for statement in (
             CREATE_VERSION_0.replace('CREATE TABLE', 'CREATE TABLE IF NOT EXISTS'),
             'CREATE INDEX IF NOT EXISTS idx_module_id ON files (module_id);',
@@ -503,10 +572,27 @@ def open_like_2_3_13(path: Path) -> Iterator[None]:
     yield
 
 
+@pytest.mark.parametrize('next_step', [add_things, mark_as_notified], indirect=True)
+@pytest.mark.parametrize('version', [None, *OLDER_VERSIONS])
+def test_a_new_step_is_not_lost_beside_an_older_release(database, monkeypatch, next_step, version):
+    for stop, _ in update_beside_2_3_13(database, monkeypatch, version):
+        assert has_done(next_step, database), f'stopped before statement {stop}'
+
+
 @pytest.mark.parametrize('version', [None, *OLDER_VERSIONS])
 def test_an_older_release_that_updates_at_the_same_moment_does_no_harm(database, monkeypatch, version):
+    for stop, expected in update_beside_2_3_13(database, monkeypatch, version):
+        assert load_rows(database) == expected, f'stopped before statement {stop}'
+        assert load_shape(database)[0] == CURRENT_VERSION
+
+
+def update_beside_2_3_13(database: Path, monkeypatch, version: int | None) -> Iterator[tuple[int, list[dict]]]:
+    """
+    Each time, 2.3.13 stops before another statement, and this release updates the database in between and afterwards.
+    @return: The statement, and the expected entries
+    """
     connect = sqlite3.connect
-    monkeypatch.setattr(sqlite3, 'connect', lambda path, timeout=0: connect(path, timeout=timeout))
+    monkeypatch.setattr(sqlite3, 'connect', lambda path: connect(path, timeout=0))
 
     def prepare() -> list[dict]:
         database.unlink(missing_ok=True)
@@ -531,8 +617,7 @@ def test_an_older_release_that_updates_at_the_same_moment_does_no_harm(database,
 
         bring_up_to_date(str(database))
 
-        assert load_rows(database) == expected, f'stopped at {stop} of {all_stops}'
-        assert load_shape(database)[0] == CURRENT_VERSION
+        yield stop, expected
 
 
 PROGRAM_THAT_WAITS_FOR_THE_DATABASE = """

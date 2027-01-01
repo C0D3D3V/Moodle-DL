@@ -77,7 +77,7 @@ def _is_complete(cursor: sqlite3.Cursor) -> bool:
     return (
         _has_all_tables(cursor)
         and _load_names(cursor, 'index') >= _INDEXES.keys()
-        and not _are_entries_in_old_files(cursor)
+        and not _is_old_files_the_real_table(cursor)
     )
 
 
@@ -109,17 +109,18 @@ def _complete(cursor: sqlite3.Cursor) -> None:
     _create_tables_for_links(cursor)
     cursor.execute(f'PRAGMA user_version = {CURRENT_VERSION};')
     if not _is_complete(cursor):
-        raise UnsuitableDatabaseError(f'Some of its tables lack columns. {_HOW_TO_REPORT}')
+        raise UnsuitableDatabaseError(f'Some of its tables or columns are missing. {_HOW_TO_REPORT}')
     logging.debug('The database was brought from version %d to %d', version, CURRENT_VERSION)
 
 
 def _clear_up_old_files(cursor: sqlite3.Cursor) -> None:
     "Up to 2.3.13, a program that ended within the step to version 4 could leave this table behind."
-    if _are_entries_in_old_files(cursor):
-        cursor.execute('DROP TABLE IF EXISTS files;')
-        cursor.execute('ALTER TABLE old_files RENAME TO files;')
-        cursor.execute(f'PRAGMA user_version = {_FIRST_VERSION_WITH_FILE_ID - 1};')
-    elif _load_version(cursor) in range(_FIRST_VERSION_WITH_FILE_ID) and _load_columns(cursor, 'old_files'):
+    if _is_old_files_the_real_table(cursor):
+        _bring_back_old_files(cursor)
+        return
+    is_copy_made_by_hand = 'file_id' in _load_columns(cursor, 'files') and not _has_our_index(cursor, 'old_files')
+    is_before_file_id = _load_version(cursor) in range(_FIRST_VERSION_WITH_FILE_ID)
+    if is_before_file_id and not is_copy_made_by_hand and _load_columns(cursor, 'old_files'):
         if _has_rows(cursor, 'old_files'):
             raise UnsuitableDatabaseError(
                 f'The table "old_files" has entries too, and it is not clear which ones count. {_HOW_TO_REPORT}'
@@ -127,32 +128,42 @@ def _clear_up_old_files(cursor: sqlite3.Cursor) -> None:
         cursor.execute('DROP TABLE old_files;')
 
 
-def _are_entries_in_old_files(cursor: sqlite3.Cursor) -> bool:
-    columns = _load_columns(cursor, 'old_files')
-    if not columns >= _columns_of_version(_FIRST_VERSION_WITH_FILE_ID - 1)['files']:
-        return False
-    # CREATE TABLE ... AS SELECT copies no primary key, so this is a copy that somebody made by hand.
-    if 'file_id' in columns and not _is_primary_key(cursor, 'old_files', 'file_id'):
-        return False
-    return not _load_columns(cursor, 'files') or not _has_rows(cursor, 'files')
+def _is_old_files_the_real_table(cursor: sqlite3.Cursor) -> bool:
+    "Also if both are empty: then it is a new database that was cut off."
+    return (
+        _load_columns(cursor, 'old_files') >= _columns_of_version(_FIRST_VERSION_WITH_FILE_ID - 1)['files']
+        and _has_our_index(cursor, 'old_files')
+        and not (_load_columns(cursor, 'files') and _has_rows(cursor, 'files'))
+    )
+
+
+def _bring_back_old_files(cursor: sqlite3.Cursor) -> None:
+    cursor.execute('DROP TABLE IF EXISTS files;')
+    cursor.execute('ALTER TABLE old_files RENAME TO files;')
+    cursor.execute(f'PRAGMA user_version = {_FIRST_VERSION_WITH_FILE_ID - 1};')
+
+
+def _has_our_index(cursor: sqlite3.Cursor, table: str) -> bool:
+    "A renamed table keeps its index. A copy made by hand can not have it, because the name is taken."
+    return any(name.lower() == 'idx_module_id' for _, name, *_ in cursor.execute(f'PRAGMA index_list({table});'))
 
 
 def _find_version_of_files(cursor: sqlite3.Cursor) -> int:
     """
-    The columns count more than the number in the database: a copy made with .dump has the number 0, and a 2.3.13 that
-    runs at the same time can write a lower one over ours. Without file_id only the number tells what "modified"
-    means, and the columns may be those of the next version, if 2.3.13 ended within a step.
+    The number in the database can be wrong: a copy made with .dump has 0, and a 2.3.13 that runs at the same time can
+    write a lower one over ours. Without file_id only the number tells what "modified" means, and the columns may be
+    those of the next version, if 2.3.13 ended within a step.
+    @return: Where the steps begin. Never later than the number says, because not every step adds a column to files.
     """
     number = _load_version(cursor)
     columns = _load_columns(cursor, 'files')
-    if 'file_id' in columns:
+    if 'file_id' in columns and (number >= _FIRST_VERSION_WITH_FILE_ID or _is_primary_key(cursor, 'files', 'file_id')):
         for version in range(CURRENT_VERSION, _FIRST_VERSION_WITH_FILE_ID - 1, -1):
             if columns >= _columns_of_version(version)['files']:
-                return version
+                return max(_FIRST_VERSION_WITH_FILE_ID, min(number, version))
     elif number in range(_FIRST_VERSION_WITH_FILE_ID):
         next_number = min(number + 1, _FIRST_VERSION_WITH_FILE_ID - 1)
-        too_new = _columns_of_version(CURRENT_VERSION)['files'] - _columns_of_version(next_number)['files']
-        if columns >= _columns_of_version(number)['files'] and not columns & too_new:
+        if _columns_of_version(number)['files'] <= columns <= _columns_of_version(next_number)['files']:
             return number
     raise UnsuitableDatabaseError(f'Its tables are not those of version {number}. {_HOW_TO_REPORT}')
 
@@ -290,6 +301,7 @@ def _add_parent_section_name(cursor: sqlite3.Cursor) -> None:
 
 # The place of a step is the version that it starts from. A new step may only add: an older Moodle-DL goes on with a
 # newer database if all columns that it knows are there, so none of them may get another meaning.
+# It must do no harm if it runs again, because the number in the database can be too low.
 STEPS = (
     _add_hash,
     _add_moved,
