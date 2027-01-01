@@ -7,7 +7,7 @@ from dataclasses import dataclass
 from enum import Enum
 from time import time
 
-from moodle_dl.sqlite_transaction import transaction
+from moodle_dl.sqlite_transaction import fits_into_database, transaction
 
 
 class Reason(Enum):
@@ -47,7 +47,8 @@ def whole_list_is_refused(technical_text: str) -> LeftOutCourse:
 class LeftOutCourseStore:
     """
     The table belongs to this class and has no part in the schema version of StateRecorder. It is created when the
-    first course is left out. A table that can not be read or written ends no run: then the user is told once more.
+    first course is left out. A table that can not be read or written ends no run: then the user is told once more. A
+    course with a number that does not fit into it, from config.json, is told in each run.
     """
 
     def __init__(self, db_file: str):
@@ -82,7 +83,8 @@ class LeftOutCourseStore:
         @param unknown_ids: Other courses of which this scan could not find out anything
         @return: The missed ones at which the server has failed for so long that the user has to know it
         """
-        reasons = {course.course_id: course.reason.value for course in refused}
+        reasons = {course.course_id: course.reason.value for course in refused if fits_into_database(course.course_id)}
+        missed_ids = set(filter(fits_into_database, missed_ids))
         now = int(time())
         try:
             with transaction(self._db_file) as cursor:
@@ -103,7 +105,7 @@ class LeftOutCourseStore:
                 saved_ids = {course_id for (course_id,) in cursor.execute('SELECT course_id FROM left_out_courses;')}
                 cursor.executemany(
                     'DELETE FROM left_out_courses WHERE course_id = ?;',
-                    [(course_id,) for course_id in saved_ids - set(reasons) - set(missed_ids) - set(unknown_ids)],
+                    [(course_id,) for course_id in saved_ids - set(reasons) - missed_ids - set(unknown_ids)],
                 )
                 cursor.executemany(
                     """INSERT INTO left_out_courses (course_id, reason) VALUES (?, ?)
@@ -124,7 +126,7 @@ class LeftOutCourseStore:
                     'SELECT course_id FROM left_out_courses WHERE runs_with_a_fault >= ? AND server_fails_since < ?;',
                     (_RUNS_UNTIL_A_FAULT_IS_TOLD, now - _SECONDS_UNTIL_A_FAULT_IS_TOLD),
                 )
-                lasting_ids = {course_id for (course_id,) in rows} & set(missed_ids)
+                lasting_ids = {course_id for (course_id,) in rows} & missed_ids
                 cursor.executemany(
                     'UPDATE left_out_courses SET reason = ? WHERE course_id = ? AND reason IS NULL;',
                     [(Reason.SERVER_FAILS.value, course_id) for course_id in lasting_ids],
@@ -141,12 +143,12 @@ class LeftOutCourseStore:
         self._mark('is_hidden', course_ids)
 
     def _mark(self, column: str, course_ids: Iterable[int]) -> None:
+        rows = [(course_id,) for course_id in course_ids if fits_into_database(course_id)]
+        if not rows:
+            return
         try:
             with transaction(self._db_file) as cursor:
-                cursor.executemany(
-                    f'UPDATE left_out_courses SET {column} = 1 WHERE course_id = ?;',
-                    [(course_id,) for course_id in course_ids],
-                )
+                cursor.executemany(f'UPDATE left_out_courses SET {column} = 1 WHERE course_id = ?;', rows)
         except sqlite3.Error as error:
             self._report(error)
 

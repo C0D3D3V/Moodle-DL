@@ -19,6 +19,7 @@ from moodle_dl.moodle.request_helper import (
     RequestRejectedError,
     RetryableRequestError,
 )
+from moodle_dl.sqlite_transaction import fits_into_database
 from moodle_dl.types import Course
 from moodle_dl.utils import run_with_final_message
 
@@ -87,12 +88,12 @@ def _parse_offered_functions(functions: object) -> frozenset[str] | None:
 
 
 def _has_id(entry: Any) -> bool:
-    return isinstance(entry, dict) and type(entry.get('id')) is int
+    return isinstance(entry, dict) and type(entry.get('id')) is int and fits_into_database(entry['id'])
 
 
 def _read_courses(answer: Any, naming: FileNaming) -> list[CourseInfo]:
     """
-    @return: Every course that has an id
+    @return: Every course that has a usable id
     @raise DamagedAnswerError: The answer is no list
     """
     if not isinstance(answer, list):

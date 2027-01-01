@@ -10,7 +10,6 @@ from moodle_dl.config import ConfigHelper
 from moodle_dl.error_text import describe_error
 from moodle_dl.http_connections import gather_or_cancel
 from moodle_dl.moodle.answer_fields import (
-    LARGEST_NUMBER_IN_DATABASE,
     MalformedAnswerError,
     get_number,
     get_objects,
@@ -20,6 +19,7 @@ from moodle_dl.moodle.answer_fields import (
 from moodle_dl.moodle.known_discussions import KnownForum
 from moodle_dl.moodle.mods.common import MoodleMod
 from moodle_dl.moodle.request_helper import RequestRejectedError
+from moodle_dl.sqlite_transaction import LARGEST_NUMBER_IN_DATABASE
 from moodle_dl.types import Course, File, is_off_course_page_excluded
 from moodle_dl.utils import run_with_final_message
 

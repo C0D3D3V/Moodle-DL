@@ -2,6 +2,12 @@ import sqlite3
 from collections.abc import Iterator
 from contextlib import closing, contextmanager
 
+LARGEST_NUMBER_IN_DATABASE = 2**63 - 1
+
+
+def fits_into_database(number: int) -> bool:
+    return abs(number) <= LARGEST_NUMBER_IN_DATABASE
+
 
 @contextmanager
 def transaction(db_file: str) -> Iterator[sqlite3.Cursor]:

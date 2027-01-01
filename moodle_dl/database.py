@@ -18,7 +18,7 @@ from moodle_dl.file_comparison import (
 )
 from moodle_dl.file_naming import NAMING_IN_LISTS, FileNaming
 from moodle_dl.path_identity import PathsInUse
-from moodle_dl.sqlite_transaction import transaction
+from moodle_dl.sqlite_transaction import fits_into_database, transaction
 from moodle_dl.types import Course, File, MoodleDlOpts, MovedFile
 from moodle_dl.utils import PathTools as PT
 
@@ -301,6 +301,8 @@ class StateRecorder:
 
     def get_name_of_course(self, course_id: int) -> str:
         "@return: The latest one, empty if the course has no files"
+        if not fits_into_database(course_id):
+            return ''
         with self._transaction() as cursor:
             cursor.execute(
                 'SELECT course_fullname FROM files WHERE course_id = ? ORDER BY file_id DESC LIMIT 1;', (course_id,)
