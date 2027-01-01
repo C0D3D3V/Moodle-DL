@@ -30,7 +30,7 @@ keep the folders of the forums in it. New posts are saved in the new folder. In 
 
 ## Folders of activities
 
-Assignments, books, databases, folders, forums, lessons, pages, quizzes and workshops have a folder with their name. If a teacher gives such an activity another name, the next run moves your
+Assignments, books, databases, folders, forums, lessons, pages, quizzes, website packages and workshops have a folder with their name. If a teacher gives such an activity another name, the next run moves your
 files to the folder with the new name, and nothing is downloaded again. Files that are named after their activity, like the description of a file or a link, get the new name too.
 You get one message for each file, for example "moved, was in Essay".
 

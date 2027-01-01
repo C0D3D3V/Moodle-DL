@@ -41,15 +41,23 @@ the preview on a locked phone.
 
 ## If config.json cannot be read
 
-A typing mistake in `config.json` makes the whole file unreadable. The next time Moodle-DL saves settings, it first
-copies that file to `config.json.broken` (then `config.json.broken2` and so on). The copy still contains your token:
-repair it and rename it back, or delete it.
+You can change `config.json` by hand while Moodle-DL is open. A later save in the window keeps your change, except if you change the same setting there too.
+
+A typing mistake in `config.json` makes the whole file unreadable. If you make it while Moodle-DL is open, a save in the window fails, shows
+where the mistake is and leaves your file as it is. Correct the mistake, or log out and log in again.
+
+A login and a log out replace the unreadable file, and so does a Moodle-DL that could not read it at its start. They first
+copy it to `config.json.broken` (then `config.json.broken2` and so on). The copy still contains your token:
+repair it and rename it back, or delete it. If Moodle-DL knew your settings from before, it writes them again, but what needs your permission is off:
+servers without encryption, the options for insecure connections, submissions, lessons and all other downloads that teachers can see, and open quiz attempts.
 
 It makes the same copy before it replaces a damaged part of a readable file, for example a list where `paused_notifications`,
 `options_of_courses` or the settings of a channel must be an object. On Linux and macOS only you can read the copy. If saving fails, no copy stays. An older copy
 is never overwritten.
 
 If Moodle-DL is killed while it saves, a file like `config.json.4711.tmp` can stay. It contains your token too. You can delete it.
+An empty file `config.json.lock` can stay as well. The next save removes it. On a drive without locks, or if the file belongs to another
+user, that save waits for some seconds first. If it still stays, delete it while Moodle-DL is closed.
 
 ## If the choice of courses cannot be read
 
@@ -207,6 +215,7 @@ A complete `config.json` can look like this:
     "download_open_quiz_attempts": false,
     "download_workshops": true,
     "download_books": true,
+    "download_ims_packages": true,
     "download_calendars": true,
     "restricted_filenames": false,
     "yt_dlp_options": {
@@ -346,6 +355,7 @@ The following snippet provides the above config file with comments for each opti
     "download_open_quiz_attempts": false, # can be true or false, default false. Only has an effect if "download_quizzes" is true. Also saves attempts that are still open, with the questions and your answers so far, in every run. Each run that finds new saved answers keeps the page from before as an old version, usually with the ending `_old`. Risk: if the time of an attempt is over, Moodle can hand it in because Moodle-DL reads it. Moodle-DL avoids this, but can not rule it out: a teacher can change the time during a run. An attempt that is handed in stays handed in. Attempts with less than ten minutes left are left out, and also all open attempts of a course that has an exam with the Safe Exam Browser. The same holds for a quiz with an access rule that does not come with Moodle (a plugin of your university), and for its whole course while the quiz can not be opened. Teachers can see two more entries "access prevented" for such an exam, see cookies.md. Can also be set for one course in "options_of_courses".
     "download_workshops": true,
     "download_books": true,
+    "download_ims_packages": true, # can be true or false, default true. Determines whether website packages (IMS content packages) are being downloaded: learning material that a teacher uploads as a small website. The description of a package also needs "download_descriptions". The files that a teacher attaches to the description need "download_descriptions" or "download_links_in_descriptions". With false, the description is not saved either, even if the course page shows it.
     "download_calendars": true,
     "send_token_unencrypted_to": [], # default empty. Servers without encryption that get your token, for example ["files.uni.example"]. Only needed if your Moodle has https, but lists files at another server with http. Otherwise Moodle-DL refuses these files and names the server. Dangerous: others in the same network can read the token, and with it they can see your courses, grades and messages, and act in your name. They could also replace the files. Only exactly these servers are allowed, with their port if it is a special one. Redirects and cookies stay refused. If another account logs in, or nobody knows whose the login before was, for example after a log out, Moodle-DL empties the list. A new login of the same account keeps it.
     "restricted_filenames": false, # can be true or false. Restricts characters in filenames to the ASCII charset. If false, Unicode characters U+29F8 "⧸" (BIG SOLIDUS), U+29F9 "⧹" (BIG REVERSE SOLIDUS), U+2026 "…" (HORIZONTAL ELLIPSIS), U+FF1F "？" (FULLWIDTH QUESTION MARK) and U+FF1A "：" (FULLWIDTH COLON) will be used in place of "/", "\" (or "\\"), "...", "?" and ":" in file paths, and other Unicode within course/module/content titles will not be replaced. 

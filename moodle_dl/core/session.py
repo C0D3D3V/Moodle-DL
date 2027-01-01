@@ -43,7 +43,7 @@ class Session:
         @return: The client of the saved login, which knows the version of the Moodle, and the id of the user
         @raise ValueError: Nobody is logged in
         """
-        login = self.config.get_moodle_URL(), self.config.get_token()
+        login = self.config.get_login()
         if self._connected is None or self._login != login:
             self._connected = MoodleService(self.config, self.opts).connect()
             self._login = login

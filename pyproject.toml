@@ -139,6 +139,7 @@ source_modules = [
     "moodle_dl.bundled_tools",
     "moodle_dl.censoring",
     "moodle_dl.config",
+    "moodle_dl.config_file",
     "moodle_dl.config_migrations",
     "moodle_dl.core",
     "moodle_dl.database",
@@ -162,6 +163,7 @@ source_modules = [
     "moodle_dl.path_identity",
     "moodle_dl.private_file",
     "moodle_dl.run_options",
+    "moodle_dl.shown_settings",
     "moodle_dl.sqlite_transaction",
     "moodle_dl.types",
     "moodle_dl.utils",
@@ -185,6 +187,7 @@ layers = [
     bundled_tools :
     censoring :
     config :
+    config_file :
     config_migrations :
     database :
     downloader :
@@ -207,6 +210,7 @@ layers = [
     path_identity :
     private_file :
     run_options :
+    shown_settings :
     sqlite_transaction :
     types :
     utils :

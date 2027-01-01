@@ -69,9 +69,13 @@ class OtherProgram:
             return int((self._signs / 'pid').read_text())
         return None
 
+    def allow_the_end(self) -> None:
+        "Returns at once."
+        (self._signs / 'may end').touch()
+
     def let_it_end(self) -> None:
         "Returns when it has ended."
-        (self._signs / 'may end').touch()
+        self.allow_the_end()
         self._wait_until(lambda: not self.is_running, 'end')
 
     def kill(self) -> None:

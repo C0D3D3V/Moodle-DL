@@ -1,6 +1,7 @@
 """Random histories of a course and its student: no file is lost, overwritten or left in two places."""
 
 import itertools
+import json
 import random
 import re
 import shutil
@@ -17,7 +18,7 @@ from tests.fake_quiz import REVIEW, add_quiz, answered_question, attempt
 
 NAMES = ('Essay', 'Notes', 'notes: part 2', 'Essay intro')
 WEEKS = ('Week 1', 'Week 2')
-ACTIVITIES = {'assign': (501, 502, 503), 'page': (504, 505, 506), 'folder': (507, 508), 'quiz': (602,)}
+ACTIVITIES = {'assign': (501, 502, 503), 'page': (504, 505, 506), 'folder': (507, 508), 'imscp': (509,), 'quiz': (602,)}
 OPTIONS = {'download_descriptions': True, 'download_submissions': True, 'download_quizzes': True}
 STEPS = 7
 MARK = re.compile(rb'MARK-\d+')
@@ -26,8 +27,9 @@ REFUSAL = {'exception': 'moodle_exception', 'errorcode': 'nopermission', 'messag
 
 class History:
     """
-    Three assignments with an intro and an attachment, three pages, two folders and a quiz with an attempt. Each content
-    has a mark of its own, so a file can be told apart from all others wherever it is.
+    Three assignments with an intro and an attachment, three pages, two folders, a package with a table of contents
+    and a quiz with an attempt. Each content has a mark of its own, so a file can be told apart from all others
+    wherever it is.
     """
 
     def __init__(self, seed, site, workdir, configured):
@@ -59,14 +61,16 @@ class History:
         return f'MARK-{next(self.numbers)}'
 
     def publish(self, refuses_attempts=False):
-        assignments, pages, folders, sections = [], [], [], {week: [] for week in WEEKS}
+        assignments, pages, folders, packages, sections = [], [], [], [], {week: [] for week in WEEKS}
         for number, activity in self.activities.items():
             name, modname = activity['name'], activity['modname']
             module = {'id': number, 'name': name, 'modname': modname}
             sections[activity['week']].append(module)
             # Different sizes, because a file of Moodle has no other content with the same size and time.
             content = activity['file'].encode().ljust(20 + number % 500 + activity['file_time'] % 97, b'.')
-            url = self.site.add_file(f'{number}/mod_{modname}/introattachment/0/sheet.pdf', content)
+            # Each upload of a package gives its files another address.
+            area = f'content/{activity["file_time"]}' if modname == 'imscp' else 'introattachment/0'
+            url = self.site.add_file(f'{number}/mod_{modname}/{area}/sheet.pdf', content)
             file = {
                 'filename': 'sheet.pdf',
                 'filepath': '/',
@@ -85,6 +89,10 @@ class History:
                 question = {**answered_question(self.site, 7), 'html': text}
                 question['responsefileareas'][0]['files'] = [file]
                 self.site.ws[REVIEW] = REFUSAL if refuses_attempts else {'questions': [question]}
+            elif modname == 'imscp':
+                packages.append({**common, 'coursemodule': number, 'intro': text})
+                structure = [{'title': 'Sheet', 'href': 'sheet.pdf', 'level': 0, 'subitems': []}]
+                module['contents'] = [{'type': 'content', 'content': json.dumps(structure)}, {'type': 'file', **file}]
             else:
                 folders.append({**common, 'coursemodule': number, 'intro': text})
                 module['contents'] = [{'type': 'file', **file}]
@@ -93,6 +101,7 @@ class History:
         self.site.ws['mod_assign_get_submission_status'] = {'lastattempt': {}}
         self.site.ws['mod_page_get_pages_by_courses'] = {'pages': pages}
         self.site.ws['mod_folder_get_folders_by_courses'] = {'folders': folders}
+        self.site.ws['mod_imscp_get_imscps_by_courses'] = {'imscps': packages}
         self.site.ws['core_enrol_get_users_courses'] = []
         self.site.add_course(
             101,

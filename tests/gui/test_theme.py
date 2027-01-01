@@ -18,6 +18,7 @@ from PySide6.QtWidgets import (  # noqa: E402
     QMenu,
     QPushButton,
     QRadioButton,
+    QScrollArea,
     QSpinBox,
     QStyle,
     QStyleOptionButton,
@@ -303,6 +304,18 @@ def test_press_on_a_button_with_the_focus_can_be_seen(shown_in_a_page, every_the
     assert push_button.grab().toImage() != before
 
 
+def is_cut_off_by_scrolling(widget):
+    "Less than a line is left at the edge of a scroll area. A text that the layout makes too low is not meant."
+    parent = widget.parentWidget()
+    while parent and not isinstance(parent, QScrollArea):
+        parent = parent.parentWidget()
+    if parent is None:
+        return False
+    viewport = parent.viewport()
+    in_view = QRect(widget.mapTo(viewport, QPoint()), widget.size()) & viewport.rect()
+    return in_view.height() < min(widget.height(), widget.fontMetrics().height())
+
+
 def test_every_page_can_be_read_in_every_theme(window_with_courses, qtbot, every_theme):
     too_low = {}
     for name in open_every_page(window_with_courses, qtbot):
@@ -310,7 +323,8 @@ def test_every_page_can_be_read_in_every_theme(window_with_courses, qtbot, every
         shot(window_with_courses, name)
         for widget in window_with_courses.findChildren(QWidget):
             is_text = isinstance(widget, (QLabel, QCheckBox, QRadioButton, QToolButton, QPushButton))
-            if is_text and widget.isVisible() and not widget.visibleRegion().isEmpty() and widget.text():
+            is_shown = widget.isVisible() and not widget.visibleRegion().isEmpty()
+            if is_text and is_shown and widget.text() and not is_cut_off_by_scrolling(widget):
                 value = drawn_contrast(widget, area_of_the_letters(widget))
                 if value < 4.5:
                     too_low[name, widget.text()] = round(value, 2)

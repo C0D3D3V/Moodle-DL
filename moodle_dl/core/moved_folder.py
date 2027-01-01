@@ -81,6 +81,8 @@ class Move:
     paths_of_missing_files: Mapping[str, str] = field(repr=False)
     # Each old folder with its new one
     new_folders: Mapping[PurePath, Path]
+    # misc_files_path and download_path of config.json
+    saved_folders: tuple[Any, Any]
 
     @property
     def can_wait(self) -> bool:
@@ -113,12 +115,11 @@ def find_move(session: 'Session') -> Move | None:
     @raise UnreadableDatabaseError: Nothing may use the folders of config.json
     @raise sqlite3.Error: The database can not be read, and the settings name no old folder
     """
-    config = session.config
-    return find_move_of(
-        Path(session.opts.path),
-        config.get_property_or('misc_files_path'),
-        config.get_property_or('download_path'),
-    )
+    return find_move_of(Path(session.opts.path), *_read_saved_folders(session.config))
+
+
+def _read_saved_folders(config: ConfigHelper) -> tuple[Any, Any]:
+    return config.get_property_or('misc_files_path'), config.get_property_or('download_path')
 
 
 def find_move_of(folder: Path, misc_files_path: Any, download_path: Any, is_read_only: bool = False) -> Move | None:
@@ -212,6 +213,7 @@ def find_move_of(folder: Path, misc_files_path: Any, download_path: Any, is_read
         new_paths=new_paths,
         paths_of_missing_files=_find_free_paths(missing_files, taken_paths),
         new_folders=new_folders,
+        saved_folders=(misc_files_path, download_path),
     )
 
 
@@ -221,22 +223,26 @@ def _find_whole_folder(old: PurePath, new: Path, folder: Path) -> PurePath:
     return old.parents[len(below) - 1] if below and old.parts[-len(below) :] == below else old
 
 
-def follow(session: 'Session', move: Move) -> None:
+def follow(session: 'Session', move: Move) -> bool:
     """
     Changes only paths in config.json and in the database, and no other file. After a crash in between, find_move()
     finds the rest again.
     @param move: If it is not clear, the user has said that he wants the files here
+    @return: False if nothing was changed, because somebody has chosen other folders since find_move()
     """
     config, folder = session.config, Path(os.path.abspath(session.opts.path))
     if move.has_old_settings:
         # First, because the settings tell where the database is.
-        has_download_path = config.get_property_or('download_path') is not None
         with config.in_one_write():
+            if _read_saved_folders(config) != move.saved_folders:
+                return False
+            has_download_path = config.get_property_or('download_path') is not None
             save_places(config, folder, str(move.misc_files_path), str(move.download_path) if has_download_path else '')
     # With the old path of a missing file, a later run would rename or replace files of the other folder.
     new_paths = {**move.paths_of_missing_files, **move.new_paths}
     session.open_database().correct_paths(new_paths, move.relocate)
     logging.debug('%d paths now lead to %r instead of %r', len(new_paths), move.new_folder, move.old_folder)
+    return True
 
 
 def save_places(config: ConfigHelper, folder: Path, misc_files_path: str, download_path: str) -> None:

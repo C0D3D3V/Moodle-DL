@@ -5,12 +5,19 @@ their address. Each file is downloaded once per course, also if several texts sh
 
 import os
 from collections.abc import Collection
+from dataclasses import replace
 from urllib.parse import quote
 
 from moodle_dl.database import StateRecorder
 from moodle_dl.moodle.always_skip import find_always_skipped_files
 from moodle_dl.moodle.error_answers import load_saved_error_answer
-from moodle_dl.moodle.pluginfile import EMBEDDED_FILE_TYPE, build_download_url, find_copied_file, parse_pluginfile_url
+from moodle_dl.moodle.pluginfile import (
+    EMBEDDED_FILE_TYPE,
+    PluginFile,
+    build_download_url,
+    find_copied_file,
+    parse_pluginfile_url,
+)
 from moodle_dl.moodle.saved_error_answers import has_error_instead_of_file
 from moodle_dl.types import Course, File, MoodleURL
 
@@ -46,13 +53,15 @@ def _remove_known_files(course: Course, archive: list[File], skipped_ids: Collec
         for file in course.files
         if not (file.deleted or _is_new_embedded_file(file)) and id(file) not in skipped_ids
     ]
-    new_paths = {_path_on_moodle(file) for file in course.files if _is_new_embedded_file(file)}
-    known_paths = {_path_on_moodle(file) for file in listed_files}
-    known_paths.update(
-        path
-        for entry in archive
-        if (path := _path_on_moodle(entry)) in new_paths and not has_error_instead_of_file(entry)
-    )
+    new_addresses: dict[PluginFile, set[PluginFile]] = {}
+    for file in course.files:
+        if _is_new_embedded_file(file) and (address := _file_on_moodle(file)) is not None:
+            new_addresses.setdefault(address.without_revision(), set()).add(address)
+    known_paths = {path for file in listed_files for path in _find_paths_served_by(file, new_addresses)}
+    for entry in archive:
+        paths = _find_paths_served_by(entry, new_addresses)
+        if paths and not has_error_instead_of_file(entry):
+            known_paths |= paths
     kept_files = []
     for file in course.files:
         if _is_new_embedded_file(file) and id(file) not in skipped_ids:
@@ -62,6 +71,16 @@ def _remove_known_files(course: Course, archive: list[File], skipped_ids: Collec
             known_paths.add(path)
         kept_files.append(file)
     course.files = kept_files
+
+
+def _find_paths_served_by(entry: File, addresses: dict[PluginFile, set[PluginFile]]) -> set[str]:
+    "@param addresses: By the file without its revision"
+    copy = _file_on_moodle(entry)
+    if copy is None:
+        return set()
+    return {
+        address.path for address in addresses.get(copy.without_revision(), ()) if copy.is_at_least_as_new_as(address)
+    }
 
 
 def _replace_links(
@@ -117,9 +136,14 @@ def _is_new_embedded_file(file: File) -> bool:
 
 
 def _path_on_moodle(file: File) -> str | None:
+    moodle_file = _file_on_moodle(file)
+    return moodle_file.path if moodle_file is not None else None
+
+
+def _file_on_moodle(file: File) -> PluginFile | None:
     "Without the site, because its address can change."
     moodle_file = find_copied_file(file)
-    return moodle_file.path if moodle_file is not None else None
+    return replace(moodle_file, site='') if moodle_file is not None else None
 
 
 def _is_the_file_itself(link: File, file: File) -> bool:

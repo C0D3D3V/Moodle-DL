@@ -701,7 +701,7 @@ def test_new_file_with_an_odd_address_or_type_counts_as_failed(
             'of the book 700 in the course 101',
             id=f'content is {content}',
         )
-        for content in [None, '', '{', '2024', '["x"]', '[{"title": 5}]', '[{"subitems": null}]']
+        for content in [None, '', '{', 'null', '2024', '["x"]', '[{"title": 5}]', '[{"subitems": null}]']
     ],
 )
 def test_damaged_structure_of_a_book_keeps_its_chapters_and_its_table(

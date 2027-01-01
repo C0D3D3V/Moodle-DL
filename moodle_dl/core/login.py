@@ -7,6 +7,7 @@ import logging
 import re
 import sqlite3
 from dataclasses import dataclass, field
+from typing import Any
 
 from moodle_dl.censoring import register_secret
 from moodle_dl.core.moved_folder import find_misc_files_folder
@@ -27,6 +28,7 @@ from moodle_dl.moodle.request_helper import (
     RequestHelper,
     RequestRejectedError,
 )
+from moodle_dl.run_options import use_saved_run_options
 from moodle_dl.types import MoodleURL
 
 TOKEN = re.compile('[A-Za-z0-9]{32}')
@@ -111,11 +113,16 @@ def find_former_moodle(session: Session, login: CheckedLogin) -> MoodleURL | Non
     return site_of_files if can_have_moved and not is_same_moodle(login.site, site_of_files) else None
 
 
-def _find_site_of_files(session: Session, saved_site: MoodleURL) -> MoodleURL:
-    "@return: The address that is noted for the next run, or the saved one if no move waits"
+def _find_site_of_files(session: Session, saved_site: MoodleURL, may_ask_database: bool = True) -> MoodleURL:
+    """
+    @param may_ask_database: It can be busy for seconds.
+    @return: The address that is noted for the next run, or the saved one if no move waits
+    """
     noted_site = find_noted_address(session.config)
     if noted_site is None:
         return saved_site
+    if not may_ask_database:
+        return noted_site
     try:
         # The last run can have moved the files and ended before it could remove the note.
         return saved_site if find_file_of(session, noted_site) is None else noted_site
@@ -139,9 +146,10 @@ def is_of_another_account(session: Session, login: CheckedLogin) -> bool:
     return _is_of_the_same_account(session, login) is False
 
 
-def _is_of_the_same_account(session: Session, login: CheckedLogin) -> bool | None:
+def _is_of_the_same_account(session: Session, login: CheckedLogin, may_ask: bool = True) -> bool | None:
     """
-    Asks the saved address, without a login, if only the address is another one: the Moodle can have moved.
+    @param may_ask: Whether the saved address is asked, without a login, if only the address is another one: the Moodle
+        can have moved.
     @return: None if nobody knows it: a log out removes the user, and a Moodle can be unable to confirm the account.
     """
     saved_user_id = session.config.get_property_or('userid')
@@ -165,7 +173,7 @@ def _is_of_the_same_account(session: Session, login: CheckedLogin) -> bool | Non
     if not login.is_account_confirmed:
         return False
     # Another Moodle can have a user with the same id. But it does not know the random token of this one.
-    return has_same_token or _leads_to(session, saved_site, login.site)
+    return has_same_token or (may_ask and _leads_to(session, saved_site, login.site))
 
 
 def _leads_to(session: Session, saved_site: MoodleURL, new_site: MoodleURL) -> bool:
@@ -184,19 +192,29 @@ def save_checked_login(session: Session, login: CheckedLogin) -> None:
     that is logged in. Servers without encryption that somebody else has allowed get no token of this account.
     @raise OldCookiesError: Nothing is saved.
     """
-    moodles_to_leave = _find_moodles_of_another_account(session, login)
-    has_foreign_permissions = _has_permissions_of_somebody_else(session, login)
-    try:
-        _remove_cookies(session, moodles_to_leave)
-    except OSError as error:
-        raise OldCookiesError(login, error) from None
-    with session.config.in_one_write():
-        _note_move(session, login)
+    # What asks the Moodle or the database comes before the block, where other programs wait for the file.
+    saved_account = _read_saved_account(session)
+    is_same_account_as_saved = _has_permissions(session) and _is_of_the_same_account(session, login)
+    site_of_files = _find_saved_site_of_files(session)
+    cookie_folder = _CookieFolder(session)
+    with session.config.in_one_write(may_replace_damaged_file=True):
+        if _read_saved_account(session) != saved_account:
+            # Another program has changed it in the meantime.
+            is_same_account_as_saved = _is_of_the_same_account(session, login, may_ask=False)
+            site_of_files = _find_saved_site_of_files(session, may_ask_database=False)
+        moodles_to_leave = _find_moodles_of_another_account(session, login)
+        has_foreign_permissions = _has_permissions(session) and is_same_account_as_saved is not True
+        try:
+            _remove_cookies(cookie_folder.path(), moodles_to_leave)
+        except OSError as error:
+            raise OldCookiesError(login, error) from None
+        _note_move(session, login, site_of_files)
         session.config.save_login(
             login.site, login.token, login.private_token, login.user_id, login.version_of_the_moodle
         )
         if has_foreign_permissions:
             session.config.withdraw_servers_allowed_without_encryption()
+    use_saved_run_options(session.opts, session.config)
     if has_foreign_permissions:
         session.opts.send_token_unencrypted_to = []
         logging.warning(
@@ -206,7 +224,16 @@ def save_checked_login(session: Session, login: CheckedLogin) -> None:
     _remove_late_cookies(session, moodles_to_leave)
 
 
-def _note_move(session: Session, login: CheckedLogin) -> None:
+def _find_saved_site_of_files(session: Session, may_ask_database: bool = True) -> MoodleURL | None:
+    "@return: Where the files in the folder are from, None without a saved address"
+    try:
+        saved_site = session.config.get_moodle_URL()
+    except ValueError:
+        return None
+    return _find_site_of_files(session, saved_site, may_ask_database)
+
+
+def _note_move(session: Session, login: CheckedLogin, site_of_files: MoodleURL | None) -> None:
     "In the write of the login, so that neither of the two is saved without the other"
     if login.moved_from is not None:
         session.config.set_property('moodle_moved_from', login.moved_from.url_for_links)
@@ -220,7 +247,6 @@ def _note_move(session: Session, login: CheckedLogin) -> None:
         if noted_site is None or not _has_only_another_spelling(session, noted_site, login):
             session.config.remove_property('moodle_moved_from')
     elif _has_only_another_spelling(session, saved_site, login):
-        site_of_files = _find_site_of_files(session, saved_site)
         if site_of_files.url_for_links == login.site.url_for_links:
             site_of_files = saved_site
         session.config.set_property('moodle_moved_from', site_of_files.url_for_links)
@@ -235,15 +261,30 @@ def _has_only_another_spelling(session: Session, site: MoodleURL, login: Checked
     )
 
 
-def _has_permissions_of_somebody_else(session: Session, login: CheckedLogin) -> bool:
-    "Also if nobody knows whose they are. Before the first login, they are of the user who logs in now."
+def _read_saved_account(session: Session) -> dict:
+    "With everything that decides whether its permissions stay"
+    return session.config.get_properties(
+        (
+            'moodle_domain',
+            'moodle_path',
+            'use_http',
+            'token',
+            'userid',
+            'moodle_moved_from',
+            'send_token_unencrypted_to',
+        )
+    )
+
+
+def _has_permissions(session: Session) -> bool:
+    "Of somebody who was logged in. Before the first login, they are of the user who logs in now."
     has_permissions = (
         session.config.get_property_or('send_token_unencrypted_to') or session.opts.send_token_unencrypted_to
     )
     was_somebody_logged_in = any(
         session.config.get_property_or(name) is not None for name in ('moodle_domain', 'token', 'userid')
     )
-    return bool(has_permissions) and was_somebody_logged_in and _is_of_the_same_account(session, login) is not True
+    return bool(has_permissions) and was_somebody_logged_in
 
 
 def _find_moodles_of_another_account(session: Session, login: CheckedLogin) -> tuple[MoodleURL, ...]:
@@ -263,9 +304,24 @@ def _find_moodles_of_another_account(session: Session, login: CheckedLogin) -> t
     return saved_site, login.site
 
 
-def _remove_cookies(session: Session, moodles: tuple[MoodleURL, ...]) -> None:
-    # In a copy, config.json can still name the first folder, and its login stays.
-    folder = str(find_misc_files_folder(session))
+class _CookieFolder:
+    "In a copy, config.json can still name the first folder, and its login stays. Only the database can tell that."
+
+    def __init__(self, session: Session):
+        self._session = session
+        self._setting = self._read_setting()
+        self._folder = str(find_misc_files_folder(session))
+
+    def path(self) -> str:
+        "Without the database, so that it can be used in a write of the config"
+        is_changed = self._read_setting() != self._setting
+        return str(self._session.config.get_misc_files_path()) if is_changed else self._folder
+
+    def _read_setting(self) -> Any:
+        return self._session.config.get_property_or('misc_files_path')
+
+
+def _remove_cookies(folder: str, moodles: tuple[MoodleURL, ...]) -> None:
     for moodle in moodles:
         remove_cookies_of(moodle, folder)
 
@@ -276,7 +332,7 @@ def _remove_late_cookies(session: Session, moodles: tuple[MoodleURL, ...]) -> No
     later, it removes itself, see CookieHandler.
     """
     try:
-        _remove_cookies(session, moodles)
+        _remove_cookies(str(find_misc_files_folder(session)), moodles)
     except OSError as error:
         logging.error('Cookies of the login before could not be removed: %s', describe_error(error))
 
@@ -318,17 +374,20 @@ def log_out(session: Session) -> bool:
     @return: False if nobody was logged in. Cookies that a run left behind when it was killed are removed also then.
     @raise OSError: The login is still complete.
     """
-    try:
-        moodles = (session.config.get_moodle_URL(),)
-    except ValueError:
-        moodles = ()
-    if not session.config.get_property_or('token'):
-        _remove_late_cookies(session, moodles)
-        return False
-    _remove_cookies(session, moodles)
-    session.config.remove_login()
+    cookie_folder = _CookieFolder(session)
+    with session.config.in_one_write(may_replace_damaged_file=True):
+        try:
+            moodles = (session.config.get_moodle_URL(),)
+        except ValueError:
+            moodles = ()
+        was_logged_in = bool(session.config.get_property_or('token'))
+        if was_logged_in:
+            _remove_cookies(cookie_folder.path(), moodles)
+            session.config.remove_login()
+    # The next login must not go on with a weaker check of the connection that is withdrawn in the file.
+    use_saved_run_options(session.opts, session.config)
     _remove_late_cookies(session, moodles)
-    return True
+    return was_logged_in
 
 
 def _check_site(site: MoodleURL) -> None:

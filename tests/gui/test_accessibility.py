@@ -135,6 +135,7 @@ TAB_ORDER_OF_PAGES = {
         'download_descriptions',
         'download_links_in_descriptions',
         'download_books',
+        'download_ims_packages',
         'download_linked_files',
         'download_also_with_cookie',
         'download_calendars',

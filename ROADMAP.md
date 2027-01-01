@@ -17,7 +17,7 @@ use from their phone.
 
 | | Value | Kind |
 |---|---|---|
-| Content breadth | ~41 % (19 of 61 kinds done, 12 partial; the list grew by 16 kinds in T-000) | measured: [coverage.md](docs/coverage.md) |
+| Content breadth | ~43 % (20 of 61 kinds done, 13 partial; the list grew by 16 kinds in T-000) | measured: [coverage.md](docs/coverage.md) |
 | Verified by tests | 4 of 61 kinds | measured: fake Moodle tests |
 | Sync speed | 50 courses, 2000 files: first sync 44.5 s, repeated sync 1.2 s with 50 ms latency (a full rescan, 161 calls) | measured: `scripts/bench_sync.py`, 2026-10-23 |
 | Front ends | CLI (interactive setup), GUI (login, courses, download, settings, notifications), MCP planned | |

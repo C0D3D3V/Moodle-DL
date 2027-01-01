@@ -94,8 +94,7 @@ def follow_moved_moodle(session: Session) -> bool:
     """
     old = find_noted_address(session.config)
     if old is None:
-        if session.config.get_property_or('moodle_moved_from') is not None:
-            session.config.remove_property('moodle_moved_from')
+        _forget_unusable_address(session.config)
         return False
     new = session.config.get_moodle_URL()
     change = AddressChange(old, new)
@@ -113,16 +112,27 @@ def follow_moved_moodle(session: Session) -> bool:
     return copy is not None
 
 
+def _forget_unusable_address(config: ConfigHelper) -> None:
+    def is_noted() -> bool:
+        return config.get_property_or('moodle_moved_from') is not None and find_noted_address(config) is None
+
+    if is_noted():
+        with config.in_one_write():
+            # Another program can have noted a usable one in the meantime.
+            if is_noted():
+                config.remove_property('moodle_moved_from')
+
+
 def _finish(session: Session, change: AddressChange) -> None:
     config = session.config
     try:
         # The user can have logged in again in the meantime.
         session.load_config()
-        site = config.get_moodle_URL()
-        is_still_noted = find_noted_address(config) == change.old
-        if not is_still_noted and not is_same_moodle(site, change.old):
-            return
         with config.in_one_write():
+            site = config.get_moodle_URL()
+            is_still_noted = find_noted_address(config) == change.old
+            if not is_still_noted and not is_same_moodle(site, change.old):
+                return
             skipped = config.get_always_skip_files()
             changed = [_change_skipped_link(entry, change) for entry in skipped]
             if changed != skipped:

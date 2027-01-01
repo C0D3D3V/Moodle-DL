@@ -29,9 +29,11 @@ parameter or a field, and update the page when you do.
 - [Databases](databases.md)
 - [Folders](folders.md)
 - [Forums](forums.md)
+- [IMS content packages](ims-packages.md)
 - [Lessons](lessons.md)
 - [LTI](lti.md)
 - [Pages](pages.md)
+- [PDF annotator (plugin)](pdfannotator.md)
 - [Quizzes](quizzes.md)
 - [Workshops](workshops.md)
 

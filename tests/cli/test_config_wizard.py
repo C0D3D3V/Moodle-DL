@@ -5,10 +5,14 @@ import json
 import pytest
 import readchar
 
+from moodle_dl import cli
 from moodle_dl.cli.config_wizard import ConfigWizard
 from moodle_dl.cli.prompts import Cutie
-from moodle_dl.config import default_options_of_course, own_name_from
-from moodle_dl.types import OPEN_ATTEMPTS_WARNING, VIEW_LOGGING_WARNING
+from moodle_dl.config import ConfigHelper, default_options_of_course, own_name_from, view_logging_option
+from moodle_dl.file_naming import NAMING_IN_LISTS
+from moodle_dl.types import OPEN_ATTEMPTS_WARNING, VIEW_LOGGING_MODS, VIEW_LOGGING_WARNING, Course
+from tests.config_on_disk import saved_in
+from tests.conftest import make_opts
 from tests.fake_moodle import section
 
 ENTER, SPACE, UP, DOWN = readchar.key.ENTER, readchar.key.SPACE, readchar.key.UP, readchar.key.DOWN
@@ -74,6 +78,23 @@ def test_unreached_lesson_pages_are_only_asked_for_with_lessons(
     assert [default for _, default in questions] == [False] * (2 if wants_lessons else 1)
     assert saved.get('download_all_lesson_pages', False) is wants_lessons
     assert ('stopped at page 4' in capsys.readouterr().out) is wants_lessons
+
+
+def test_website_packages_are_suggested_and_can_be_refused(configured, workdir, monkeypatch):
+    defaults = []
+
+    def refuse(_question, default_is_yes):
+        defaults.append(default_is_yes)
+        return False
+
+    monkeypatch.setattr(Cutie, 'prompt_yes_or_no', refuse)
+    wizard = ConfigWizard(*configured)
+
+    wizard._select_should_download_ims_packages()
+    wizard._select_should_download_ims_packages()
+
+    assert defaults == [True, False]
+    assert json.loads((workdir / 'config.json').read_text(encoding='utf-8'))['download_ims_packages'] is False
 
 
 @pytest.mark.parametrize('wants_quizzes', [True, False])
@@ -379,6 +400,43 @@ def test_all_visible_courses_are_added_except_those_of_the_user(
     assert saved['options_of_courses'] == {'103': default_options_of_course('Course 103')}
 
 
+def test_adding_all_visible_courses_keeps_what_the_window_saves_meanwhile(
+    configured, two_courses, fake_moodle, workdir, monkeypatch
+):
+    config, opts = configured
+    courses = [{'id': number, 'fullname': f'Course {number}', 'visible': 1} for number in (101, 103)]
+    fake_moodle.ws['core_course_get_courses_by_field'] = {'courses': courses}
+    window = ConfigHelper(opts)
+    window.load()
+
+    def save_in_the_window(*_, **__) -> bool:
+        window.add_public_course(7, 'Seven')
+        window.update_options_of_course(101, {'overwrite_name_with': 'Mine'})
+        return True
+
+    monkeypatch.setattr(Cutie, 'prompt_yes_or_no', save_in_the_window)
+
+    ConfigWizard(config, opts).interactively_add_all_visible_courses()
+
+    saved = json.loads((workdir / 'config.json').read_text(encoding='utf-8'))
+    assert saved['download_public_course_ids'] == [7, 103]
+    assert saved['options_of_courses']['101'] == {'overwrite_name_with': 'Mine'}
+
+
+def test_a_new_configuration_begins_without_the_old_settings(workdir, monkeypatch):
+    path = workdir / 'config.json'
+    path.write_text('{"token": "old", "download_forums": true}', encoding='utf-8')
+    monkeypatch.setattr(Cutie, 'prompt_yes_or_no', lambda question, **_: 'additional' not in question)
+    monkeypatch.setattr('builtins.input', lambda *_: 'https://key@sentry.example/1')
+    monkeypatch.setattr(cli.NotificationsWizard, 'interactively_configure_all_services', lambda _wizard: None)
+    monkeypatch.setattr(cli.MoodleWizard, 'interactively_acquire_token', lambda _wizard: None)
+    opts = make_opts(workdir, '--init')
+
+    cli.init_config(ConfigHelper(opts), opts)
+
+    assert json.loads(path.read_text(encoding='utf-8')) == {'sentry_dsn': 'https://key@sentry.example/1'}
+
+
 @pytest.mark.parametrize('options', [{}, {'ffmpeg_location': '/opt/ffmpeg'}])
 def test_ffmpeg_is_named_only_if_there_is_none(configured, tmp_path, monkeypatch, capsys, options):
     monkeypatch.setenv('PATH', str(tmp_path))
@@ -420,3 +478,169 @@ def test_the_choice_for_one_course_says_that_it_needs_quizzes(configured, capsys
     ConfigWizard(config, opts)._ask_for_open_attempts_of(None)
 
     assert ('downloads no quizzes at the moment' in capsys.readouterr().out) is not has_quizzes
+
+
+# Another program saves while a question waits for its answer
+
+
+def make_course(course_id: int, fullname: str) -> Course:
+    return Course(course_id, fullname, naming=NAMING_IN_LISTS)
+
+
+@pytest.fixture
+def window(configured):
+    window = ConfigHelper(configured[1])
+    window.load()
+    return window
+
+
+@pytest.fixture
+def answer_with(monkeypatch):
+    "Enter keeps the default. The actions run during the question that has this text."
+
+    def prepare(actions: dict, other_answers: tuple[str, ...] = ()) -> None:
+        def answer(question, default_is_yes, **_names_of_the_answers):
+            for text, action in actions.items():
+                if text in question:
+                    action()
+            return default_is_yes is not any(text in question for text in other_answers)
+
+        monkeypatch.setattr(Cutie, 'prompt_yes_or_no', answer)
+        monkeypatch.setattr(Cutie, 'select', lambda options, selected_index=0: selected_index)
+
+    return prepare
+
+
+def test_options_of_a_course_that_the_window_saves_during_the_questions_stay(configured, window, workdir, answer_with):
+    of_the_window = {'overwrite_name_with': 'Mine', 'excluded_sections': [5]}
+    change = {'directory structure': lambda: window.update_options_of_course(101, of_the_window)}
+    answer_with(change, other_answers=('directory structure',))
+
+    ConfigWizard(*configured)._change_settings_of(make_course(101, 'Linear Algebra'))
+
+    options = saved_in(workdir / 'config.json')['options_of_courses']['101']
+    assert options == {**of_the_window, 'create_directory_structure': False}
+
+
+def test_ticks_of_sections_join_those_of_the_window(configured, window, workdir, fake_moodle, answer_with, monkeypatch):
+    fake_moodle.add_course(101, 'Linear Algebra', [section(21, 'Week 1', []), section(22, 'Week 2', [])])
+    answer_with({}, other_answers=('exclude individual sections',))
+
+    def untick_the_first(options, ticked_indices):
+        window.update_options_of_course(101, {'excluded_sections': [22, 99]})
+        return [index for index in ticked_indices if index != 0]
+
+    monkeypatch.setattr(Cutie, 'select_multiple', untick_the_first)
+
+    ConfigWizard(*configured)._change_settings_of(make_course(101, 'Linear Algebra'))
+
+    assert saved_in(workdir / 'config.json')['options_of_courses']['101']['excluded_sections'] == [22, 99, 21]
+
+
+def test_views_that_were_withdrawn_during_the_questions_stay_withdrawn(configured, window, workdir, answer_with):
+    config, _ = configured
+    keys = [view_logging_option(mod) for mod in VIEW_LOGGING_MODS]
+    for key in keys:
+        config.set_property(key, True)
+
+    def withdraw():
+        for key in keys:
+            window.set_property(key, False)
+
+    first_question = next(iter(VIEW_LOGGING_MODS.values()))
+    answer_with({first_question: withdraw})
+
+    ConfigWizard(*configured)._select_mods_that_log_a_view()
+
+    saved = saved_in(workdir / 'config.json')
+    assert [saved[key] for key in keys] == [False] * len(keys)
+
+
+def test_website_packages_that_the_window_switched_off_during_the_question_stay_off(
+    configured, window, workdir, answer_with
+):
+    answer_with({'website packages': lambda: window.set_property('download_ims_packages', False)})
+
+    ConfigWizard(*configured)._select_should_download_ims_packages()
+
+    assert saved_in(workdir / 'config.json')['download_ims_packages'] is False
+
+
+def test_the_choice_of_courses_keeps_what_the_window_changed(
+    configured, two_courses, window, workdir, answer_with, monkeypatch
+):
+    answer_with({})
+
+    def leave_out_the_second(options, ticked_indices):
+        window.save_chosen_courses([101, 102], [102], 'blacklist')
+        return [*ticked_indices, 1]
+
+    monkeypatch.setattr(Cutie, 'select_multiple', leave_out_the_second)
+    courses = [make_course(101, 'Linear Algebra'), make_course(102, 'Analysis')]
+
+    ConfigWizard(*configured)._select_courses_to_download(courses)
+
+    assert saved_in(workdir / 'config.json')['dont_download_course_ids'] == [101, 102]
+
+
+def test_enter_replaces_a_choice_of_courses_that_nobody_can_read(configured, workdir, answer_with, monkeypatch):
+    config, _ = configured
+    config.set_property('course_filter_mode', 'Whitelist')
+    answer_with({})
+    monkeypatch.setattr(Cutie, 'select_multiple', lambda options, ticked_indices: ticked_indices)
+
+    ConfigWizard(*configured)._select_courses_to_download([make_course(101, 'Linear Algebra')])
+
+    assert config.is_choice_of_courses_readable()
+    assert saved_in(workdir / 'config.json')['course_filter_mode'] == 'blacklist'
+
+
+def test_enter_keeps_a_choice_of_courses_that_the_window_repaired(
+    configured, two_courses, window, workdir, answer_with, monkeypatch
+):
+    config, _ = configured
+    config.set_property('course_filter_mode', 'Whitelist')
+    answer_with({})
+
+    def repair_and_press_enter(options, ticked_indices):
+        window.save_chosen_courses([101, 102], [101], 'whitelist')
+        return ticked_indices
+
+    monkeypatch.setattr(Cutie, 'select_multiple', repair_and_press_enter)
+    courses = [make_course(101, 'Linear Algebra'), make_course(102, 'Analysis')]
+
+    ConfigWizard(*configured)._select_courses_to_download(courses)
+
+    saved = saved_in(workdir / 'config.json')
+    assert (saved['course_filter_mode'], saved['download_course_ids']) == ('whitelist', [101])
+
+
+@pytest.mark.parametrize(
+    ('key', 'ask', 'question', 'next_question'),
+    [
+        (
+            'download_quizzes',
+            ConfigWizard._select_should_download_quizzes,
+            'quizzes of your courses',
+            'attempts that are still open',
+        ),
+        (
+            'download_lessons',
+            ConfigWizard._select_should_download_lessons,
+            'lessons of your courses',
+            'pages you have not reached',
+        ),
+    ],
+)
+def test_nothing_more_is_asked_about_what_the_window_switched_off(
+    configured, window, workdir, answer_with, key, ask, question, next_question
+):
+    config, _ = configured
+    config.set_property(key, True)
+    asked = []
+    answer_with({question: lambda: window.set_property(key, False), next_question: lambda: asked.append(True)})
+
+    ask(ConfigWizard(*configured))
+
+    assert saved_in(workdir / 'config.json')[key] is False
+    assert asked == []

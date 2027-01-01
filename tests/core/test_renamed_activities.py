@@ -10,6 +10,7 @@ from moodle_dl.database import StateRecorder
 from moodle_dl.downloader.task import Task
 from moodle_dl.notifications.news import State, collect_news
 from tests.conftest import changed_files, load_configured, run_cli, sync
+from tests.core.test_ims_packages import PAGES, links_in, package, pages_behind_links, set_intro
 from tests.core.test_moved_files import (
     MODIFIED,
     assert_next_syncs_do_nothing,
@@ -39,6 +40,12 @@ OPTIONS = {
 } | {'write_link': True}
 
 
+PACKAGE_ENTRY = {
+    'title': 'Start',
+    'href': 'shared/launchpage.html',
+    'level': 0,
+    'subitems': [{'title': 'Part 1', 'href': 'lessons/part%201.html', 'level': 1, 'subitems': []}],
+}
 SHEET_KEY = '101::501::assign_file::/::sheet.pdf'
 
 
@@ -192,6 +199,13 @@ class Course:
         ]
         return {'id': module_id, 'name': name, 'modname': 'book', 'contents': contents}
 
+    package_pages = PAGES
+
+    def package(self, module_id, name):
+        set_intro(self.site, '<p>Read it</p>', module_id=module_id)
+        modified = MODIFIED + self.revision
+        return package(self.site, self.package_pages, [PACKAGE_ENTRY], self.revision, modified, module_id, name)
+
     def database(self, module_id, name):
         self.site.ws['mod_data_get_databases_by_courses'] = {
             'databases': [{'id': 1, 'coursemodule': module_id, 'course': 101, 'name': name, 'intro': '<p>Data</p>'}]
@@ -299,6 +313,7 @@ def assert_entries_fit_the_disk(configured, workdir):
         ('folder', 502, 3),
         ('page', 503, 3),
         ('book', 504, 3),
+        ('package', 501, 5),
         ('database', 505, 2),
         ('workshop', 506, 3),
         ('quiz', 602, 3),
@@ -425,7 +440,7 @@ def test_changed_file_takes_its_old_version_to_the_new_folder(configured, fake_m
     assert_next_syncs_do_nothing(*configured, fake_moodle)
 
 
-def test_package_that_is_renamed_and_uploaded_again_is_complete_in_the_new_folder(
+def test_book_that_is_renamed_and_changed_at_once_is_complete_in_the_new_folder(
     configured, fake_moodle, course, workdir
 ):
     course.add(504, course.book)
@@ -446,6 +461,50 @@ def test_package_that_is_renamed_and_uploaded_again_is_complete_in_the_new_folde
     assert b'edition 2' in on_disk['Week 1/Renamed/7/index.html']
     assert on_disk['Week 1/Renamed/Table of Contents.html'] == table
     assert_next_syncs_do_nothing(*configured, fake_moodle)
+
+
+def assert_links_of_package_work(folder):
+    start, part = (folder / path for path in ('shared/launchpage.html', 'lessons/part 1.html'))
+    assert links_in(folder / 'Table of Contents.html') == ['shared/launchpage.html', 'lessons/part%201.html']
+    assert pages_behind_links(folder / 'Table of Contents.html') == [start.read_bytes(), part.read_bytes()]
+    assert pages_behind_links(start) == [part.read_bytes()]
+
+
+def test_links_in_a_renamed_package_still_work(configured, fake_moodle, course, workdir):
+    course.add(501, course.package)
+    sync(*configured)
+
+    assert_rename_moves_all(configured, fake_moodle, workdir, lambda: course.rename(501, 'Renamed'))
+
+    assert_links_of_package_work(workdir / 'Linear Algebra/Week 1/Renamed')
+
+
+def test_package_that_is_renamed_and_uploaded_again_is_complete_in_the_new_folder(
+    configured, fake_moodle, course, workdir
+):
+    course.add(501, course.package)
+    sync(*configured)
+    before = files_on_disk(workdir)
+    fake_moodle.downloads.clear()
+
+    # Each upload gives all pages another address and time, so they count as changed, unlike the table and the intro.
+    course.revision = 2
+    course.package_pages = {**PAGES, 'lessons/part 1.html': b'<h1>Part 1, corrected</h1>'}
+    course.rename(501, 'Renamed')
+    _, failed = sync(*configured)
+
+    assert failed == []
+    on_disk = files_on_disk(workdir)
+    assert all(path.startswith('Week 1/Renamed/') for path in on_disk)
+    current = {path: content for path, content in on_disk.items() if '_old' not in path}
+    corrected = {'Week 1/Renamed/lessons/part 1.html': b'<h1>Part 1, corrected</h1>'}
+    moved = {path.replace('Essay', 'Renamed'): content for path, content in before.items()}
+    assert current == {**moved, **corrected}
+    assert on_disk['Week 1/Renamed/lessons/part 1_old.html'] == PAGES['lessons/part 1.html']
+    assert len(fake_moodle.downloads) == len(PAGES) - 1
+    assert_links_of_package_work(workdir / 'Linear Algebra/Week 1/Renamed')
+    assert_next_syncs_do_nothing(*configured, fake_moodle)
+    assert_entries_fit_the_disk(configured, workdir)
 
 
 def test_two_activities_that_swap_names_keep_their_contents_apart(configured, fake_moodle, course, workdir):
@@ -830,6 +889,7 @@ KINDS_WITH_A_FOLDER = {
     505: 'database',
     506: 'workshop',
     507: 'lesson',
+    508: 'package',
     602: 'quiz',
 }
 

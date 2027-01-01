@@ -12,6 +12,8 @@ Section 1 describes the code as it is. Section 2 describes where it is going; ti
 moodle_dl/
   types.py, utils.py      L0  data classes (File, Course, MoodleURL, MoodleDlOpts, TaskStatus...), path and SSL helpers
   config.py               L0  ConfigHelper: config.json as an untyped dict behind getters
+  config_file.py          L0  reads config.json, lets only one program save at a time, keeps copies of damaged files
+  shown_settings.py       L0  what a page showed, so that it saves only what the user changed in it
   private_file.py         L0  writes config.json and its copies: private, and replaced in one step if possible
   config_migrations.py    L0  moves renamed config keys to their current place when config.json is loaded
   run_options.py          L0  parallelism, TLS and verbosity: command line flag, then config.json, then default
@@ -64,8 +66,9 @@ moodle_dl/
     cookie_handler.py         autologin key -> MoodleSession cookie for cookie only content
     event_pages.py            the page of a calendar event, in the language of the user
     site_time_zone.py         the time zone of the Moodle, for the times of events
+    contents_list.py          reads and builds the table of contents that Moodle sends as JSON text
     mods/                     one class per activity type (assign, book, calendar, data, folder,
-                              forum, lesson, page, quiz, workshop), listed in mods/__init__.py
+                              forum, imscp, lesson, page, quiz, workshop), listed in mods/__init__.py
     course_sections.py        checks the sections of a course: refuses the answer if a place is missing, leaves out an odd text, name or folder
     subsections.py            finds the section in which a subsection lies
     texts_in_flat_courses.py  without folders for sections, a text stays at its place when its section gets another name
@@ -235,6 +238,28 @@ scan, and refuses an outdated plan (`OutdatedPlanError`), so that no file arrive
   do not always see the locks of each other. Containers on the same Linux system do.
 - An older version of Moodle-DL refuses to run beside a newer one, but not the other way round, because it only creates the file.
 
+**Two programs save in one `config.json`.** The window can be open for days while the command line, a second window or an editor
+changes the file. So `ConfigHelper.in_one_write()` works with what is in the file now and not with what the program knows from before:
+
+- It locks `config.json.lock`, reads the file, runs the block, looks once more whether an editor has changed the file, and writes. Only the keys
+  that the block changed are replaced. Whoever adds to a list or an object has to read it inside the block. `set_property()` is such a block too.
+- The block must not wait for anything: no request to a Moodle, no question to the user, no look into the database, which a run can keep busy for seconds. Who needs this lock can already hold the lock of the run, but never
+  takes the lock of the run while holding this one.
+- A page has old values in its fields. It notes what it showed (`ShownSettings`). A field that the user left alone replaces no value that
+  another program has changed. If both changed it, the user who saves now wins. Two things are finer: ticks of courses and sections count one by one, and
+  a server without encryption that somebody took out stays out. One thing is coarser: the fields of a channel that form its login count as one value,
+  so that a new password never gets to the server of somebody else. The questions of the wizard (`--config`) work like the fields of a page.
+- If the file is damaged or can not be opened, nothing is written, and the page shows the reason. Only a program that could never read the file, a log out and a login replace a damaged one
+  (`may_replace_damaged_file`), because the window advises to log in again. They keep a copy (`config.json.broken`) and write the known settings without
+  the permissions that somebody may have withdrawn in the damaged file (`_PERMISSIONS`): servers without encryption, weaker checks of the connection,
+  downloads that log a view, and open quiz attempts. After each log out, and before and after each login, the running program checks connections as the file says now. While the file
+  is damaged, the page Login uses a weaker check only if a flag asks for it.
+- A file that is missing is read again for a moment, because many editors take the old one away first. After that it is written again with all known settings.
+- If no lock is possible (a folder that is write protected, a drive without locks), the save runs without one. Then two saves in the same few milliseconds can still lose one.
+  A lock file that a killed program left on a drive without locks is removed after 2 seconds. Who finds that another program was faster with that waits once more. If another program holds the lock for so long, the save fails.
+  If the lock file can not be removed or belongs to another user, only the first save of a program waits for it.
+- What a save took over from others still counts as a change for the next `load()`, so the page Download notices that its scan is outdated.
+
 **Start with a double click.** The program of a package for the double click calls `start_window_program()` in `main.py`. Without `--path` its options
 have no folder (`opts.path` is None). Only then `gui/desktop_window.py` takes the place of the `MainWindow`: it asks once for the folder, remembers it
 in the settings of the GUI (`gui/folder_memory.py`, not in `config.json`) and can switch to another one. With `--path`, and for `moodle-dl --gui`, nothing is
@@ -274,6 +299,7 @@ name) gives it away. `follow()` corrects config.json first and then the paths in
 the next start corrects the rest or asks again. The schema stays, so older versions read the database as before.
 
 - Clear: no file is also in the old place, and at least half of the current files with an old path are here.
+- An answer counts only as long as config.json names the same folders as in the question (`Move.saved_folders`). Otherwise the question comes again.
 - Files in two places: the window asks and does not scan without an answer, because a download could rename or move files in the other folder. The command line asks in a
   terminal. Without one (cron) it ends with an error, changes nothing and tells the channels.
 - Fewer than half of the files are here: a question too. If a missing file still lies in the old folder, and that folder has a config.json, it counts as two places. "Not now" and cron go on without a change, except if config.json still names the old folder.
@@ -425,6 +451,18 @@ goes on in the normal browser.
   the kind is switched off, or the filters for file types, sizes and cookies leave them out. For an activity with an option of its own, `MoodleMod.is_switched_off()` says which of its saved files need the option.
 - **Skipped files** (`core/skipping.py`): a file that Moodle lists only once is noted before it is skipped, otherwise no later scan would offer it. An
   older entry in `always_skip_files` has no type, and a description and a file can share it, so restoring removes it only if the file has no entry of its own.
+- **IMS content packages** (`mods/imscp.py`) come from the course page, and the function of the activity only adds the intro. So a refusal of it, or a damaged
+  answer, costs only the intro. If the Moodle does not have the function at all, the text on the course page takes its place. After any other refusal it does not: the two texts differ a
+  little, so the intro would count as changed twice.
+  That one call is only made with `download_ims_packages` (on by default) and an option that shows something of the intro: `download_descriptions` or `download_links_in_descriptions`.
+  So the default config needs no call for packages. Without the call, the saved intro and its files are an unread part and do not count as deleted.
+  The table of contents gets the addresses on Moodle, and `LocalLinks` points them to the files. Its hash has the paths in the package instead of the addresses, because each
+  upload of the package changes the addresses. So it is saved again if a title, the order or the target of a link changes, also if a target
+  is added to or missing in the list of files. A new name of the package moves its files and the table of contents together, so the links between them stay. The heading in the table of
+  contents keeps the old name until the table changes itself.
+  The revision in the address belongs to the file, because each one can have another content. Moodle only has the current one, so a copy also stands for the addresses with an older revision, but never for
+  one with a newer revision (`PluginFile.is_at_least_as_new_as()`). `LocalLinks` and `embedded_files.py` use this rule.
+- **Plugins are not asked for with `core_files_get_files`.** It lists the files of an activity only for teachers ([pdfannotator.md](moodle-api/pdfannotator.md)).
 - **Forums** (`mods/forum.py`): a normal sync reads the list of discussions until one that lacks nothing was at its place before the last saved post.
   The time of the last saved post alone does not tell where the news end, because pinned and starred discussions come first in every order. Skipping
   the pinned ones is not enough: scheduled discussions and posts that are written during a run would be missed.
@@ -520,7 +558,8 @@ exactly this function of the Moodle fails.
 A login of another account and `log_out()` remove the cookies that a browser would send to this Moodle
 (`moodle/cookie_file.py`), and nothing else in `Cookies.txt`. At the same name with or without `www.` only the cookies that
 Moodle itself sets go, because another website can be there. If nobody knows whose the old login was, it counts as another
-account. The order is: cookies, config, cookies once more. A run in another thread or program writes its cookies first and
+account. The order is: cookies, config, cookies once more. The first two are done in one `in_one_write()`, so they belong to the login that is in the file
+at that moment, also if another program has just logged in. A run in another thread or program writes its cookies first and
 then looks at the config on the disk. If its login is no longer there, it removes them. So whoever is last finds them, and
 nobody has to wait. If the cookies can not be removed, the config stays as it was. If only the second removal fails, the log
 says so, and another `log_out()` tries it again, also if nobody is logged in any more.

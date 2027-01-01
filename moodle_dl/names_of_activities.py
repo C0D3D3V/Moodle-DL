@@ -6,7 +6,18 @@ from copy import copy
 from moodle_dl.file_naming import FileNaming
 from moodle_dl.types import Course, File
 
-MODULES_WITH_OWN_FOLDER = ('assign', 'book', 'data', 'folder', 'forum', 'lesson', 'page', 'quiz', 'workshop')
+MODULES_WITH_OWN_FOLDER = (
+    'assign',
+    'book',
+    'data',
+    'folder',
+    'forum',
+    'imscp',
+    'lesson',
+    'page',
+    'quiz',
+    'workshop',
+)
 
 # A restricted name has underscores and no brackets.
 _ATTEMPT = re.compile(r'attempt[ _](\d+)[ _](\w+?)\)?$')

@@ -20,6 +20,7 @@ def init_config(config: ConfigHelper, opts: MoodleDlOpts):
 
         if not do_override_input:
             sys.exit(0)
+        config.begin_anew()
 
     NotificationsWizard(config, opts).interactively_configure_all_services()
 
