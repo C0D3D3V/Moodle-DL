@@ -196,7 +196,7 @@ class History:
             assert mark in found or mark in self.deleted, 'missing'
 
     def check_places(self):
-        entries = changed_files(StateRecorder(*self.configured).get_stored_files())
+        entries = StateRecorder(*self.configured).get_current_entries()
         # The path of a deleted file is free, so a later entry can have the file there.
         entry_at = {entry.saved_to: entry for entry in sorted(entries, key=lambda entry: entry.file_id)}
         found = self.find_marks()
@@ -205,7 +205,7 @@ class History:
                 assert any(str(path) in entry_at for path in found[mark]), f'unknown to the database: {mark}'
         for path, entry in entry_at.items():
             activity = self.activities[entry.module_id]
-            if path and Path(path).is_file():
+            if not entry.deleted and Path(path).is_file():
                 name = FileNaming(False).to_valid_name(activity['name'], is_file=False)
                 assert Path(path).is_relative_to(self.root / activity['week'] / name), f'wrong folder: {path}'
 
