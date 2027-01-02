@@ -21,7 +21,7 @@ from tests.core.test_moved_files import (
 )
 from tests.core.test_remembered_answers import set_lesson
 from tests.fake_forum import PDF, Forum
-from tests.fake_moodle import section
+from tests.fake_moodle import moodle_error, section
 from tests.fake_quiz import add_quiz, answered_question, attempt
 
 OPTIONS = {
@@ -716,6 +716,36 @@ def test_post_that_did_not_arrive_before_the_rename_goes_to_the_new_folder(confi
     on_disk = files_on_disk(workdir)
     assert all(path.startswith('Week 1/Answers/') for path in on_disk)
     assert '2.pdf' in {Path(path).name for path in on_disk}
+    assert_next_syncs_do_nothing(*configured, fake_moodle)
+
+
+@pytest.mark.parametrize('is_known', [False, True])
+@pytest.mark.parametrize('is_repaired_at_once', [False, True])
+def test_skipped_discussion_arrives_once_in_the_new_folder(
+    configured, fake_moodle, forum, workdir, is_known, is_repaired_at_once
+):
+    read = fake_moodle.ws['mod_forum_get_discussion_posts']
+    if is_known:
+        sync(*configured)
+        forum.add_reply(2, 50, MODIFIED + 1000)
+    fake_moodle.ws['mod_forum_get_discussion_posts'] = lambda form: (
+        moodle_error('codingerror', 'Coding error detected') if form['discussionid'] == '2' else read(form)
+    )
+    sync(*configured)
+    new_files = {'[50] Unknown response to [2].md'} if is_known else {'[2] Unknown.md', '2.pdf', '2.png'}
+    assert not new_files & {Path(path).name for path in files_on_disk(workdir)}
+
+    rename_forum(fake_moodle, 'Answers')
+    if not is_repaired_at_once:
+        sync(*configured)
+    fake_moodle.ws['mod_forum_get_discussion_posts'] = read
+    _, failed = sync(*configured)
+
+    assert failed == []
+    on_disk = files_on_disk(workdir)
+    assert all(path.startswith('Week 1/Answers/') for path in on_disk)
+    assert len(on_disk) == 1 + 3 * len(forum.subjects) + is_known
+    assert new_files <= {Path(path).name for path in on_disk}
     assert_next_syncs_do_nothing(*configured, fake_moodle)
 
 
