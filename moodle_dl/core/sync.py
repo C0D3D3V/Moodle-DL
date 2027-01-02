@@ -20,9 +20,11 @@ from moodle_dl.core.session import Session
 from moodle_dl.database import StateRecorder
 from moodle_dl.downloader.download_service import DownloadService
 from moodle_dl.downloader.fake_download_service import FakeDownloadService
+from moodle_dl.downloader.stored_paths import StoredPaths, complete_interrupted_moves
 from moodle_dl.downloader.task import Task
 from moodle_dl.error_text import describe_error
 from moodle_dl.moodle.always_skip import find_always_skipped_files
+from moodle_dl.moodle.core_handler import CoreHandler
 from moodle_dl.moodle.error_answers import REFUSED_ACCESS, UNKNOWN_TOKEN, MoodleErrorAnswer
 from moodle_dl.moodle.login_guard import LoggedOutError, LoginNeededError, RefusedFileError, RefusedRedirectError
 from moodle_dl.moodle.moodle_service import MoodleService, ScannedCourses
@@ -70,9 +72,21 @@ async def plan_sync(session: Session, control: RunControl, keep_always_skipped: 
         moodle = MoodleService(session.config, session.opts)
         async with moodle.recognising_expired_login_in_a_scan():
             connection = await wait_for_blocking_call(session.connect)
-            courses = await moodle.fetch_state(database, keep_always_skipped, connection)
+            courses = await find_changes(moodle, database, keep_always_skipped, connection)
     scanned_courses = remember_left_out_courses(database, moodle.scanned_courses)
     return SyncPlan(courses, database, database.get_state_of_current_files(), scanned_courses=scanned_courses)
+
+
+async def find_changes(
+    moodle: MoodleService,
+    database: StateRecorder,
+    keep_always_skipped: bool = False,
+    connection: tuple[CoreHandler, int] | None = None,
+) -> list[Course]:
+    "MoodleService.fetch_state() for the files as they are on the disk, also after a killed run"
+    complete_interrupted_moves(database)
+    changes = await moodle.fetch_state(database, keep_always_skipped, connection)
+    return StoredPaths(database).leave_out_waiting_moves(changes)
 
 
 def find_files_to_move(session: Session, plan: SyncPlan) -> tuple[File, ...]:

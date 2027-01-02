@@ -9,7 +9,9 @@ from functools import cached_property
 from urllib.parse import urlsplit
 
 from moodle_dl.config import ConfigHelper
+from moodle_dl.file_naming import NAMING_IN_LISTS
 from moodle_dl.moodle.pluginfile import EMBEDDED_FILE_TYPE
+from moodle_dl.names_of_activities import has_own_folder
 from moodle_dl.notifications.readable_text import read_text
 from moodle_dl.types import Course, File
 
@@ -164,6 +166,9 @@ def _describe_move(old_file: File, file: File) -> tuple[State, dict[str, str]]:
     if old_file.section_path != file.section_path:
         is_same_title = old_file.section_title == file.section_title
         return State.MOVED, {} if is_same_title else {'old_place': old_file.section_title}
+    is_in_other_folder = os.path.dirname(old_file.saved_to or '') != os.path.dirname(file.saved_to or '')
+    if old_file.module_name != file.module_name and has_own_folder(file) and is_in_other_folder:
+        return State.MOVED, {'old_place': NAMING_IN_LISTS.to_valid_name(old_file.module_name, is_file=False)}
     if old_file.content_filename != file.content_filename:
         return State.RENAMED, {'old_name': name_of_file(old_file)}
     return State.MOVED, {'old_place': os.path.basename(os.path.dirname(old_file.saved_to or ''))}

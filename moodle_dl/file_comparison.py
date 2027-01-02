@@ -3,8 +3,9 @@
 import re
 from collections.abc import Callable, Hashable
 
-from moodle_dl.file_naming import is_longer_cut_of
+from moodle_dl.file_naming import NAMING_IN_LISTS, FileNaming, is_longer_cut_of
 from moodle_dl.moodle.pluginfile import EMBEDDED_FILE_TYPE, parse_pluginfile_url
+from moodle_dl.names_of_activities import find_role, has_own_folder, is_other_name
 from moodle_dl.types import File
 from moodle_dl.utils import PathTools as PT
 
@@ -15,7 +16,13 @@ class _FilesAtSamePath:
     path, for example pictures of the intro and of the content. Then the address on Moodle tells which one it is.
     """
 
-    def __init__(self, stored_files: list[File], current_files: list[File], is_unread: Callable[[File], bool]):
+    def __init__(
+        self,
+        stored_files: list[File],
+        current_files: list[File],
+        is_unread: Callable[[File], bool],
+        naming: FileNaming,
+    ):
         moodle_paths = {id(file): _moodle_path(file) for file in [*stored_files, *current_files]}
         candidates_of = self._find_candidates(stored_files, current_files)
 
@@ -44,6 +51,8 @@ class _FilesAtSamePath:
                         found_moodle_paths.add(moodle_path)
                     break
 
+        self._replaced_ids = self._drop_all_but_one_entry_with_an_old_name(stored_files, naming)
+
         # Moodle can list a file twice. Then both belong to the entry.
         self._stored_current_files = {
             id(file)
@@ -53,6 +62,29 @@ class _FilesAtSamePath:
             if moodle_paths[id(file)] in (None, moodle_paths[id(found_file)])
         }
 
+    def _drop_all_but_one_entry_with_an_old_name(self, stored_files: list[File], naming: FileNaming) -> set[int]:
+        """
+        An archive can have a file once for each name that its activity had. Only one of them goes to the present name.
+        @return: The id() of the other entries with an old name, which stay where they are
+        """
+        entries_of_file: dict[int, list[File]] = {}
+        for stored_file in stored_files:
+            if (file := self.current_file_of(stored_file)) is not None:
+                entries_of_file.setdefault(id(file), []).append(stored_file)
+
+        replaced_ids = set()
+        for entries in entries_of_file.values():
+            if len(entries) < 2:
+                continue
+            file = self.current_file_of(entries[0])
+            outdated = [entry for entry in entries if _has_old_name_of_activity(file, entry, naming)]
+            if len(outdated) == len(entries):
+                outdated.remove(max(outdated, key=lambda entry: entry.file_id or 0))
+            replaced_ids.update(map(id, outdated))
+        for entry_id in replaced_ids:
+            del self._current_file_of[entry_id]
+        return replaced_ids
+
     @staticmethod
     def _find_candidates(stored_files: list[File], current_files: list[File]) -> dict[int, list[File]]:
         "@return: The current files at the path of each stored file, by the id() of the stored file."
@@ -60,6 +92,7 @@ class _FilesAtSamePath:
         # Only these can have a stored name that is another one, see files_have_same_path
         positions_of_cut_names: dict[str, list[int]] = {}
         positions_of_former_paths: dict[tuple, int] = {}
+        positions_of_roles: dict[tuple, int] = {}
         stored_paths = {
             (str(file.module_id), str(file.content_filepath), str(file.content_filename)) for file in stored_files
         }
@@ -73,6 +106,8 @@ class _FilesAtSamePath:
                 for name in file.former_filenames:
                     # An entry has only one successor.
                     positions_of_former_paths.setdefault((*path[:2], name), position)
+            for role in _find_roles(file):
+                positions_of_roles.setdefault((*path[:2], str(file.content_type), role), position)
 
         result = {}
         for stored_file in stored_files:
@@ -80,15 +115,24 @@ class _FilesAtSamePath:
             positions = {*positions_of_paths.get(path, []), *positions_of_cut_names.get(path[0], [])}
             if path not in positions_of_paths and path in positions_of_former_paths:
                 positions.add(positions_of_former_paths[path])
-            result[id(stored_file)] = [
+            candidates = [
                 current_files[position]
                 for position in sorted(positions)
                 if files_have_same_path(current_files[position], stored_file)
             ]
+            if not candidates and positions_of_roles:
+                position = positions_of_roles.get((*path[:2], str(stored_file.content_type), find_role(stored_file)))
+                if position is not None and files_have_same_path(current_files[position], stored_file):
+                    candidates = [current_files[position]]
+            result[id(stored_file)] = candidates
         return result
 
     def current_file_of(self, stored_file: File) -> File | None:
         return self._current_file_of.get(id(stored_file))
+
+    def is_replaced(self, stored_file: File) -> bool:
+        "Whether another entry of the same file has the present name of the activity, or is at least newer."
+        return id(stored_file) in self._replaced_ids
 
     def is_stored(self, current_file: File) -> bool:
         return id(current_file) in self._stored_current_files
@@ -176,14 +220,20 @@ class CourseComparison:
         stored_files: list[File],
         current_files: list[File],
         is_unread: Callable[[File], bool] = lambda _file: False,
+        naming: FileNaming = NAMING_IN_LISTS,
     ):
         "@param is_unread: Whether Moodle did not list the part of an activity that a stored file belongs to"
-        self._at_same_path = _FilesAtSamePath(stored_files, current_files, is_unread)
+        self._at_same_path = _FilesAtSamePath(stored_files, current_files, is_unread, naming)
         self._moved = _MovedFiles(
-            [file for file in stored_files if self._at_same_path.current_file_of(file) is None],
+            [
+                file
+                for file in stored_files
+                if self._at_same_path.current_file_of(file) is None and not self._at_same_path.is_replaced(file)
+            ],
             [file for file in current_files if not self._at_same_path.is_stored(file)],
             is_unread,
         )
+        self._texts = {_key(file.activity_key, file.content_filename) for file in current_files if is_intro(file)}
         self._stored_urls = {
             str(file.content_fileurl)
             for file in stored_files
@@ -197,7 +247,20 @@ class CourseComparison:
         return self._at_same_path.current_file_of(stored_file)
 
     def new_place_of(self, stored_file: File) -> File | None:
-        return self._moved.new_place_of(stored_file)
+        new_place = self._moved.new_place_of(stored_file)
+        return None if new_place is not None and _is_shown_again_in_a_new_post(new_place) else new_place
+
+    def stays_behind(self, stored_file: File) -> bool:
+        "Whether the file is at another place now, and this entry is only an old copy of it."
+        return self._at_same_path.is_replaced(stored_file) or self.is_saved_again(stored_file)
+
+    def is_saved_again(self, stored_file: File) -> bool:
+        "Whether it is an intro that Moodle lists at another place. This holds for a forum too, unlike for its posts."
+        return (
+            is_intro(stored_file)
+            and self.current_file_at_same_path(stored_file) is None
+            and _key(stored_file.activity_key, stored_file.content_filename) in self._texts
+        )
 
     def is_new(self, current_file: File) -> bool:
         # A link that several descriptions share is downloaded once, see MoodleService.filter_courses.
@@ -236,7 +299,40 @@ def _with_address(file: File, *values) -> tuple[str, ...] | None:
 def _key_of_generated_page(file: File) -> tuple[str, ...] | None:
     if file.content_type != 'html':
         return None
-    return _key(file.activity_key, file.content_filepath, file.content_filename)
+    return _key(file.activity_key, file.content_filepath, find_role(file) or file.content_filename)
+
+
+def is_intro(file: File) -> bool:
+    # Each post of a forum lies in the folder of its discussion. All summaries of sections have the module id 0.
+    return file.content_type == 'description' and file.module_id != 0 and not file.content_filepath.strip('/')
+
+
+def _is_shown_again_in_a_new_post(file: File) -> bool:
+    # Moodle lists only new posts, so the picture of an old post that a new one shows again has not moved. The intro
+    # of a forum is always listed. It is the text that is optional.
+    return (
+        file.content_type == EMBEDDED_FILE_TYPE and file.module_modname.endswith('forum') and not file.has_optional_text
+    )
+
+
+def _has_old_name_of_activity(file: File, entry: File, naming: FileNaming) -> bool:
+    # Without an own folder, only the files that are named after the activity have its name in their path.
+    return (has_own_folder(file) or find_role(entry) is not None) and is_other_name(
+        naming, file.module_name, entry.module_name, is_file=False
+    )
+
+
+def _find_roles(file: File) -> set[str]:
+    "Also those of its former names, see names_of_activities.find_role()"
+    return {find_role(file, name) for name in (file.content_filename, *file.former_filenames)} - {None}
+
+
+def _have_same_filename(current_file: File, stored_file: File) -> bool:
+    if _is_same_path_or_was_cut_longer(current_file.content_filename, stored_file.content_filename):
+        return True
+    # A filename also differs under another naming rule, see FileNaming.
+    role = find_role(stored_file) if current_file.module_name != stored_file.module_name else None
+    return role is not None and role in _find_roles(current_file)
 
 
 def _address_key_if_gone_for_sure(file: File) -> tuple[str, ...] | None:
@@ -299,18 +395,18 @@ def _is_same_path_or_was_cut_longer(current_path: str, stored_path: str) -> bool
 
 
 def files_have_same_path(current_file: File, stored_file: File) -> bool:
-    # Returns True if the files have the same path attributes
+    # Returns True if the files have the same path attributes. The name of the activity does not count, see
+    # names_of_activities.is_path_outdated()
 
     if (
         current_file.activity_key == stored_file.activity_key
         and current_file.section_path == stored_file.section_path
         and _is_same_path_or_was_cut_longer(current_file.content_filepath, stored_file.content_filepath)
         and (
-            _is_same_path_or_was_cut_longer(current_file.content_filename, stored_file.content_filename)
+            _have_same_filename(current_file, stored_file)
             or stored_file.content_filename in current_file.former_filenames
         )
         and files_have_same_type(current_file, stored_file)
-        and (current_file.content_type != 'description' or current_file.module_name == stored_file.module_name)
     ):
         return True
     return False
@@ -339,6 +435,15 @@ def files_are_different(file1: File, file2: File) -> bool:
 
     # Moodle gives neither size nor time of an embedded file, so without the address all would look the same.
     return file1.content_type == file2.content_type == EMBEDDED_FILE_TYPE and _moodle_path(file1) != _moodle_path(file2)
+
+
+def has_same_text(file1: File, file2: File) -> bool:
+    "False for a page, because its hash does not tell its content."
+    return (
+        file1.content_type == file2.content_type == 'description'
+        and file1.hash is not None
+        and (file1.hash, file1.content_filesize) == (file2.hash, file2.content_filesize)
+    )
 
 
 def files_are_moveable(file1: File, file2: File) -> bool:
@@ -387,7 +492,7 @@ def _keep_better_or_equal_text(stored_files: list[File], current_file: File) -> 
         if not (
             files_have_same_type(current_file, stored_file)
             and _is_same_path_or_was_cut_longer(current_file.content_filepath, stored_file.content_filepath)
-            and _is_same_path_or_was_cut_longer(current_file.content_filename, stored_file.content_filename)
+            and _have_same_filename(current_file, stored_file)
         ):
             continue
         is_worse = _is_worse(current_file, stored_file)
@@ -437,6 +542,7 @@ def file_was_moved(current_file: File, stored_file: File) -> bool:
         and not files_have_same_path(current_file, stored_file)
         and files_are_moveable(current_file, stored_file)
         and _have_same_source(current_file, stored_file)
+        and (current_file.content_type != 'html' or _have_same_filename(current_file, stored_file))
     ):
         return True
     return False

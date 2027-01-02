@@ -33,7 +33,7 @@ def _use_place(file: File, entry: File) -> None:
     file.module_id = entry.module_id
     if entry.has_instance_id:
         file.section_id = entry.section_id
-    file.module_name = entry.module_name
+        file.module_name = entry.module_name
     file.section_name = entry.section_name
     file.parent_section_name = entry.parent_section_name
     file.content_filepath = entry.content_filepath

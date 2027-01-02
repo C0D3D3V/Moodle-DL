@@ -48,6 +48,10 @@ class FakeDownloadService:
 
     def _save_files(self, course: Course) -> None:
         for file in course.files:
+            if file.is_move_to_new_name:
+                # With its old name in the database, the next sync that moves files finds it.
+                continue
+
             if file.moved and os.path.exists(file.old_file.saved_to):
                 # Nothing is moved on disk here, so the file stays where it is.
                 file.saved_to = file.old_file.saved_to
