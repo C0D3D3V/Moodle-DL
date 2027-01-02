@@ -800,8 +800,10 @@ def test_page_says_when_a_file_can_not_be_skipped(page_with_two_posts, monkeypat
 
     getattr(page, skip)({0})
 
-    assert page.panel.headline.text() == 'The files are not skipped'
-    assert 'database is locked' in page.panel.details.text()
+    assert page.skip_message.text().startswith('The file is not skipped. The database could not be written')
+    assert 'database is locked' in page.skip_message.text()
+    assert page.skip_message.level == 'error'
+    assert page.panel.headline.text() == '6 files to download'
     assert page._preview_model.rowCount() == 6
     assert page._preview_model.always_skipped_rows() == set()
     assert page.config.get_always_skip_files() == []

@@ -42,6 +42,7 @@ from moodle_dl.gui.widgets.page_scroll import PageScroll, bring_into_sight
 from moodle_dl.gui.widgets.public_courses_list import PublicCoursesList
 from moodle_dl.gui.widgets.row_keys import RowKeys
 from moodle_dl.gui.widgets.save_bar import SAVE_KEY, SaveBar
+from moodle_dl.gui.widgets.switched_off_message import SwitchedOffMessage
 from moodle_dl.gui.worker_slot import WorkerSlot
 from moodle_dl.gui.workers import FetchCoursesWorker
 from moodle_dl.shown_settings import ShownSettings
@@ -98,6 +99,8 @@ class ConfigPage(QWidget):
         layout.addLayout(header)
         self.login_needed_message = LoginNeededMessage()
         layout.addWidget(self.login_needed_message)
+        self.switched_off_message = SwitchedOffMessage()
+        layout.addWidget(self.switched_off_message)
 
         self.tabs = QTabWidget()
         self.tabs.tabBar().setObjectName('courses_or_options')
@@ -395,8 +398,7 @@ class ConfigPage(QWidget):
     def discard_changes(self) -> None:
         "Shows what is saved, without asking Moodle."
         self._load_current_options()
-        self._saved_options = values_of_controls(self.options_tab)
-        self._shown_options = self.config.note_what_a_page_shows(self._options())
+        self._note_shown_options()
         self._show_ffmpeg_hint(is_announced=False)
         if self._course_checkboxes:
             self._load_saved_courses(list(self._course_checkboxes))
@@ -407,9 +409,41 @@ class ConfigPage(QWidget):
         if self._courses_loaded and shown_ids != [course.course_id for course in self._choose_known_public_courses()]:
             self._show_public_courses()
 
+    def show_options_changed_elsewhere(self) -> None:
+        "What the user has changed here and not saved yet stays."
+        on_the_page, shown = self._options(), self._shown_options
+        if not shown.values:
+            return
+        focused = self.window().focusWidget()
+        self._load_current_options()
+        self._note_shown_options()
+        for key in on_the_page:
+            if shown.is_changed_by_the_user(key, on_the_page):
+                self.options_tab.findChild(QCheckBox, key).setChecked(on_the_page[key])
+        if focused is not None and focused.isEnabled():
+            # An option below another one loses it while the other one is off for a moment.
+            focused.setFocus()
+        if any(box.isChecked() != on_the_page[box.objectName()] for box in self._options_with_videos()):
+            # Otherwise the answer of "Forget this place" would go.
+            self._show_ffmpeg_hint(is_announced=False)
+
+    def _note_shown_options(self) -> None:
+        self._saved_options = values_of_controls(self.options_tab)
+        self._shown_options = self.config.note_what_a_page_shows(self._options())
+
     def show_course_choice(self) -> None:
         self.tabs.setCurrentIndex(0)
         self.tabs.tabBar().setFocus()
+
+    def show_option(self, key: str) -> None:
+        "@param key: Of config.json"
+        self.tabs.setCurrentWidget(self.options_tab)
+        checkbox = self.options_tab.findChild(QCheckBox, key)
+        if checkbox is None or not checkbox.isEnabled():
+            self.tabs.tabBar().setFocus()
+            return
+        checkbox.setFocus()
+        self.options_scroll.follow(checkbox)
 
     def show_public_course(self, course_id: int) -> None:
         "Also if the courses still load"

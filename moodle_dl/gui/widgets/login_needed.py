@@ -1,7 +1,7 @@
 from PySide6.QtCore import Signal
 from PySide6.QtWidgets import QWidget
 
-from moodle_dl.failures import ExpiredLoginError, LoginNeededError
+from moodle_dl.failures import ExpiredLoginError, LoggedOutError, LoginNeededError
 from moodle_dl.gui.pages.login_texts import explain_other_address, is_only_for_now
 from moodle_dl.gui.widgets.forms import button
 from moodle_dl.gui.widgets.message import Message
@@ -23,6 +23,8 @@ class LoginNeededMessage(Message):
     def show_before_a_scan(self, reason: LoginNeededError) -> None:
         if isinstance(reason, ExpiredLoginError):
             text = self.tr('Your login has expired. Log in again, then the scan continues.')
+        elif isinstance(reason, LoggedOutError):
+            text = self.tr('Moodle-DL was logged out somewhere else. Log in again, then the scan continues.')
         else:
             text = self._explain_with(reason, self.tr('Log in again and check the address, then the scan continues.'))
         self._show(reason, text)
@@ -30,6 +32,10 @@ class LoginNeededMessage(Message):
     def show_after_a_download(self, reason: LoginNeededError) -> None:
         if isinstance(reason, ExpiredLoginError):
             text = self.tr('Your login has expired. Log in again, then a new scan finds the files that failed.')
+        elif isinstance(reason, LoggedOutError):
+            text = self.tr(
+                'Moodle-DL was logged out somewhere else. Log in again, then a new scan finds the files that failed.'
+            )
         else:
             text = self._explain_with(
                 reason,
