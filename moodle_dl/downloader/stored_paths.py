@@ -252,6 +252,10 @@ class StoredPaths:
     def is_stored(self, path: str) -> bool:
         return bool(self._get_entries_at(path))
 
+    def is_ours(self, path: str) -> bool:
+        "From any thread. Otherwise the file can belong to the student."
+        return path in self.new_paths or self.is_stored(path)
+
     def _other_entries_at(self, path: str, old_file: File) -> list[File]:
         was_downloaded = old_file.time_stamp > 0 or self._is_as_downloaded(path, old_file)
         return [
@@ -300,9 +304,11 @@ class StoredPaths:
 
     def _get_entries_at(self, path: str) -> list[File]:
         if self._entries_at is None:
-            self._entries_at = {}
+            entries_at: dict[tuple, list[File]] = {}
             for entry in self._database.get_current_entries():
-                self._entries_at.setdefault(self._place_of(entry.saved_to), []).append(entry)
+                entries_at.setdefault(self._place_of(entry.saved_to), []).append(entry)
+            # Only when it is complete, because other threads ask too.
+            self._entries_at = entries_at
         return self._entries_at.get(self._place_of(path), [])
 
     def _place_of(self, path: str) -> tuple:

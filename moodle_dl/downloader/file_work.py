@@ -78,3 +78,11 @@ async def open_in_thread(path: str, mode: str, **options: Any) -> AsyncIterator[
             finally:
                 # A second stop can keep the thread from starting.
                 file.close()
+
+
+def is_start_of(path: str, other_path: str) -> bool:
+    with open(path, 'rb') as file, open(other_path, 'rb') as other_file:
+        while piece := file.read(1024 * 1024):
+            if piece != other_file.read(len(piece)):
+                return False
+    return True

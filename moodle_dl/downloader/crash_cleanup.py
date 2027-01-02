@@ -14,7 +14,7 @@ from collections.abc import Callable
 from pathlib import Path
 
 from moodle_dl.database import StateRecorder
-from moodle_dl.downloader.file_work import finish_in_thread
+from moodle_dl.downloader.file_work import finish_in_thread, is_start_of
 from moodle_dl.types import File
 from moodle_dl.utils import PathTools as PT
 
@@ -115,7 +115,7 @@ class CrashCleanupOfFile:
         for path, wanted_path in self._wanted_paths.items():
             if path not in created_files:
                 continue
-            if os.path.lexists(wanted_path) and not await finish_in_thread(_is_start_of, wanted_path, path):
+            if os.path.lexists(wanted_path) and not await finish_in_thread(is_start_of, wanted_path, path):
                 wanted_path = find_unused_path(wanted_path)
             os.replace(path, wanted_path)
             created_files ^= {path, wanted_path}
@@ -132,11 +132,3 @@ def flush_to_disk(path: str) -> None:
         return
     with file:
         PT.flush_to_disk(file)
-
-
-def _is_start_of(path: str, other_path: str) -> bool:
-    with open(path, 'rb') as file, open(other_path, 'rb') as other_file:
-        while piece := file.read(1024 * 1024):
-            if piece != other_file.read(len(piece)):
-                return False
-    return True

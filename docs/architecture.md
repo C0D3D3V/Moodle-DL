@@ -93,6 +93,7 @@ moodle_dl/
                               redirect), existing_folders.py (reuses folders whose long names older versions cut later),
                               external_program.py (runs a program of external_file_downloaders),
                               file_work.py (work with files in threads, a stopped task waits for it),
+                              foreign_files.py (yt-dlp never writes over a file that can belong to the student),
                               crash_cleanup.py (repairs what a killed run leaves of a replaced file, can be removed),
                               skippable_wait.py (ends the wait for a server when the user skips the file),
                               stored_paths.py (finds the file of an earlier sync before it is moved or renamed),
@@ -360,6 +361,11 @@ can be the unfinished file of the ended run or a file of the student. So the new
 it is complete. It replaces the other file only if the whole content of that file is the start of the new version. Otherwise the file stays, and the new version gets
 a number. If Moodle does not list the file any more, or has changed it again, nothing can tell, and the unfinished file stays.
 A saved error message of Moodle is the exception: its entry keeps the first path and is marked until the file has arrived.
+
+yt-dlp chooses the name of a video itself, and with `nopart`, `overwrites` or without `continuedl` it writes over a file with this name. `foreign_files.py` renames such
+a file to `_old` first, also without a crash, unless the database or this run knows it. After a crash it does so with every option, or yt-dlp would take a file of the
+student for the new version. Afterwards the renamed file goes only if its whole content is the start of the new video. Without these options, a file that is already
+there counts as the complete video.
 
 So there are two parts. The wait after a stop (`file_work.py` and its calls) is needed. The repair after a crash can be removed if it gets too complex: delete
 `crash_cleanup.py`, `tests/core/test_crashed_writes.py`, the lines that name `crash_cleanup` in `task.py`, `stored_paths.py` and `fake_download_service.py`, and

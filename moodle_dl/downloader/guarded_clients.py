@@ -12,6 +12,7 @@ from yt_dlp.networking.exceptions import RequestError
 from yt_dlp.postprocessor import FFmpegPostProcessor
 from yt_dlp.utils import DownloadError
 
+from moodle_dl.downloader.foreign_files import ForeignFiles
 from moodle_dl.moodle.login_guard import RefusedFileError, find_target_of_redirect
 from moodle_dl.moodle.page_guard import MoodlePageGuard, MoodlePageRefusedError
 
@@ -42,6 +43,7 @@ class GuardedYoutubeDL(YoutubeDL):
         self,
         params: dict,
         guard: MoodlePageGuard,
+        foreign_files: ForeignFiles | None = None,
         check_skip: Callable[[], None] = lambda: None,
         before_first_request: Callable[[], None] = lambda: None,
     ):
@@ -52,6 +54,7 @@ class GuardedYoutubeDL(YoutubeDL):
         """
         # The constructor of YoutubeDL can already use the cookie jar.
         self._guard = guard
+        self._foreign_files = foreign_files
         self._check_skip = check_skip
         self._before_first_request = before_first_request
         self._has_sent_request = False
@@ -60,7 +63,22 @@ class GuardedYoutubeDL(YoutubeDL):
     def download(self, url_list):
         # Some parts of yt-dlp ask for ffmpeg without these params. The value counts only for this thread.
         FFmpegPostProcessor._ffmpeg_location.set(self.params.get('ffmpeg_location'))
-        return super().download(url_list)
+        try:
+            return super().download(url_list)
+        finally:
+            if self._foreign_files is not None:
+                self._foreign_files.tidy_up()
+
+    def existing_file(self, filepaths, *, default_overwrite=True):
+        "yt-dlp calls it before it writes a video, its subtitles or its picture."
+        filepaths = list(filepaths)
+        # Without `overwrites`, yt-dlp still continues or replaces a file that it does not take for a complete video.
+        takes_as_complete = self.params.get('continuedl', True) and not self.params.get('nopart')
+        will_be_replaced = self.params.get('overwrites', default_overwrite or not takes_as_complete)
+        if self._foreign_files is not None:
+            for path in filepaths:
+                self._foreign_files.make_way(path, will_be_replaced)
+        return super().existing_file(filepaths, default_overwrite=default_overwrite)
 
     def urlopen(self, req):
         self._check_skip()

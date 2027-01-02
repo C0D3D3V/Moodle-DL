@@ -24,6 +24,7 @@ from moodle_dl.moodle.moodle_service import MoodleService
 from moodle_dl.types import DownloadSkippedError, MovedFile
 from moodle_dl.utils import PathTools
 from tests.conftest import changed_files, load_configured, run_cli, sync
+from tests.core.test_foreign_files import NEW_VIDEO, OPTIONS_THAT_WRITE_OVER_A_FILE
 from tests.core.test_moved_files import MODIFIED, files_on_disk, resource, set_course, url_activity
 from tests.core.test_renamed_activities import OPTIONS, Course
 from tests.core.test_stopped_writes import (  # noqa: F401
@@ -447,6 +448,25 @@ def test_the_run_after_a_killed_one_gives_both_videos_their_names(workdir, lectu
     assert videos(workdir) == {name: b'new' * 100_000, old_name: old_video}
     assert len(files_on_disk(workdir)) == len(other_files) + 2
     assert stored_video(config, opts).endswith(name)
+
+
+@pytest.mark.parametrize('content', [b'my notes', b'my notes' * 100_000, b'new' * 1000, b''], ids=len)
+@pytest.mark.parametrize('options', [{}, *OPTIONS_THAT_WRITE_OVER_A_FILE], ids=str)
+def test_a_file_of_the_student_at_the_first_path_of_a_video_stays(workdir, lecture, kill_run, options, content):
+    site, config, opts = lecture
+    config.set_property('yt_dlp_options', options)
+    [(name, old_video)] = videos(workdir).items()
+    path = path_of_old_video(workdir)
+    kill_run(config, opts, hold_up=send_half(site))
+    path.write_bytes(content)
+    site.expect_request('/lecture.mp4').respond_with_data(NEW_VIDEO, content_type='video/mp4')
+
+    _, failed = sync(config, opts)
+
+    assert failed == []
+    own_file = {} if NEW_VIDEO.startswith(content) else {f'{path.stem}_old_01.mp4': content}
+    assert videos(workdir) == {name: NEW_VIDEO, f'{path.stem}_old.mp4': old_video} | own_file
+    assert os.path.basename(stored_video(config, opts)) == name
 
 
 @pytest.fixture

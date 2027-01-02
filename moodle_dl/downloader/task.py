@@ -36,6 +36,7 @@ from moodle_dl.downloader.existing_folders import reuse_folders_cut_longer
 from moodle_dl.downloader.external_program import ExternalProgram, ProgramResult, find_command
 from moodle_dl.downloader.extractors import add_additional_extractors
 from moodle_dl.downloader.file_work import finish_in_thread, open_in_thread
+from moodle_dl.downloader.foreign_files import ForeignFiles
 from moodle_dl.downloader.guarded_clients import GuardedYoutubeDL, trace_config_of_guard
 from moodle_dl.downloader.skippable_wait import SkippableWait
 from moodle_dl.downloader.stored_paths import StoredPaths, is_same_folder
@@ -618,6 +619,7 @@ class Task:
         ydl = GuardedYoutubeDL(
             with_paths_of_tools(ydl_opts),
             self._page_guard(sends_cookies_to=lambda url: ydl.cookiejar.get_cookie_header(url) is not None),
+            foreign_files=ForeignFiles(self._stored_paths, lambda path: path == self._crash_cleanup.first_path),
             check_skip=self._end_skipped_video,
             before_first_request=before_first_request,
         )
