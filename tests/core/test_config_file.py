@@ -12,7 +12,11 @@ from moodle_dl.config import ConfigHelper
 from moodle_dl.types import MoodleURL
 from tests.conftest import make_opts
 
-SAVED = {'token': 'a-token', 'telegram': {'token': '1:fake', 'chat_id': '42'}, 'options_of_courses': {'1': {'a': 1}}}
+SAVED = {
+    'token': 'a-token',
+    'telegram': {'token': '1:fake', 'chat_id': '42'},
+    'options_of_courses': {'1': {'original_name': 'One'}},
+}
 
 CHANGES = {
     'set': lambda config: config.set_property('language', 'de'),
@@ -21,7 +25,7 @@ CHANGES = {
     'delete': lambda config: config.delete_notification_config('telegram'),
     'save a channel': lambda config: config.update_notification_config('telegram', {'chat_id': '43'}),
     'chosen courses': lambda config: config.save_chosen_courses([1, 2], [1], 'whitelist'),
-    'options of a course': lambda config: config.update_options_of_course(1, {'a': 2}),
+    'options of a course': lambda config: config.update_options_of_course(1, {'original_name': 'Two'}),
 }
 
 
@@ -92,7 +96,7 @@ def test_after_a_failed_write_file_and_program_have_the_old_options(load_config,
         assert files_in(workdir) == {'config.json'}
 
 
-@pytest.mark.parametrize('new', [{'a': 1}, {'a': 'long' * 5000}], ids=['shorter', 'longer'])
+@pytest.mark.parametrize('new', [{'download_path': 'a'}, {'download_path': 'long' * 5000}], ids=['shorter', 'longer'])
 def test_a_file_that_is_written_over_has_exactly_the_new_content(load_config, workdir, monkeypatch, new):
     monkeypatch.setattr(private_file, '_try_to_replace', lambda *_: False)
     config = load_config(SAVED)
@@ -100,7 +104,7 @@ def test_a_file_that_is_written_over_has_exactly_the_new_content(load_config, wo
     with config.in_one_write():
         for key in SAVED:
             config.remove_property(key)
-        config.set_property('a', new['a'])
+        config.set_property('download_path', new['download_path'])
 
     assert json.loads((workdir / 'config.json').read_text(encoding='utf-8')) == new
     assert files_in(workdir) == {'config.json'}
@@ -311,17 +315,20 @@ def test_a_block_of_changes_is_written_once_or_not_at_all(load_config, workdir, 
         with config.in_one_write():
             config.set_property('language', 'de')
             config.remove_property('token')
-            config.set_property('a', 1)
+            config.set_property('max_file_size', 1)
 
     with pytest.raises(OSError, match='No space left'):
         change()
-    after_the_error = everything_in(config, [*SAVED, 'language', 'a'])
+    after_the_error = everything_in(config, [*SAVED, 'language', 'max_file_size'])
     change()
 
     assert after_the_error == SAVED
     assert disk.number_of_writes == 2
     saved = json.loads((workdir / 'config.json').read_text(encoding='utf-8'))
-    assert saved == {key: value for key, value in SAVED.items() if key != 'token'} | {'language': 'de', 'a': 1}
+    assert saved == {key: value for key, value in SAVED.items() if key != 'token'} | {
+        'language': 'de',
+        'max_file_size': 1,
+    }
 
 
 def test_an_error_between_two_changes_saves_none_of_them(load_config, workdir):
@@ -331,8 +338,8 @@ def test_an_error_between_two_changes_saves_none_of_them(load_config, workdir):
         config.set_property('language', 'de')
         raise RuntimeError
 
-    config.set_property('a', 1)
-    assert json.loads((workdir / 'config.json').read_text(encoding='utf-8')) == {**SAVED, 'a': 1}
+    config.set_property('max_file_size', 1)
+    assert json.loads((workdir / 'config.json').read_text(encoding='utf-8')) == {**SAVED, 'max_file_size': 1}
 
 
 @pytest.mark.skipif(os.name == 'nt' or getattr(os, 'geteuid', lambda: 0)() == 0, reason='The file can be written')
@@ -346,12 +353,12 @@ def test_a_write_protected_file_changes_nothing(load_config, workdir):
     assert config.get_notification_config('telegram') == SAVED['telegram']
 
 
-@pytest.mark.parametrize('damaged', [[{'1': {'a': 1}}], {'1': 'text'}])
+@pytest.mark.parametrize('damaged', [[{'1': {'original_name': 'One'}}], {'1': 'text'}])
 def test_damaged_options_of_courses_are_kept_before_they_are_replaced(load_config, workdir, damaged):
     config = load_config({'options_of_courses': damaged})
 
-    config.update_options_of_course(1, {'a': 2})
+    config.update_options_of_course(1, {'original_name': 'Two'})
 
     copy = json.loads((workdir / 'config.json.broken').read_text(encoding='utf-8'))
     assert copy == {'options_of_courses': damaged}
-    assert config.get_options_of_course(1) == {'a': 2}
+    assert config.get_options_of_course(1) == {'original_name': 'Two'}

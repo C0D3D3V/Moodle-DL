@@ -1,0 +1,101 @@
+{
+    "token": "0123456789abcdef0123456789abcdef",
+    "privatetoken": "PrivateTokenOfAnInventedStudent",
+    "moodle_domain": "moodle.example.org",
+    "moodle_path": "/",
+    "use_http": false,
+    "userid": 17,
+    "version": 2020110900,
+    "dont_download_course_ids": [
+        103
+    ],
+    "download_public_course_ids": [
+        104
+    ],
+    "options_of_courses": {
+        "101": {
+            "original_name": "Linear Algebra",
+            "overwrite_name_with": "LA",
+            "create_directory_structure": true
+        },
+        "102": {
+            "original_name": "Databases",
+            "overwrite_name_with": null,
+            "create_directory_structure": false,
+            "excluded_sections": [
+                311,
+                312
+            ]
+        }
+    },
+    "download_submissions": true,
+    "download_databases": false,
+    "download_forums": true,
+    "download_quizzes": false,
+    "download_lessons": true,
+    "download_workshops": false,
+    "download_descriptions": true,
+    "download_links_in_descriptions": false,
+    "download_linked_files": true,
+    "download_also_with_cookie": false,
+    "download_domains_whitelist": [],
+    "download_domains_blacklist": [
+        "video.example.org"
+    ],
+    "restricted_filenames": true,
+    "exclude_file_extensions": [
+        "mkv"
+    ],
+    "external_file_downloaders": {
+        "bbb.example.org": "bbb-dl %U"
+    },
+    "mail": {
+        "sender": "student@example.org",
+        "server_host": "smtp.example.org",
+        "server_port": "587",
+        "username": "student",
+        "password": "invented",
+        "target": "student@example.org",
+        "send_error_msg": true
+    },
+    "telegram": {
+        "token": "1:invented",
+        "chat_id": "42",
+        "send_error_msg": true
+    },
+    "xmpp": {
+        "sender": "bot@example.org",
+        "password": "invented",
+        "target": "student@example.org",
+        "send_error_msg": false
+    },
+    "yt_dlp_options": {
+        "noplaylist": true
+    },
+    "video_passwords": {
+        "cloud.example.org": [
+            "first",
+            "second"
+        ]
+    },
+    "do_not_ask_to_save_userid_and_version": true,
+    "download_path": "/home/student/Moodle",
+    "misc_files_path": "/home/student/.moodle",
+    "max_file_size": 1000000,
+    "write_link": true,
+    "write_url_link": false,
+    "write_webloc_link": true,
+    "write_desktop_link": false,
+    "download_books": true,
+    "download_calendars": false,
+    "discord": {
+        "webhook_urls": [
+            "https://discord.invalid/api/webhooks/1/invented"
+        ],
+        "send_error_msg": false
+    },
+    "ntfy": {
+        "topic": "invented",
+        "server": ""
+    }
+}

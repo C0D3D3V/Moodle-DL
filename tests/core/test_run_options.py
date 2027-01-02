@@ -1,9 +1,12 @@
 import json
 import logging
+import runpy
 
 import pytest
 
+from moodle_dl import config_schema, run_options
 from moodle_dl.config import ConfigHelper
+from moodle_dl.config_kinds import Option, WholeNumber
 from moodle_dl.run_options import RUN_OPTION_DEFAULTS, use_saved_run_options
 from tests.conftest import make_opts
 
@@ -85,3 +88,14 @@ def test_a_flag_that_is_no_positive_number_is_a_usage_error(workdir, value):
         make_opts(workdir, f'--max-parallel-downloads={value}')
 
     assert error.value.code == 2
+
+
+def test_a_number_without_a_limit_can_be_a_run_option(workdir, monkeypatch):
+    size = Option('max_file_size', WholeNumber(), 'In bytes.', 0, has_flag=True)
+    monkeypatch.setattr(config_schema, 'RUN_OPTIONS', (size,))
+    (workdir / 'config.json').write_text('{"max_file_size": 5}', encoding='utf-8')
+    config = ConfigHelper(make_opts(workdir))
+    config.load()
+
+    # The module takes the limits from the schema when it is loaded.
+    assert runpy.run_path(run_options.__file__)['get_saved_run_options'](config) == {'max_file_size': 5}
