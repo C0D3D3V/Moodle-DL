@@ -312,12 +312,12 @@ def _add_parent_section_name(cursor: sqlite3.Cursor) -> None:
 
 
 # The place of a step is the version that it starts from. Rules for a new step:
-# - It may add a table, or a column with a default, because an older Moodle-DL saves files without it. It may change
-#   values if an older Moodle-DL still reads them right.
-# - It must not remove or rename a table or a column, or give one another meaning, because an older Moodle-DL goes on
-#   with a newer database if all that it knows is there.
-# - It can run again, because the number in the database can be too low. So it only adds what is missing (_add_column,
-#   CREATE TABLE IF NOT EXISTS), and values that it has changed before, or that were saved since, stay as they are.
+# 1. It may add a table, or a column with a default, because an older Moodle-DL saves files without it. It may change
+#    values if an older Moodle-DL still reads them right.
+# 2. It must not remove or rename a table or a column, or give one another meaning, because an older Moodle-DL goes on
+#    with a newer database if all that it knows is there.
+# 3. It can run again, because the number in the database can be too low. So it only adds what is missing (_add_column,
+#    CREATE TABLE IF NOT EXISTS), and values that it has changed before, or that were saved since, stay as they are.
 STEPS = (
     _add_hash,
     _add_moved,
