@@ -1,0 +1,778 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "config.json of Moodle-DL",
+  "type": "object",
+  "properties": {
+    "moodle_domain": {
+      "type": "string",
+      "description": "The server of your Moodle, for example `\"moodle.example.org\"`."
+    },
+    "moodle_path": {
+      "type": "string",
+      "description": "The part of the address behind the server, for example `\"/m/\"`."
+    },
+    "use_http": {
+      "type": "boolean",
+      "description": "With `true`, http without encryption is used instead of https.",
+      "default": false
+    },
+    "token": {
+      "type": "string",
+      "description": "Proves to your Moodle that you are logged in.",
+      "writeOnly": true
+    },
+    "privatetoken": {
+      "type": "string",
+      "description": "Gets the cookies of your Moodle.",
+      "writeOnly": true
+    },
+    "userid": {
+      "type": [
+        "integer",
+        "string"
+      ],
+      "pattern": "^\\s*[0-9]+\\s*$",
+      "description": "Your number in Moodle. Only some Moodles need it by hand, see user id and version."
+    },
+    "version": {
+      "type": [
+        "integer",
+        "string"
+      ],
+      "pattern": "^\\s*[0-9]+\\s*$",
+      "description": "The version of your Moodle. See `userid`."
+    },
+    "moodle_moved_from": {
+      "type": "string",
+      "description": "The old address of your Moodle. Normally missing. Written if you say that your Moodle has moved, or if only http or `www.` changes, and removed by the next run."
+    },
+    "course_filter_mode": {
+      "type": "string",
+      "enum": [
+        "whitelist",
+        "blacklist"
+      ],
+      "description": "Which list of courses counts, see the choice of courses.",
+      "default": "blacklist"
+    },
+    "download_course_ids": {
+      "type": "array",
+      "items": {
+        "type": [
+          "integer",
+          "string"
+        ],
+        "pattern": "^\\s*[0-9]+\\s*$"
+      },
+      "description": "With the mode `\"whitelist\"`, only these courses are downloaded.",
+      "default": []
+    },
+    "dont_download_course_ids": {
+      "type": "array",
+      "items": {
+        "type": [
+          "integer",
+          "string"
+        ],
+        "pattern": "^\\s*[0-9]+\\s*$"
+      },
+      "description": "With the mode `\"blacklist\"`, these courses are not downloaded.",
+      "default": []
+    },
+    "download_public_course_ids": {
+      "type": "array",
+      "items": {
+        "type": [
+          "integer",
+          "string"
+        ],
+        "pattern": "^\\s*[0-9]+\\s*$"
+      },
+      "description": "Courses that you can open without being enrolled, see public courses.",
+      "default": []
+    },
+    "options_of_courses": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "object",
+        "properties": {
+          "original_name": {
+            "type": "string",
+            "description": "The name of the course in Moodle when its options were saved first. It is not needed."
+          },
+          "overwrite_name_with": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Your own name for the course. Its folder gets this name too."
+          },
+          "create_directory_structure": {
+            "type": "boolean",
+            "description": "With `false`, the folder of the course has no subfolders.",
+            "default": true
+          },
+          "excluded_sections": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "description": "These sections of the course are not downloaded. The window and the wizard show the sections with their ids.",
+            "default": []
+          },
+          "download_open_quiz_attempts": {
+            "type": "boolean",
+            "description": "For this course, it takes the place of the option with the same name for all courses. Risk: if the time of an attempt is over, Moodle can hand it in because Moodle-DL reads it. The option for all courses has the details."
+          }
+        }
+      },
+      "description": "Further options for single courses. Each key is the id of a course, for example `\"27288\"`.",
+      "default": {}
+    },
+    "download_descriptions": {
+      "type": "boolean",
+      "description": "The texts of activities and sections as Markdown files, with the pictures and files inside.",
+      "default": false
+    },
+    "download_links_in_descriptions": {
+      "type": "boolean",
+      "description": "What the descriptions link to, also the pictures and files of Moodle inside.",
+      "default": false
+    },
+    "download_books": {
+      "type": "boolean",
+      "description": "The pages of books.",
+      "default": false
+    },
+    "download_ims_packages": {
+      "type": "boolean",
+      "description": "Website packages (IMS content packages): learning material that a teacher uploads as a small website. The description of a package also needs `download_descriptions`. The files that a teacher attaches to the description need `download_descriptions` or `download_links_in_descriptions`. With `false`, the description is not saved either, even if the course page shows it.",
+      "default": true
+    },
+    "download_forums": {
+      "type": "boolean",
+      "description": "The posts of forums and their attachments.",
+      "default": false
+    },
+    "download_databases": {
+      "type": "boolean",
+      "description": "The entries of databases.",
+      "default": false
+    },
+    "download_workshops": {
+      "type": "boolean",
+      "description": "The submissions and assessments of workshops.",
+      "default": false
+    },
+    "download_calendars": {
+      "type": "boolean",
+      "description": "The dates of the course calendar.",
+      "default": false
+    },
+    "download_quizzes": {
+      "type": "boolean",
+      "description": "Your quiz attempts. An attempt arrives after it is finished, and only if the teacher allows you to review it. For open ones see `download_open_quiz_attempts`.",
+      "default": false
+    },
+    "download_open_quiz_attempts": {
+      "type": "boolean",
+      "description": "Also saves attempts that are still open. Only has an effect if `download_quizzes` is `true`. Risk: if the time of an attempt is over, Moodle can hand it in because Moodle-DL reads it. Every run saves the questions and your answers so far. Each run that finds new saved answers keeps the page from before as an old version, usually with the ending `_old`. Moodle-DL avoids that an attempt is handed in, but can not rule it out: a teacher can change the time during a run. An attempt that is handed in stays handed in. Attempts with less than ten minutes left are left out, and also all open attempts of a course that has an exam with the Safe Exam Browser. The same holds for a quiz with an access rule that does not come with Moodle (a plugin of your university), and for its whole course while the quiz can not be opened. Teachers can see two more entries \"access prevented\" for such an exam, see cookies. Can also be set for one course in `options_of_courses`.",
+      "default": false
+    },
+    "download_submissions": {
+      "type": "boolean",
+      "description": "The files of your submissions and the feedback files. Submitted texts, feedback comments and the grade also need `download_descriptions`. Teachers see a view, and the activity may count as completed. This is logged again only after the activity changed. See cookies.",
+      "default": false
+    },
+    "download_lessons": {
+      "type": "boolean",
+      "description": "Of each lesson you have started, the pages you have reached. The grade also needs `download_descriptions`. Teachers see a view, and the activity may count as completed. This is logged again only after the activity changed. See cookies.",
+      "default": false
+    },
+    "download_all_lesson_pages": {
+      "type": "boolean",
+      "description": "Also the pages of started lessons that you have not reached yet. Only has an effect if `download_lessons` is `true`. Teachers then also see views of pages you never opened, and the activity may count as completed. Example: you started a lesson with 10 pages and stopped at page 4. With `false`, only the pages you have reached are saved, and the others follow as you go on. With `true`, the whole lesson is saved. Teachers then also see views of pages you never opened, and these pages can give away answers to questions you have not worked on yet. Lessons you never started are not saved either way.",
+      "default": false
+    },
+    "download_lti_and_log_view": {
+      "type": "boolean",
+      "description": "Videos of external tools (LTI, for example Opencast). Teachers see a view, and the activity may count as completed. The page is opened only once per activity.",
+      "default": false
+    },
+    "download_kalvidres_and_log_view": {
+      "type": "boolean",
+      "description": "Kaltura videos. Teachers see a view, and the activity may count as completed. The page is opened only once per activity.",
+      "default": false
+    },
+    "download_helixmedia_and_log_view": {
+      "type": "boolean",
+      "description": "Helix Media videos. Teachers see a view, and the activity may count as completed. The page is opened only once per activity.",
+      "default": false
+    },
+    "download_linked_files": {
+      "type": "boolean",
+      "description": "Files and videos on other websites that a course links to, see linked files.",
+      "default": false
+    },
+    "download_domains_whitelist": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "description": "If it is not empty, only linked files of these websites are downloaded. Needs `download_linked_files`.",
+      "default": []
+    },
+    "download_domains_blacklist": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "description": "Linked files of these websites are not downloaded. Needs `download_linked_files`.",
+      "default": []
+    },
+    "download_also_with_cookie": {
+      "type": "boolean",
+      "description": "Files behind links in descriptions that open only in a logged in browser. Links to Moodle pages are never opened.",
+      "default": false
+    },
+    "yt_dlp_options": {
+      "type": "object",
+      "properties": {
+        "ffmpeg_location": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The folder or the program of ffmpeg, see Install ffmpeg."
+        }
+      },
+      "description": "Further options for yt-dlp, which downloads the videos, see yt-dlp options. With `\"noplaylist\": true`, a link to one video of a YouTube playlist does not download the whole playlist.",
+      "default": {}
+    },
+    "video_passwords": {
+      "type": "object",
+      "additionalProperties": {
+        "anyOf": [
+          {
+            "type": "string"
+          },
+          {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        ]
+      },
+      "description": "For each website a password or a list of passwords, see links with a password.",
+      "default": {},
+      "writeOnly": true
+    },
+    "external_file_downloaders": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "string"
+      },
+      "description": "For each website a command that downloads the links to its web pages. `%U` stands for the address. No shell runs the command, see external programs.",
+      "default": {}
+    },
+    "exclude_file_extensions": {
+      "anyOf": [
+        {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        {
+          "type": "string"
+        }
+      ],
+      "description": "Files with these endings are not downloaded, see file extensions. With or without a dot, upper and lower case are the same.",
+      "default": []
+    },
+    "max_file_size": {
+      "type": "integer",
+      "minimum": 0,
+      "description": "In bytes, for example `1000000` for 1 MB. Files of Moodle that are as big as this or bigger are not downloaded, and no notification names them. `0` means no limit. This does not affect files on other websites.",
+      "default": 0
+    },
+    "always_skip_files": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "description": "Files that no run downloads, see files that are always skipped.",
+      "default": []
+    },
+    "download_path": {
+      "type": "string",
+      "description": "The folder for the downloaded files."
+    },
+    "misc_files_path": {
+      "type": "string",
+      "description": "The folder for the files that Moodle-DL needs itself, like `moodle_state.db` and `Cookies.txt`."
+    },
+    "restricted_filenames": {
+      "type": "boolean",
+      "description": "With `true`, names of files and folders have only simple characters (ASCII). With `false`, only characters that a file name can not have are replaced by similar ones: `/` by `\u29f8` (U+29F8), `\\` by `\u29f9` (U+29F9), `...` by `\u2026` (U+2026), `?` by `\uff1f` (U+FF1F) and `:` by `\uff1a` (U+FF1A). All other characters in the titles of courses, activities and contents stay.",
+      "default": false
+    },
+    "write_link": {
+      "type": "boolean",
+      "description": "Saves each link as a shortcut file that fits your system.",
+      "default": true
+    },
+    "write_url_link": {
+      "type": "boolean",
+      "description": "Also saves shortcut files for Windows.",
+      "default": false
+    },
+    "write_webloc_link": {
+      "type": "boolean",
+      "description": "Also saves shortcut files for macOS.",
+      "default": false
+    },
+    "write_desktop_link": {
+      "type": "boolean",
+      "description": "Also saves shortcut files for Linux.",
+      "default": false
+    },
+    "max_parallel_api_calls": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 50,
+      "description": "How many questions Moodle gets at the same time.",
+      "default": 10
+    },
+    "max_parallel_downloads": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 50,
+      "description": "How many files are downloaded at the same time.",
+      "default": 10
+    },
+    "max_parallel_yt_dlp": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 32,
+      "description": "How many videos are downloaded at the same time, never more than `max_parallel_downloads`. Also limits external programs.",
+      "default": 5
+    },
+    "download_chunk_size": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 10485760,
+      "description": "How many bytes of a file are read at once.",
+      "default": 102400
+    },
+    "allow_insecure_ssl": {
+      "type": "boolean",
+      "description": "Allows connections to servers that were not updated for a long time. They are less safe.",
+      "default": false
+    },
+    "use_all_ciphers": {
+      "type": "boolean",
+      "description": "Allows all encryption methods, also insecure ones. Only needed if the connection fails with an error about ciphers.",
+      "default": false
+    },
+    "skip_cert_verify": {
+      "type": "boolean",
+      "description": "Does not check the certificate of a server. Dangerous: somebody in the same network can pretend to be your Moodle and get your login.",
+      "default": false
+    },
+    "verbose": {
+      "type": "boolean",
+      "description": "Writes more details into the log. `--quiet` wins over it.",
+      "default": false
+    },
+    "send_token_unencrypted_to": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "description": "Servers without encryption that get your token, for example `[\"files.uni.example\"]`. Dangerous: others in the same network can read the token, and with it they can see your courses, grades and messages, and act in your name. Only needed if your Moodle has https, but lists files at another server with http. Otherwise Moodle-DL refuses these files and names the server. Others in the same network could also replace the files. Only exactly these servers are allowed, with their port if it is a special one. Redirects and cookies stay refused. If another account logs in, or nobody knows whose the login before was, for example after a log out, Moodle-DL empties the list. A new login of the same account keeps it.",
+      "default": []
+    },
+    "language": {
+      "type": "string",
+      "enum": [
+        "system",
+        "en",
+        "de"
+      ],
+      "description": "The language of the window, of the notifications and of the saved pages of calendar events. Events that are already saved keep their language. Every other language gives English.",
+      "default": "system"
+    },
+    "system_language": {
+      "type": "string",
+      "enum": [
+        "en",
+        "de"
+      ],
+      "description": "The language that the window or the wizard last used for `\"system\"`. Runs of cron or Docker do not know the language of your computer, so they use this one. Without it, they use the language of their environment, or else English."
+    },
+    "complete_lists_in_notifications": {
+      "type": "boolean",
+      "description": "With `false`, a long list ends with \"and 12 more\" and a run sends one message about new files. With `true`, every file is named, in as many messages as it takes.",
+      "default": false
+    },
+    "complete_texts_in_notifications": {
+      "type": "boolean",
+      "description": "With `false`, the text of a post, description or page is only sent if it is the only news, up to 1500 characters (ntfy 500). With `true`, these texts are always sent, and only cut after 300,000 characters, about 100 pages.",
+      "default": false
+    },
+    "telegram": {
+      "type": "object",
+      "properties": {
+        "token": {
+          "type": "string",
+          "description": "The token of your bot.",
+          "writeOnly": true
+        },
+        "chat_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": [
+                "integer",
+                "string"
+              ],
+              "pattern": "^\\s*[0-9]+\\s*$"
+            }
+          ],
+          "description": "The id of your chat with the bot."
+        },
+        "send_error_msg": {
+          "type": "boolean",
+          "description": "Also reports failed downloads, courses that are left out and errors that stop a run.",
+          "default": true
+        }
+      },
+      "required": [
+        "token",
+        "chat_id"
+      ],
+      "description": "Messages by a Telegram bot, see Telegram."
+    },
+    "discord": {
+      "type": "object",
+      "properties": {
+        "webhook_urls": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "The webhooks of your channels. Other services work too if they understand the same messages.",
+          "writeOnly": true
+        },
+        "send_error_msg": {
+          "type": "boolean",
+          "description": "Also reports failed downloads, courses that are left out and errors that stop a run.",
+          "default": false
+        }
+      },
+      "required": [
+        "webhook_urls"
+      ],
+      "description": "Messages in Discord."
+    },
+    "mail": {
+      "type": "object",
+      "properties": {
+        "sender": {
+          "type": "string",
+          "description": "The address that sends the mails."
+        },
+        "server_host": {
+          "type": "string",
+          "description": "The SMTP server of your mail provider."
+        },
+        "server_port": {
+          "type": [
+            "integer",
+            "string"
+          ],
+          "pattern": "^\\s*[0-9]+\\s*$",
+          "description": "The port of this server, usually 587."
+        },
+        "username": {
+          "type": "string",
+          "description": "Your user name at this server.",
+          "default": ""
+        },
+        "password": {
+          "type": "string",
+          "description": "Your password at this server.",
+          "default": "",
+          "writeOnly": true
+        },
+        "target": {
+          "type": "string",
+          "description": "The address that gets the mails."
+        },
+        "send_error_msg": {
+          "type": "boolean",
+          "description": "Also reports failed downloads, courses that are left out and errors that stop a run.",
+          "default": true
+        }
+      },
+      "required": [
+        "sender",
+        "server_host",
+        "server_port",
+        "target"
+      ],
+      "description": "Messages by mail."
+    },
+    "ntfy": {
+      "type": "object",
+      "properties": {
+        "topic": {
+          "type": "string",
+          "description": "The name of your topic. Everybody who knows it can read the messages.",
+          "writeOnly": true
+        },
+        "server": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The address of the ntfy server. Empty for the default one."
+        },
+        "send_error_msg": {
+          "type": "boolean",
+          "description": "Also reports failed downloads, courses that are left out and errors that stop a run.",
+          "default": false
+        }
+      },
+      "required": [
+        "topic"
+      ],
+      "description": "Messages by ntfy."
+    },
+    "xmpp": {
+      "type": "object",
+      "properties": {
+        "sender": {
+          "type": "string",
+          "description": "The address (JID) that sends the messages."
+        },
+        "password": {
+          "type": "string",
+          "description": "The password of the sender.",
+          "default": "",
+          "writeOnly": true
+        },
+        "target": {
+          "type": "string",
+          "description": "The address (JID) that gets the messages."
+        },
+        "send_error_msg": {
+          "type": "boolean",
+          "description": "Also reports failed downloads, courses that are left out and errors that stop a run.",
+          "default": true
+        }
+      },
+      "required": [
+        "sender",
+        "target"
+      ],
+      "description": "Messages by XMPP (Jabber)."
+    },
+    "paused_notifications": {
+      "type": "object",
+      "properties": {
+        "telegram": {
+          "type": "object",
+          "properties": {
+            "token": {
+              "type": "string",
+              "description": "The token of your bot.",
+              "writeOnly": true
+            },
+            "chat_id": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": [
+                    "integer",
+                    "string"
+                  ],
+                  "pattern": "^\\s*[0-9]+\\s*$"
+                }
+              ],
+              "description": "The id of your chat with the bot."
+            },
+            "send_error_msg": {
+              "type": "boolean",
+              "description": "Also reports failed downloads, courses that are left out and errors that stop a run.",
+              "default": true
+            }
+          },
+          "required": [
+            "token",
+            "chat_id"
+          ],
+          "description": "Messages by a Telegram bot, see Telegram."
+        },
+        "discord": {
+          "type": "object",
+          "properties": {
+            "webhook_urls": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "description": "The webhooks of your channels. Other services work too if they understand the same messages.",
+              "writeOnly": true
+            },
+            "send_error_msg": {
+              "type": "boolean",
+              "description": "Also reports failed downloads, courses that are left out and errors that stop a run.",
+              "default": false
+            }
+          },
+          "required": [
+            "webhook_urls"
+          ],
+          "description": "Messages in Discord."
+        },
+        "mail": {
+          "type": "object",
+          "properties": {
+            "sender": {
+              "type": "string",
+              "description": "The address that sends the mails."
+            },
+            "server_host": {
+              "type": "string",
+              "description": "The SMTP server of your mail provider."
+            },
+            "server_port": {
+              "type": [
+                "integer",
+                "string"
+              ],
+              "pattern": "^\\s*[0-9]+\\s*$",
+              "description": "The port of this server, usually 587."
+            },
+            "username": {
+              "type": "string",
+              "description": "Your user name at this server.",
+              "default": ""
+            },
+            "password": {
+              "type": "string",
+              "description": "Your password at this server.",
+              "default": "",
+              "writeOnly": true
+            },
+            "target": {
+              "type": "string",
+              "description": "The address that gets the mails."
+            },
+            "send_error_msg": {
+              "type": "boolean",
+              "description": "Also reports failed downloads, courses that are left out and errors that stop a run.",
+              "default": true
+            }
+          },
+          "required": [
+            "sender",
+            "server_host",
+            "server_port",
+            "target"
+          ],
+          "description": "Messages by mail."
+        },
+        "ntfy": {
+          "type": "object",
+          "properties": {
+            "topic": {
+              "type": "string",
+              "description": "The name of your topic. Everybody who knows it can read the messages.",
+              "writeOnly": true
+            },
+            "server": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The address of the ntfy server. Empty for the default one."
+            },
+            "send_error_msg": {
+              "type": "boolean",
+              "description": "Also reports failed downloads, courses that are left out and errors that stop a run.",
+              "default": false
+            }
+          },
+          "required": [
+            "topic"
+          ],
+          "description": "Messages by ntfy."
+        },
+        "xmpp": {
+          "type": "object",
+          "properties": {
+            "sender": {
+              "type": "string",
+              "description": "The address (JID) that sends the messages."
+            },
+            "password": {
+              "type": "string",
+              "description": "The password of the sender.",
+              "default": "",
+              "writeOnly": true
+            },
+            "target": {
+              "type": "string",
+              "description": "The address (JID) that gets the messages."
+            },
+            "send_error_msg": {
+              "type": "boolean",
+              "description": "Also reports failed downloads, courses that are left out and errors that stop a run.",
+              "default": true
+            }
+          },
+          "required": [
+            "sender",
+            "target"
+          ],
+          "description": "Messages by XMPP (Jabber)."
+        }
+      },
+      "description": "The settings of paused channels. Nothing is sent there.",
+      "default": {}
+    },
+    "sentry_dsn": {
+      "type": "string",
+      "description": "The address (DSN) of your own Sentry project that receives error reports. A report holds the error, the log lines before it and the name of your computer. The tokens and cookies that Moodle-DL knows are censored."
+    },
+    "$schema": {
+      "type": "string",
+      "description": "Lets an editor check the file, see Check the file in an editor. Moodle-DL ignores it."
+    }
+  }
+}

@@ -1,0 +1,83 @@
+"""The reference of config.json and its JSON schema, which scripts/config_reference.py makes."""
+
+import json
+import re
+
+import pytest
+
+from moodle_dl.config_schema import CHANNELS, CONFIG, COURSE_OPTIONS
+from scripts import config_reference
+
+
+@pytest.fixture
+def copies(tmp_path, monkeypatch):
+    for name in ('GUIDE', 'JSON_SCHEMA'):
+        original = getattr(config_reference, name)
+        copy = tmp_path / original.name
+        copy.write_bytes(original.read_bytes())
+        monkeypatch.setattr(config_reference, name, copy)
+    return config_reference.GUIDE, config_reference.JSON_SCHEMA
+
+
+def run(monkeypatch, *arguments) -> int:
+    monkeypatch.setattr('sys.argv', ['config_reference.py', *arguments])
+    return config_reference.main()
+
+
+def test_an_old_file_is_found_and_written_anew(copies, monkeypatch, capsys):
+    current = [path.read_text(encoding='utf-8') for path in copies]
+    for path in copies:
+        path.write_text(path.read_text(encoding='utf-8').replace('website', 'page'), encoding='utf-8')
+
+        assert run(monkeypatch, '--check') == 1
+        assert f'{path.name} is old' in capsys.readouterr().out
+        assert run(monkeypatch) == 0
+
+    assert [path.read_text(encoding='utf-8') for path in copies] == current
+    assert run(monkeypatch, '--check') == 0
+
+
+def test_a_guide_without_a_mark_is_not_changed(copies, monkeypatch):
+    guide = copies[0]
+    guide.write_text('My own text', encoding='utf-8')
+
+    with pytest.raises(ValueError, match='must have this line once'):
+        run(monkeypatch)
+
+    assert guide.read_text(encoding='utf-8') == 'My own text'
+
+
+def test_each_option_stands_in_the_reference():
+    reference = '\n'.join(config_reference.write_reference())
+    channels = [option for channel in CHANNELS.values() for option in channel.options]
+
+    for option in (*CONFIG.options, *COURSE_OPTIONS.options, *channels):
+        assert f'| `{option.key}` |' in reference
+        assert option.text in reference
+        assert option.more in reference
+
+
+def test_no_cell_of_a_table_breaks_it():
+    rows = [line for block in config_reference.write_reference() for line in block.splitlines() if line.startswith('|')]
+
+    assert {row.count('|') for row in rows} == {5, 6}
+
+
+def test_the_example_in_the_guide_is_valid():
+    guide = config_reference.GUIDE.read_text(encoding='utf-8')
+    example = json.loads(re.search(r'## Example\n.*?```json\n(.*?)```', guide, re.DOTALL)[1])
+
+    assert CONFIG.find_problems(example) == []
+    assert CONFIG.find_unknown_keys(example) == []
+
+
+def test_the_links_of_the_reference_lead_somewhere():
+    guide = config_reference.GUIDE.read_text(encoding='utf-8')
+    anchors = {
+        re.sub(r'[^\w -]', '', title).strip().lower().replace(' ', '-')
+        for title in re.findall(r'^#+ (.+)$', guide, re.M)
+    }
+
+    for target in re.findall(r'\]\(([^)]+)\)', '\n'.join(config_reference.write_reference())):
+        file_name, _, anchor = target.partition('#')
+        assert anchor in anchors if not file_name else (config_reference.GUIDE.parent / file_name).is_file(), target

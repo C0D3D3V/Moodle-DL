@@ -2,7 +2,7 @@
 
 The easiest way to configure Moodle-DL is [the GUI](gui.md) (`moodle-dl --gui`). On the command line almost everything can be changed with a wizard: run `moodle-dl -c` in the folder that holds the configuration file.
 
-This page lists the options by hand. It does not yet cover every key the code reads (for example `course_filter_mode`, `dont_download_course_ids`, and the xmpp block).
+[All options](#all-options) stand at the end of this page, and [an example](#example) before them.
 
 - To change the mail settings use `moodle-dl -cm`
 - To change the telegram settings use `moodle-dl -ct`
@@ -11,15 +11,8 @@ This page lists the options by hand. It does not yet cover every key the code re
 
 ## Notifications
 
-These keys apply to all channels (Telegram, Discord, mail, ntfy and XMPP). In the GUI they are under **Settings** (language) and under
-**Notifications**, **Length of messages**.
-
-| Key | Values | Default | What it does |
-|---|---|---|---|
-| `language` | `"system"`, `"en"`, `"de"` | `"system"` | The language of the GUI, of the notifications and of the saved pages of calendar events. Events that are already saved keep their language. Every other language gives English |
-| `system_language` | `"en"`, `"de"` | written by Moodle-DL | The language that the GUI or the wizard last used for `"system"`. Runs of cron or Docker do not know the language of your computer, so they use this one. Without it, they use the language of their environment, or else English |
-| `complete_lists_in_notifications` | `true`, `false` | `false` | With `false`, a long list ends with "and 12 more" and a run sends one message about new files. With `true`, every file is named, in as many messages as it takes |
-| `complete_texts_in_notifications` | `true`, `false` | `false` | With `false`, the text of a post, description or page is only sent if it is the only news, up to 1500 characters (ntfy 500). With `true`, these texts are always sent, and only cut after 300,000 characters, about 100 pages |
+The [language and the length of the messages](#language-and-notifications) apply to all channels (Telegram, Discord, mail, ntfy and XMPP). In
+the GUI they are under **Settings** (language) and under **Notifications**, **Length of messages**.
 
 If you use Moodle-DL only on the command line and want German messages from cron, add `"language": "de"`. The log and the output on the
 command line are always in English.
@@ -72,16 +65,7 @@ A flag on the command line wins over the saved value for that run. Without both,
 Saved numbers are limited to what the GUI offers: 50 API calls, 50 downloads, 32 yt-dlp downloads and a chunk
 size of 10485760 bytes.
 
-| Key | Flag | Default |
-|---|---|---|
-| `max_parallel_api_calls` | `--max-parallel-api-calls` | 10 |
-| `max_parallel_downloads` | `--max-parallel-downloads` | 10 |
-| `max_parallel_yt_dlp` | `--max-parallel-yt-dlp` | 5 (never more than `max_parallel_downloads` or 32), also limits [external programs](external-downloaders.md) |
-| `download_chunk_size` (bytes) | `--download-chunk-size` | 102400 |
-| `allow_insecure_ssl` | `--allow-insecure-ssl`, `--no-allow-insecure-ssl` | false |
-| `use_all_ciphers` | `--use-all-ciphers`, `--no-use-all-ciphers` | false |
-| `skip_cert_verify` | `--skip-cert-verify`, `--no-skip-cert-verify` | false |
-| `verbose` | `--verbose`, `--no-verbose` (`--quiet` also wins over the saved value) | false |
+The reference names these settings and their flags under [Connection and speed](#connection-and-speed).
 
 `--send-token-unencrypted-to SERVER` is different: it can be given several times and counts for this run in addition to the servers in
 `send_token_unencrypted_to`. If this list is damaged, Moodle-DL reports it and allows none of its servers. In the window, the flag counts only until another account logs in, another folder is opened or Moodle-DL restarts itself.
@@ -103,23 +87,41 @@ downloads it. This also holds for posts of forums and calendar events, which Moo
 
 ## Example
 
-A complete `config.json` can look like this:
+A `config.json` can look like this. An option that is missing has its default. Write each backslash twice.
 
-```
+```json
 {
+    "moodle_domain": "moodle.example.org",
+    "moodle_path": "/m/",
     "token": "BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB",
     "privatetoken": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
-    "moodle_domain": "moodle.ruhr-uni-bochum.de",
-    "use_http": false,
-    "moodle_path": "/m/",
-    "download_path": "C:\PATH\TO\DOWNLOAD\LOCATION",
-    "misc_files_path": "C:\PATH\TO\FILES_LIKE_moodle_state.db_and_Cookies.txt",
-    "write_url_link": false,
-    "write_webloc_link": false,
-    "write_desktop_link": false,
-    "write_link": true,
     "userid": 49408,
     "version": 2021051701,
+    "download_path": "C:\\Users\\me\\Documents\\Moodle",
+    "course_filter_mode": "whitelist",
+    "download_course_ids": [25685, 27288],
+    "options_of_courses": {
+        "27288": {
+            "original_name": "Network Security 2 (141243)",
+            "overwrite_name_with": "NetSec 2",
+            "create_directory_structure": true,
+            "excluded_sections": [311245]
+        }
+    },
+    "download_descriptions": true,
+    "download_forums": true,
+    "download_linked_files": true,
+    "download_domains_blacklist": ["youtube.com", "twitch.tv"],
+    "exclude_file_extensions": ["png", "mkv"],
+    "max_file_size": 1000000,
+    "yt_dlp_options": {"noplaylist": true},
+    "video_passwords": {
+        "sciebo.example.org": ["test", "password"],
+        "videos.example.org": "12345"
+    },
+    "external_file_downloaders": {
+        "bbb.example.org": "bbb-dl --add-webcam %U"
+    },
     "telegram": {
         "token": "127123404:AAGc0KoobPAABBCgUgrUY5KiRMkUbn4vdE",
         "chat_id": "910011480",
@@ -132,251 +134,240 @@ A complete `config.json` can look like this:
         ],
         "send_error_msg": false
     },
-    "ntfy": {
-        "topic": "my-secret-topic",
-        "server": "https://ntfy.sh/",
-        "send_error_msg": false
-    },
-    "language": "system",
-    "complete_lists_in_notifications": false,
-    "complete_texts_in_notifications": false,
-    "sentry_dsn": "https://PUBLIC_KEY@SENTRY_HOST/PROJECT_ID",
     "mail": {
-        "sender": "yourmail@provider.de",
-        "server_host": "smtp.provider.de",
+        "sender": "yourmail@example.org",
+        "server_host": "smtp.example.org",
         "server_port": "587",
-        "username": "yourmail@provider.de",
+        "username": "yourmail@example.org",
         "password": "verysecurepassword",
-        "target": "yourmail@provider.de",
-        "send_error_msg": false
-    },
-    "download_course_ids": [
-        25685,
-        27288,
-        23569
-    ],
-    "download_public_course_ids": [
-        123
-    ],
-    "options_of_courses": {
-        "27288": {
-            "original_name": "Netzsicherheit 2 (141243-SoSe20)",
-            "overwrite_name_with": "NetzSec 2",
-            "create_directory_structure": true
-        },
-        "23569": {
-            "original_name": "Einf\u00fchrung in die Kryptographie (141022-WiSe19/20)",
-            "overwrite_name_with": "EK 2",
-            "create_directory_structure": true
-        },
-        "26528": {
-            "original_name": "Deep Learning (150332-SoSe20)",
-            "overwrite_name_with": "Deep Learning",
-            "create_directory_structure": true
-        },
-        "26505": {
-            "original_name": "Boolesche Funktionen mit Anwendungen in der Kryptographie (150357-SoSe20)",
-            "overwrite_name_with": "BF",
-            "create_directory_structure": true
-        },
-        "26398": {
-            "original_name": "Quantenalgorithmen (150318-SoSe20)",
-            "overwrite_name_with": "Quantenalgorithmen",
-            "create_directory_structure": true
-        },
-        "25685": {
-            "original_name": "Diskrete Mathematik II und Einf\u00fchrung in die theoretische Informatik (150310-SS 2020)",
-            "overwrite_name_with": "Dima 2",
-            "create_directory_structure": false
-        }
-    },
-    "download_submissions": true,
-    "download_descriptions": true,
-    "download_links_in_descriptions": true,
-    "download_linked_files": true,
-    "download_also_with_cookie": true,
-    "download_lti_and_log_view": false,
-    "download_kalvidres_and_log_view": false,
-    "download_helixmedia_and_log_view": false,
-    "download_domains_whitelist": [
-         "ruhr-uni-bochum.de",
-         "sciebo.de",
-         "rub.de"
-    ],
-    "download_domains_blacklist": [
-         "youtube.com",
-         "twitch.tv"
-    ],
-    "download_databases": true,
-    "download_lessons": true,
-    "download_all_lesson_pages": false,
-    "download_forums": true,
-    "download_quizzes": true,
-    "download_open_quiz_attempts": false,
-    "download_workshops": true,
-    "download_books": true,
-    "download_ims_packages": true,
-    "download_calendars": true,
-    "restricted_filenames": false,
-    "yt_dlp_options": {
-        "noplaylist": true
-    },
-    "exclude_file_extensions": [
-        "png",
-        "mkv"
-    ],
-    "max_file_size": 1000000,
-    "video_passwords": {
-        "ruhr-uni-bochum.sciebo.de": [
-            "test",
-            "password"
-        ],
-        "secret.service.fbi": "12345"
-    },
-    "external_file_downloaders" : {
-        "bbb.rub.de" : "bbb-dl --add-webcam %U",
-        "bbb-cluster.di.unito.it": "curl -L -O --globoff %U"
+        "target": "yourmail@example.org",
+        "send_error_msg": true
     }
 }
 ```
 
-# Options documentation
-The following snippet provides the above config file with comments for each option. Please note, that this commented snippet will **not** work, as JSON does not allow comments. If you need an example config to begin with, use the example config in the section above. 
+## Check the file in an editor
+
+Some editors, for example Visual Studio Code, can explain the options of `config.json` while you type and mark wrong values. Add this line at the
+beginning of the file, after the first `{`:
 
 ```
-{
-    "token": "BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB", # authentication token
-    "privatetoken": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA", # authentication token
-    "moodle_domain": "moodle.ruhr-uni-bochum.de", # the domain / url of your moodle server
-    "moodle_moved_from": "https://moodle.old.example/", # normally missing. Written if you say that your Moodle has moved or if only http or www. changes, and removed by the next run
-    "use_http": false, # can be true or false. Specifies whether http or https is used
-    "moodle_path": "/m/", # specifies the path / subdirectory of the url. 
-    "download_path": "C:\PATH\TO\DOWNLOAD\LOCATION", # specifies the download path of the files on moodle itself
-    "misc_files_path": "C:\PATH\TO\FILES_LIKE_moodle_state.db_and_Cookies.txt", # specifies the path for files of the moodle-downloader
-    "write_url_link": false, # Windows Shortcut File
-    "write_webloc_link": false, # MacOS Shortcut File
-    "write_desktop_link": false, # Unix Shortcut File
-    "write_link": true, # Write a shortcut file that matches your OS
-    "userid": 49408, # on some moodle instances it is necessery to set the moodle version and user id manually, see userid-and-version.md
-    "version": 2021051701, # see userid
-    "telegram": { # information needed to connect a telegram bot
-        "token": "127123404:AAGc0KoobPAABBCgUgrUY5KiRMkUbn4vdE",
-        "chat_id": "910011480",
-        "send_error_msg": true # can be true or false, default true. Determines whether to send error messages via telegram
-    },
-    "discord": { # Webhook URLs for Discord (you could use other services if they use the same embeds data structure)
-        "webhook_urls": [
-            "https://discord.com/api/webhooks/CHANNEL/YOUR_TOKEN",
-            "https://discord.com/api/webhooks/ANOTHER_CHANNEL/ANOTHER_TOKEN"
-        ],
-        "send_error_msg": false # can be true or false, default false. Determines whether to send error messages via Discord
-    },
-    "ntfy": {
-        "topic": "my-secret-topic", # everybody who knows the topic can read the messages
-        "server": "https://ntfy.sh/", # empty for the default server
-        "send_error_msg": false # can be true or false, default false. Determines whether to send error messages via ntfy
-    },
-    "language": "system", # "system", "en" or "de", see Notifications above
-    "complete_lists_in_notifications": false, # can be true or false, default false, see Notifications above
-    "complete_texts_in_notifications": false, # can be true or false, default false, see Notifications above
-    "sentry_dsn": "https://PUBLIC_KEY@SENTRY_HOST/PROJECT_ID", # optional, your own Sentry project that receives error reports. A report holds the error, the log lines before it and the name of your computer; the tokens and cookies that Moodle-DL knows are censored
-    "mail": { # information needed to send emails
-        "sender": "yourmail@provider.de",
-        "server_host": "smtp.provider.de",
-        "server_port": "587",
-        "username": "yourmail@provider.de",
-        "password": "verysecurepassword",
-        "target": "yourmail@provider.de",
-        "send_error_msg": false # can be true or false, default true. Determines whether to send error messages via email
-    },
-    "download_course_ids": [ # course ids to be downloaded
-        25685,
-        27288,
-        23569
-    ],
-    "download_public_course_ids": [ # courses that you can open without being enrolled, see public-courses.md
-        123
-    ],
-    "options_of_courses": { # further options for the courses that are downloaded. 
-        "27288": {
-            "original_name": "Netzsicherheit 2 (141243-SoSe20)", # original name of the course. This is optional
-            "overwrite_name_with": "NetzSec 2", # folder name of the downloaded course
-            "create_directory_structure": true, # can be true or false. Determines whether to create subfolders within the folder of a course.
-            "download_open_quiz_attempts": false # can be true or false. For this course, it takes the place of the option with the same name below. Without it, the course follows that option.
-        },
-        "23569": {
-            "original_name": "Einf\u00fchrung in die Kryptographie (141022-WiSe19/20)",
-            "overwrite_name_with": "EK 2",
-            "create_directory_structure": true
-        },
-        "26528": {
-            "original_name": "Deep Learning (150332-SoSe20)",
-            "overwrite_name_with": "Deep Learning",
-            "create_directory_structure": true
-        },
-        "26505": {
-            "original_name": "Boolesche Funktionen mit Anwendungen in der Kryptographie (150357-SoSe20)",
-            "overwrite_name_with": "BF",
-            "create_directory_structure": true
-        },
-        "26398": {
-            "original_name": "Quantenalgorithmen (150318-SoSe20)",
-            "overwrite_name_with": "Quantenalgorithmen",
-            "create_directory_structure": true
-        },
-        "25685": {
-            "original_name": "Diskrete Mathematik II und Einf\u00fchrung in die theoretische Informatik (150310-SS 2020)",
-            "overwrite_name_with": "Dima 2",
-            "create_directory_structure": false
-        }
-    },
-    "download_submissions": true, # can be true or false. Determines whether the files of your submissions and feedback files are being downloaded. Submitted texts, feedback comments and the grade also need "download_descriptions". Teachers see a view, and the activity may count as completed. This is logged again only after the activity changed. See cookies.md
-    "download_descriptions": true, # can be true or false. Determines whether descriptions of moodle sections are being downloaded, with the pictures and files inside.
-    "download_links_in_descriptions": true, # can be true or false. Determines whether links in the descriptions of moodle sections are being downloaded, also the pictures and files of Moodle inside.
-    "download_linked_files": true, # can be true or false. If there is a link to an external file, this option determines whether this file is downloaded.
-    "download_also_with_cookie": true, # can be true of false. Whether to download files that require a browser cookie from links in descriptions. Links to Moodle pages are never opened.
-    "download_lti_and_log_view": false, # can be true or false, default false. Downloads videos of external tools (LTI, for example Opencast). Teachers see a view, and the activity may count as completed. See cookies.md
-    "download_kalvidres_and_log_view": false, # the same for Kaltura videos. Teachers see a view, and the activity may count as completed.
-    "download_helixmedia_and_log_view": false, # the same for Helix Media videos. Teachers see a view, and the activity may count as completed.
-    "download_domains_whitelist": [ # if "download_linked_files" is _true_, this options allows for specifying which domains to whitelist 
-         "ruhr-uni-bochum.de",
-         "sciebo.de",
-         "rub.de"
-    ],
-    "download_domains_blacklist": [ # if "download_linked_files" is 'true', this options allows for specifying which domains to blacklist
-         "youtube.com",
-         "twitch.tv"
-    ],
-    "download_databases": true,  # can be true or false. Determines whether databases are being downloaded. 
-    "download_lessons": true, # can be true or false, default false. Determines whether lessons are being downloaded: of each lesson you have started, the pages you have reached. The grade also needs "download_descriptions". Teachers see a view, and the activity may count as completed. This is logged again only after the activity changed. See cookies.md
-    "download_all_lesson_pages": false, # can be true or false, default false. Only has an effect if "download_lessons" is true. Example: you started a lesson with 10 pages and stopped at page 4. With false, only the pages you have reached are saved, and the others follow as you go on. With true, the whole lesson is saved. Teachers then also see views of pages you never opened, the activity may count as completed, and these pages can give away answers to questions you have not worked on yet. Lessons you never started are not saved either way. See cookies.md
-    "download_forums": true,
-    "download_quizzes": true, # can be true or false, default false. Determines whether your quiz attempts are being downloaded. An attempt arrives after it is finished (for open ones see download_open_quiz_attempts), and only if the teacher allows you to review it.
-    "download_open_quiz_attempts": false, # can be true or false, default false. Only has an effect if "download_quizzes" is true. Also saves attempts that are still open, with the questions and your answers so far, in every run. Each run that finds new saved answers keeps the page from before as an old version, usually with the ending `_old`. Risk: if the time of an attempt is over, Moodle can hand it in because Moodle-DL reads it. Moodle-DL avoids this, but can not rule it out: a teacher can change the time during a run. An attempt that is handed in stays handed in. Attempts with less than ten minutes left are left out, and also all open attempts of a course that has an exam with the Safe Exam Browser. The same holds for a quiz with an access rule that does not come with Moodle (a plugin of your university), and for its whole course while the quiz can not be opened. Teachers can see two more entries "access prevented" for such an exam, see cookies.md. Can also be set for one course in "options_of_courses".
-    "download_workshops": true,
-    "download_books": true,
-    "download_ims_packages": true, # can be true or false, default true. Determines whether website packages (IMS content packages) are being downloaded: learning material that a teacher uploads as a small website. The description of a package also needs "download_descriptions". The files that a teacher attaches to the description need "download_descriptions" or "download_links_in_descriptions". With false, the description is not saved either, even if the course page shows it.
-    "download_calendars": true,
-    "send_token_unencrypted_to": [], # default empty. Servers without encryption that get your token, for example ["files.uni.example"]. Only needed if your Moodle has https, but lists files at another server with http. Otherwise Moodle-DL refuses these files and names the server. Dangerous: others in the same network can read the token, and with it they can see your courses, grades and messages, and act in your name. They could also replace the files. Only exactly these servers are allowed, with their port if it is a special one. Redirects and cookies stay refused. If another account logs in, or nobody knows whose the login before was, for example after a log out, Moodle-DL empties the list. A new login of the same account keeps it.
-    "restricted_filenames": false, # can be true or false. Restricts characters in filenames to the ASCII charset. If false, Unicode characters U+29F8 "⧸" (BIG SOLIDUS), U+29F9 "⧹" (BIG REVERSE SOLIDUS), U+2026 "…" (HORIZONTAL ELLIPSIS), U+FF1F "？" (FULLWIDTH QUESTION MARK) and U+FF1A "：" (FULLWIDTH COLON) will be used in place of "/", "\" (or "\\"), "...", "?" and ":" in file paths, and other Unicode within course/module/content titles will not be replaced. 
-    "yt_dlp_options": { # further options for the YouTube downloader. 
-        "noplaylist": true # can be true or false. If a link points to a YouTube playlist, this option determines whether to download the whole playlist. 
-    },
-    "exclude_file_extensions": [ # specifies which files to be not downloaded by the moodle downloader, with or without a leading dot, upper and lower case are the same
-        "png",
-        "mkv"
-    ],
-    "max_file_size": 1000000, # max size in bytes of a internal moodle file, that should be downloaded and notified about. Files that are bigger than that, are ignored. (example is 1mb) This does not affect external files.
-    "video_passwords": { # ?
-        "ruhr-uni-bochum.sciebo.de": [
-            "test",
-            "password"
-        ],
-        "secret.service.fbi": "12345"
-    },
-    "external_file_downloaders" : { # for a given domain, you can specify a command here that downloads the links to web pages of this domain. %U is a placeholder for the url. No shell runs the command. See external-downloaders.md
-        "bbb.rub.de" : "bbb-dl --add-webcam %U",
-        "bbb-cluster.di.unito.it": "curl -L -O --globoff %U"
-    }
-}
+    "$schema": "https://raw.githubusercontent.com/C0D3D3V/Moodle-DL/main/docs/config.schema.json",
 ```
+
+The editor then loads this list of options from GitHub. Your `config.json` stays on your computer.
+
+## Options of older versions
+
+`videopasswords` is called `video_passwords` since version 2.3.0.0, and `youtube_dl_options` is called `yt_dlp_options` since version 2.2.2.0.
+`filename_character_map` does not exist any more. The old names have no effect. If one of them is in your `config.json`, the log says so at each
+start. Rename it, or delete it if the new name is there too.
+
+## All options
+
+- A **text** stands in double quotes: `"de"`.
+- A **list** stands in square brackets: `["png", "mkv"]` or `[101, 102]`.
+- An **object** stands in curly brackets, each key with its value: `{"noplaylist": true}`.
+- `true`, `false` and numbers stand without quotes.
+- **Since** names the first version of Moodle-DL that knows the option.
+
+<!-- The reference starts here. scripts/config_reference.py makes it, so change moodle_dl/config_schema.py. -->
+
+### Login
+
+Moodle-DL writes these options when you log in. A log out removes `token`, `privatetoken`, `userid` and `version`.
+
+| Key | Value | Default | Since | What it does |
+| --- | --- | --- | --- | --- |
+| `moodle_domain` | a text |  | 1.0 | The server of your Moodle, for example `"moodle.example.org"`. |
+| `moodle_path` | a text |  | 1.0 | The part of the address behind the server, for example `"/m/"`. |
+| `use_http` | `true`, `false` | `false` | 2.2.0.0 | With `true`, http without encryption is used instead of https. |
+| `token` | a text |  | 1.0 | Proves to your Moodle that you are logged in. Secret: never show it to anybody. |
+| `privatetoken` | a text |  | 2.0 | Gets the cookies of your Moodle. Secret: never show it to anybody. |
+| `userid` | a whole number |  | 2.2.0.0 | Your number in Moodle. Only some Moodles need it by hand, see [user id and version](userid-and-version.md). |
+| `version` | a whole number |  | 2.2.0.0 | The version of your Moodle. See `userid`. |
+| `moodle_moved_from` | a text |  | 2.4.0 | The old address of your Moodle. Normally missing. Written if you say that your Moodle has moved, or if only http or `www.` changes, and removed by the next run. |
+
+### Courses
+
+| Key | Value | Default | Since | What it does |
+| --- | --- | --- | --- | --- |
+| `course_filter_mode` | "whitelist" or "blacklist" | `"blacklist"` | 2.4.0 | Which list of courses counts, see [the choice of courses](#if-the-choice-of-courses-cannot-be-read). |
+| `download_course_ids` | a list of course ids | `[]` | 1.4 | With the mode `"whitelist"`, only these courses are downloaded. |
+| `dont_download_course_ids` | a list of course ids | `[]` | 1.0 | With the mode `"blacklist"`, these courses are not downloaded. |
+| `download_public_course_ids` | a list of course ids | `[]` | 2.1.1.3 | Courses that you can open without being enrolled, see [public courses](public-courses.md). |
+| `options_of_courses` | an object | `{}` | 1.6 | Further options for single courses. Each key is the id of a course, for example `"27288"`. |
+
+#### Options for each course in `options_of_courses`
+
+| Key | Value | Default | Since | What it does |
+| --- | --- | --- | --- | --- |
+| `original_name` | a text |  | 1.6 | The name of the course in Moodle when its options were saved first. It is not needed. |
+| `overwrite_name_with` | a text or null | the name in Moodle | 1.6 | Your own name for the course. Its folder gets this name too. |
+| `create_directory_structure` | `true`, `false` | `true` | 1.9.1 | With `false`, the folder of the course has no subfolders. |
+| `excluded_sections` | a list of section ids | `[]` | 2.2.1.3 | These sections of the course are not downloaded. The window and the wizard show the sections with their ids. |
+| `download_open_quiz_attempts` | `true`, `false` | as for all courses | 2.4.0 | For this course, it takes the place of the option with the same name for all courses. **Risk: if the time of an attempt is over, Moodle can hand it in because Moodle-DL reads it.** The option for all courses has the details. |
+
+### What is downloaded
+
+| Key | Value | Default | Since | What it does |
+| --- | --- | --- | --- | --- |
+| `download_descriptions` | `true`, `false` | `false` | 1.7 | The texts of activities and sections as Markdown files, with the pictures and files inside. |
+| `download_links_in_descriptions` | `true`, `false` | `false` | 2.0 | What the descriptions link to, also the pictures and files of Moodle inside. |
+| `download_books` | `true`, `false` | `false` | 2.3.5 | The pages of books. |
+| `download_ims_packages` | `true`, `false` | `true` | 2.4.0 | Website packages (IMS content packages): learning material that a teacher uploads as a small website. |
+| `download_forums` | `true`, `false` | `false` | 2.1.1.0 | The posts of forums and their attachments. |
+| `download_databases` | `true`, `false` | `false` | 1.9 | The entries of databases. |
+| `download_workshops` | `true`, `false` | `false` | 2.2.0.8 | The submissions and assessments of workshops. |
+| `download_calendars` | `true`, `false` | `false` | 2.3.5 | The dates of the course calendar. |
+| `download_quizzes` | `true`, `false` | `false` | 2.2.0.2 | Your quiz attempts. An attempt arrives after it is finished, and only if the teacher allows you to review it. For open ones see `download_open_quiz_attempts`. |
+| `download_open_quiz_attempts` | `true`, `false` | `false` | 2.4.0 | Also saves attempts that are still open. Only has an effect if `download_quizzes` is `true`. **Risk: if the time of an attempt is over, Moodle can hand it in because Moodle-DL reads it.** |
+
+**`download_ims_packages`:** The description of a package also needs `download_descriptions`. The files that a teacher attaches to the description need `download_descriptions` or `download_links_in_descriptions`. With `false`, the description is not saved either, even if the course page shows it.
+
+**`download_open_quiz_attempts`:** Every run saves the questions and your answers so far. Each run that finds new saved answers keeps the page from before as an old version, usually with the ending `_old`. Moodle-DL avoids that an attempt is handed in, but can not rule it out: a teacher can change the time during a run. An attempt that is handed in stays handed in. Attempts with less than ten minutes left are left out, and also all open attempts of a course that has an exam with the Safe Exam Browser. The same holds for a quiz with an access rule that does not come with Moodle (a plugin of your university), and for its whole course while the quiz can not be opened. Teachers can see two more entries "access prevented" for such an exam, see [cookies](cookies.md). Can also be set for one course in `options_of_courses`.
+
+### What teachers can notice
+
+**Teachers see a view, and the activity may count as completed.** These downloads are only possible in a way that Moodle logs, so they are all off by default. [Cookies](cookies.md) explains what exactly is logged, and when.
+
+| Key | Value | Default | Since | What it does |
+| --- | --- | --- | --- | --- |
+| `download_submissions` | `true`, `false` | `false` | 1.2 | The files of your submissions and the feedback files. Submitted texts, feedback comments and the grade also need `download_descriptions`. Teachers see a view, and the activity may count as completed. This is logged again only after the activity changed. See [cookies](cookies.md). |
+| `download_lessons` | `true`, `false` | `false` | 2.2.0.8 | Of each lesson you have started, the pages you have reached. The grade also needs `download_descriptions`. Teachers see a view, and the activity may count as completed. This is logged again only after the activity changed. See [cookies](cookies.md). |
+| `download_all_lesson_pages` | `true`, `false` | `false` | 2.4.0 | Also the pages of started lessons that you have not reached yet. Only has an effect if `download_lessons` is `true`. Teachers then also see views of pages you never opened, and the activity may count as completed. |
+| `download_lti_and_log_view` | `true`, `false` | `false` | 2.4.0 | Videos of external tools (LTI, for example Opencast). Teachers see a view, and the activity may count as completed. The page is opened only once per activity. |
+| `download_kalvidres_and_log_view` | `true`, `false` | `false` | 2.4.0 | Kaltura videos. Teachers see a view, and the activity may count as completed. The page is opened only once per activity. |
+| `download_helixmedia_and_log_view` | `true`, `false` | `false` | 2.4.0 | Helix Media videos. Teachers see a view, and the activity may count as completed. The page is opened only once per activity. |
+
+**`download_all_lesson_pages`:** Example: you started a lesson with 10 pages and stopped at page 4. With `false`, only the pages you have reached are saved, and the others follow as you go on. With `true`, the whole lesson is saved. Teachers then also see views of pages you never opened, and these pages can give away answers to questions you have not worked on yet. Lessons you never started are not saved either way.
+
+### Links, videos and other websites
+
+| Key | Value | Default | Since | What it does |
+| --- | --- | --- | --- | --- |
+| `download_linked_files` | `true`, `false` | `false` | 1.9 | Files and videos on other websites that a course links to, see [linked files](linked-files.md). |
+| `download_domains_whitelist` | a list of server names | `[]` | 1.9 | If it is not empty, only linked files of these websites are downloaded. Needs `download_linked_files`. |
+| `download_domains_blacklist` | a list of server names | `[]` | 1.9 | Linked files of these websites are not downloaded. Needs `download_linked_files`. |
+| `download_also_with_cookie` | `true`, `false` | `false` | 2.0.9.8 | Files behind links in descriptions that open only in a logged in browser. Links to Moodle pages are never opened. |
+| `yt_dlp_options` | an object | `{}` | 2.2.2.0 | Further options for yt-dlp, which downloads the videos, see [yt-dlp options](yt-dlp-options.md). |
+| `video_passwords` | an object | `{}` | 2.3.0.0 | For each website a password or a list of passwords, see [links with a password](password-protected-links.md). Secret: never show it to anybody. |
+| `external_file_downloaders` | an object | `{}` | 2.2.0.2 | For each website a command that downloads the links to its web pages. `%U` stands for the address. No shell runs the command, see [external programs](external-downloaders.md). |
+
+**`yt_dlp_options`:** With `"noplaylist": true`, a link to one video of a YouTube playlist does not download the whole playlist.
+
+#### Options in `yt_dlp_options`
+
+| Key | Value | Default | What it does |
+| --- | --- | --- | --- |
+| `ffmpeg_location` | a text or null |  | The folder or the program of ffmpeg, see [Install ffmpeg](ffmpeg.md). |
+
+### Files that are left out
+
+| Key | Value | Default | Since | What it does |
+| --- | --- | --- | --- | --- |
+| `exclude_file_extensions` | a list of texts or a text | `[]` | 2.2.0.1 | Files with these endings are not downloaded, see [file extensions](exclude-file-extensions.md). With or without a dot, upper and lower case are the same. |
+| `max_file_size` | a whole number from 0 | `0` | 2.3.2.4 | In bytes, for example `1000000` for 1 MB. Files of Moodle that are as big as this or bigger are not downloaded, and no notification names them. `0` means no limit. This does not affect files on other websites. |
+| `always_skip_files` | a list of texts | `[]` | 2.4.0 | Files that no run downloads, see [files that are always skipped](#files-that-are-always-skipped). |
+
+### Folders and names
+
+| Key | Value | Default | Since | What it does |
+| --- | --- | --- | --- | --- |
+| `download_path` | a text | the folder of `config.json` | 2.3.1.5 | The folder for the downloaded files. |
+| `misc_files_path` | a text | the folder of `config.json` | 2.3.1.5 | The folder for the files that Moodle-DL needs itself, like `moodle_state.db` and `Cookies.txt`. |
+| `restricted_filenames` | `true`, `false` | `false` | 2.0.9 | With `true`, names of files and folders have only simple characters (ASCII). |
+| `write_link` | `true`, `false` | `true` | 2.3.1.5 | Saves each link as a shortcut file that fits your system. |
+| `write_url_link` | `true`, `false` | `false` | 2.3.1.5 | Also saves shortcut files for Windows. |
+| `write_webloc_link` | `true`, `false` | `false` | 2.3.1.5 | Also saves shortcut files for macOS. |
+| `write_desktop_link` | `true`, `false` | `false` | 2.3.1.5 | Also saves shortcut files for Linux. |
+
+**`restricted_filenames`:** With `false`, only characters that a file name can not have are replaced by similar ones: `/` by `⧸` (U+29F8), `\` by `⧹` (U+29F9), `...` by `…` (U+2026), `?` by `？` (U+FF1F) and `:` by `：` (U+FF1A). All other characters in the titles of courses, activities and contents stay.
+
+### Connection and speed
+
+| Key | Value | Default | Since | What it does |
+| --- | --- | --- | --- | --- |
+| `max_parallel_api_calls` | a whole number above 0, at most 50 | `10` | 2.4.0 | How many questions Moodle gets at the same time. Flag: `--max-parallel-api-calls`. |
+| `max_parallel_downloads` | a whole number above 0, at most 50 | `10` | 2.4.0 | How many files are downloaded at the same time. Flag: `--max-parallel-downloads`. |
+| `max_parallel_yt_dlp` | a whole number above 0, at most 32 | `5` | 2.4.0 | How many videos are downloaded at the same time, never more than `max_parallel_downloads`. Also limits [external programs](external-downloaders.md). Flag: `--max-parallel-yt-dlp`. |
+| `download_chunk_size` | a whole number above 0, at most 10485760 | `102400` | 2.4.0 | How many bytes of a file are read at once. Flag: `--download-chunk-size`. |
+| `allow_insecure_ssl` | `true`, `false` | `false` | 2.4.0 | Allows connections to servers that were not updated for a long time. They are less safe. Flag: `--allow-insecure-ssl`, `--no-allow-insecure-ssl`. |
+| `use_all_ciphers` | `true`, `false` | `false` | 2.4.0 | Allows all encryption methods, also insecure ones. Only needed if the connection fails with an error about ciphers. Flag: `--use-all-ciphers`, `--no-use-all-ciphers`. |
+| `skip_cert_verify` | `true`, `false` | `false` | 2.4.0 | Does not check the certificate of a server. Dangerous: somebody in the same network can pretend to be your Moodle and get your login. Flag: `--skip-cert-verify`, `--no-skip-cert-verify`. |
+| `verbose` | `true`, `false` | `false` | 2.4.0 | Writes more details into the log. `--quiet` wins over it. Flag: `--verbose`, `--no-verbose`. |
+| `send_token_unencrypted_to` | a list of server names | `[]` | 2.4.0 | Servers without encryption that get your token, for example `["files.uni.example"]`. **Dangerous: others in the same network can read the token, and with it they can see your courses, grades and messages, and act in your name.** |
+
+**`send_token_unencrypted_to`:** Only needed if your Moodle has https, but lists files at another server with http. Otherwise Moodle-DL refuses these files and names the server. Others in the same network could also replace the files. Only exactly these servers are allowed, with their port if it is a special one. Redirects and cookies stay refused. If another account logs in, or nobody knows whose the login before was, for example after a log out, Moodle-DL empties the list. A new login of the same account keeps it.
+
+### Language and notifications
+
+In the window they are under **Settings** (language) and under **Notifications**. What a paused channel is, and what `send_error_msg` reports, stands in [Notifications](#notifications).
+
+| Key | Value | Default | Since | What it does |
+| --- | --- | --- | --- | --- |
+| `language` | "system", "en" or "de" | `"system"` | 2.4.0 | The language of the window, of the notifications and of the saved pages of calendar events. Events that are already saved keep their language. Every other language gives English. |
+| `system_language` | "en" or "de" | written by Moodle-DL | 2.4.0 | The language that the window or the wizard last used for `"system"`. Runs of cron or Docker do not know the language of your computer, so they use this one. Without it, they use the language of their environment, or else English. |
+| `complete_lists_in_notifications` | `true`, `false` | `false` | 2.4.0 | With `false`, a long list ends with "and 12 more" and a run sends one message about new files. With `true`, every file is named, in as many messages as it takes. |
+| `complete_texts_in_notifications` | `true`, `false` | `false` | 2.4.0 | With `false`, the text of a post, description or page is only sent if it is the only news, up to 1500 characters (ntfy 500). With `true`, these texts are always sent, and only cut after 300,000 characters, about 100 pages. |
+| `telegram` | an object |  | 1.7 | Messages by a Telegram bot, see [Telegram](telegram.md). |
+| `discord` | an object |  | 2.3.2.3 | Messages in Discord. |
+| `mail` | an object |  | 1.0 | Messages by mail. |
+| `ntfy` | an object |  | 2.3.12 | Messages by ntfy. |
+| `xmpp` | an object |  | 2.1.1.8 | Messages by XMPP (Jabber). |
+| `paused_notifications` | an object | `{}` | 2.4.0 | The settings of paused channels. Nothing is sent there. |
+
+#### Options in `telegram`
+
+| Key | Value | Default | What it does |
+| --- | --- | --- | --- |
+| `token` | a text | must be there | The token of your bot. Secret: never show it to anybody. |
+| `chat_id` | a text or a whole number | must be there | The id of your chat with the bot. |
+| `send_error_msg` | `true`, `false` | `true` | Also reports failed downloads, courses that are left out and errors that stop a run. |
+
+#### Options in `discord`
+
+| Key | Value | Default | What it does |
+| --- | --- | --- | --- |
+| `webhook_urls` | a list of addresses | must be there | The webhooks of your channels. Other services work too if they understand the same messages. Secret: never show it to anybody. |
+| `send_error_msg` | `true`, `false` | `false` | Also reports failed downloads, courses that are left out and errors that stop a run. |
+
+#### Options in `mail`
+
+| Key | Value | Default | What it does |
+| --- | --- | --- | --- |
+| `sender` | a text | must be there | The address that sends the mails. |
+| `server_host` | a text | must be there | The SMTP server of your mail provider. |
+| `server_port` | a whole number | must be there | The port of this server, usually 587. |
+| `username` | a text | `""` | Your user name at this server. |
+| `password` | a text | `""` | Your password at this server. Secret: never show it to anybody. |
+| `target` | a text | must be there | The address that gets the mails. |
+| `send_error_msg` | `true`, `false` | `true` | Also reports failed downloads, courses that are left out and errors that stop a run. |
+
+#### Options in `ntfy`
+
+| Key | Value | Default | What it does |
+| --- | --- | --- | --- |
+| `topic` | a text | must be there | The name of your topic. Everybody who knows it can read the messages. Secret: never show it to anybody. |
+| `server` | a text or null | `"https://ntfy.sh/"` | The address of the ntfy server. Empty for the default one. |
+| `send_error_msg` | `true`, `false` | `false` | Also reports failed downloads, courses that are left out and errors that stop a run. |
+
+#### Options in `xmpp`
+
+| Key | Value | Default | What it does |
+| --- | --- | --- | --- |
+| `sender` | a text | must be there | The address (JID) that sends the messages. |
+| `password` | a text | `""` | The password of the sender. Secret: never show it to anybody. |
+| `target` | a text | must be there | The address (JID) that gets the messages. |
+| `send_error_msg` | `true`, `false` | `true` | Also reports failed downloads, courses that are left out and errors that stop a run. |
+
+### Other options
+
+| Key | Value | Default | Since | What it does |
+| --- | --- | --- | --- | --- |
+| `sentry_dsn` | a text |  | 1.0 | The address (DSN) of your own Sentry project that receives error reports. |
+| `$schema` | a text |  | 2.4.0 | Lets an editor check the file, see [Check the file in an editor](#check-the-file-in-an-editor). Moodle-DL ignores it. |
+
+**`sentry_dsn`:** A report holds the error, the log lines before it and the name of your computer. The tokens and cookies that Moodle-DL knows are censored.
+
+<!-- The reference ends here. -->
