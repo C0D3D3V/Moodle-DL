@@ -10,6 +10,7 @@ require_once($CFG->libdir . '/testing/generator/lib.php');
 require_once($CFG->dirroot . '/course/lib.php');
 require_once(__DIR__ . '/files.php');
 require_once(__DIR__ . '/activities.php');
+require_once(__DIR__ . '/reviews.php');
 
 [$options] = cli_get_params(['password' => null]);
 if (!$options['password']) {
@@ -134,6 +135,7 @@ function create_showcase_course(testing_data_generator $generator, int $category
     $activities->create_packages_and_tools(4);
     $activities->create_subsection(5);
     $activities->create_access_cases(6);
+    (new showcase_reviews($generator, $course, $people))->create(2);
 
     $generator->create_block('html', [
         'parentcontextid' => $context->id,

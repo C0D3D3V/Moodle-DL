@@ -7,6 +7,7 @@ scenario, records every call, and answers like a real Moodle: HTTP 200 with a JS
 import json
 import re
 import time
+from collections import Counter
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Any
@@ -154,6 +155,12 @@ class FakeMoodle:
 
     def calls_of(self, wsfunction: str) -> list[dict[str, str]]:
         return [call for call in self.calls if call.get('wsfunction') == wsfunction]
+
+    def take_names_of_calls(self) -> Counter[str]:
+        "How often each function was called since the last time. Empties `calls`."
+        names = Counter(call['wsfunction'] for call in self.calls)
+        self.calls.clear()
+        return names
 
     def enable_web_login(self) -> None:
         "Offer the autologin of the mobile app, which leads to a browser session."

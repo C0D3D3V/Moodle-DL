@@ -12,6 +12,9 @@ SECONDS_THAT_DO_NOT_MATTER = 0.2
 SHORTEST_MEASUREMENT_SECONDS = 0.2
 TRIES = 3
 
+# Old releases of Python (3.11.3, 3.12.3) search the whole rest of a page for the end of each.
+UNFINISHED_MARKUP = ('<a ', '<p class="x ', "<p class='x ", '</a ', '<!--', '<!x ', '<?', '<![x', '<a b=')
+
 
 def check_that_work_grows_with_length(work: Callable[[int], object]) -> None:
     "@param work: Gets a number of characters"

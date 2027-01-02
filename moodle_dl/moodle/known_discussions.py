@@ -13,8 +13,8 @@ from enum import StrEnum
 
 from moodle_dl.moodle.saved_posts import SavedPosts
 
-# How long an answer is waited for after the own one, and how long a discussion is tried again after Moodle first
-# refused it. It is longer than any usual time for editing a post, after which Moodle shows the other answers.
+# How long an answer is waited for after the own one, and how long a discussion is tried again in each sync after Moodle
+# first refused it. It is longer than any usual time for editing a post, after which Moodle shows the other answers.
 MAX_WAIT_SECONDS = 7 * 24 * 60 * 60
 
 
@@ -123,16 +123,17 @@ class KnownForum:
             self.discussions.pop(discussion_id, None)
         for discussion_id in self.discussions.keys() & unread_ids:
             known = self.discussions[discussion_id]
-            unread_since = _get_now(server_time) if known.unread_since is None else known.unread_since
+            unread_since = get_now(server_time) if known.unread_since is None else known.unread_since
             if _is_wait_over(unread_since, server_time):
                 del self.discussions[discussion_id]
             else:
                 self.discussions[discussion_id] = replace(known, unread_since=unread_since)
 
 
-def _get_now(server_time: int | None) -> int:
+def get_now(server_time: int | None) -> int:
+    "@param server_time: Unix seconds of the clock of the server, None if it did not tell them"
     return int(time.time()) if server_time is None else server_time
 
 
 def _is_wait_over(since: int, server_time: int | None) -> bool:
-    return _get_now(server_time) - since >= MAX_WAIT_SECONDS
+    return get_now(server_time) - since >= MAX_WAIT_SECONDS

@@ -48,6 +48,8 @@ moodle_dl/
     saved_error_answers.py    replaces such errors that older versions saved as files
     pending_files.py          tries files again that Moodle lists only once, like those of forum posts
     saved_posts.py            up to which time the archive knows a forum discussion
+    forum_discussion.py       what the list of a forum says about one discussion
+    skipped_discussions.py    which discussions Moodle did not send, and when they are asked for again
     known_discussions.py      what is known about the discussions of a forum, also which can show hidden answers soon
     saved_placeholders.py     replaces the placeholders of hidden posts that older versions saved
     places_of_saved_posts.py  finds saved posts that Moodle lists again under another name or id
@@ -56,6 +58,10 @@ moodle_dl/
     former_addresses.py       writes the addresses of a Moodle that has moved in the way of today
     html_addresses.py         finds the addresses in the tags of a text
     unfinished_html.py        ends what a page starts and never ends, before it is converted
+    offline_page.py           a saved quiz or lesson loads nothing from outside: no scripts, no forms, links instead of external media
+    offline_css.py            the part of its styles that loads nothing
+    quiz_review.py            the page of a quiz attempt
+    lesson_feedback.py        the answers in a lesson with their feedback, without what only teachers may see
     embedded_files.py         each file that a text shows arrives once, also in archives of older versions
     activity_updates.py       asks Moodle which activities changed since a time
     answer_fields.py          picks the needed fields out of an answer and refuses damaged ones
@@ -292,7 +298,7 @@ written together with the login, as `moodle_moved_from` in `config.json`. `plan_
 never goes on without the move, and a failure is one of the scan. In one transaction, after a copy of the database (`moodle_state.before_move_<date>.db`), `change_address()` writes the new address into:
 - `files`: the address, and the name of a link in a text, which is its address;
 - `pending_files`: the same two fields;
-- `remembered_answers`: the site, and the addresses of files inside of the answers. If an answer is there for both addresses, the new one counts and the old one goes.
+- `remembered_answers`: the site, and the addresses of files inside of the answers. If an answer is there for both addresses, the new one counts and the old one goes. Notes for all users are joined, and a way back keeps them.
 
 Links that are always skipped get the new address in `config.json`. `saved_error_answers` and `left_out_courses` have no address. Cookies belong to the old host and stay as useless as they are, the files on the disk
 are not touched. The hash of a text can not be changed, because the text is not stored. So the table `former_addresses` keeps where the Moodle was, and
@@ -481,6 +487,21 @@ goes on in the normal browser.
   answer it is not read, because the own answer raises the time of the discussion. Then also the time of hidden answers is no reason to read it, otherwise a student who
   never answers would cost one request per question in each sync. An error of a page that is read only for a waiting discussion ends only this
   search. The next syncs repeat it until seven days after the first failure. Answers that older versions missed are left to the full sync, which also notes what is still hidden.
+- **Skipped discussions** (`skipped_discussions.py`): a discussion that Moodle does not send is skipped, and newer posts are saved. Nothing in the list would lead
+  back to it, because the newest saved post tells where the news end. So one note for all forums in `remembered_answers` keeps its id. It is stored before any post of the forum is handed on. If
+  that fails, the forum is left for the next run. After all forums are read, a normal sync asks for the noted discussions directly, wherever they stand in the list: for 7 days in each sync, then once a day, without an
+  end (the 7 days start again when Moodle sends posts again), and at most 10 per forum and sync. A full sync asks this way only for those that no forum lists.
+- **Which forum gets the posts of a skipped discussion:** the one that Moodle names in the answer, because a teacher can have moved the discussion. If that one is not read in this run (excluded, hidden or refused), nothing is saved and
+  the discussion waits as after a failed try. Only if Moodle names none, the forum that listed it last gets them. If that one is not read either, a warning names the full sync as a way, unless the student has excluded
+  the forum. If the last forum is not read any more, its discussions are asked for once a day from the start. A course that is not read is not asked about. Only posts that the archive lacks are added, because an author can
+  have another name after the repair.
+- **When an entry ends:** when the archive has the posts that Moodle sent to each user who asked, or if Moodle says that the discussion is gone. So a preview or a kill loses nothing. The note is stored for all users (`AnswerStore.for_all_users()`, user id 0), does not get too old
+  and survives the way back of a moved Moodle, but each entry keeps by user id what Moodle has sent, because two users of an archive can see different posts. An answer without a visible post is no success: Moodle sends it without
+  an error if the student can not see the discussion at the moment, for example in another group. Then it is asked for once a day, or as soon as the list shows it, without a warning. For a user who has all posts, the discussion is a normal one again.
+- **A broken discussion or a Moodle in trouble** (`find_reach_of_fault()`): errors of the login, maintenance and overload end the run. Only `codingerror` and a discussion that is gone are surely faults of the discussion. After
+  every other refusal of a discussion that is not noted yet, in a forum that is read, its list is asked for once more, at most twice per forum and run, and the discussion is noted only if that works. A forum whose list is refused or damaged is left for the next run.
+  A noted discussion gets one try per sync, so a missing answer costs the time limit only once. A damaged post is left out, the healthy ones of its discussion are saved, and the discussion is noted.
+- **A forum without any saved post** has no end of the news, so its list is read completely in each sync. That also holds if all of its discussions are broken.
 - **Full sync:** only the user starts it, nothing searches old archives by itself. It is the normal sync without the last timestamps, so a kind of file that
   older versions forgot needs no search and no tables of its own. Submissions and lessons are left out, because reading them again can log a view.
 - **A page that logs a view** gets its database entry before it is opened, so that no later run opens it again by itself, also after a failed download.

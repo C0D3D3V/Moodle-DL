@@ -29,6 +29,11 @@ msgstr "Ganztägig: {date}"
 msgid "April"
 msgstr "April"
 
+#: moodle_dl/moodle/lesson_feedback.py
+#, python-brace-format
+msgid "Attempt {number}"
+msgstr "Versuch {number}"
+
 #: moodle_dl/moodle/event_pages.py
 msgid "August"
 msgstr "August"
@@ -100,6 +105,15 @@ msgstr "Ende: {time}"
 #: moodle_dl/moodle/event_pages.py
 msgid "February"
 msgstr "Februar"
+
+#: moodle_dl/moodle/lesson_feedback.py
+msgid "Feedback"
+msgstr "Feedback"
+
+#: moodle_dl/moodle/lesson_feedback.py
+#, python-brace-format
+msgid "Feedback: {name}"
+msgstr "Feedback: {name}"
 
 #: moodle_dl/notifications/message_builder.py
 msgid "Free up space, then start Moodle-DL again."
@@ -666,6 +680,10 @@ msgstr ""
 #, python-brace-format
 msgid "Your Moodle is redirecting to {host} at the moment. Nothing was sent there, so Moodle-DL finds no new files."
 msgstr "Dein Moodle leitet gerade auf {host} um. Dorthin wurde nichts gesendet, deshalb findet Moodle-DL keine neuen Dateien."
+
+#: moodle_dl/moodle/lesson_feedback.py
+msgid "Your answer"
+msgstr "Deine Antwort"
 
 #: moodle_dl/notifications/message_builder.py
 msgid "Your files are not changed. Moodle-DL tries again next time."

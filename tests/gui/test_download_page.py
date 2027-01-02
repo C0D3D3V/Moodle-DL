@@ -694,8 +694,8 @@ def test_full_scan_finds_what_a_scan_leaves_out_and_the_next_scan_is_normal(
     page.start_btn.click()
     qtbot.waitUntil(page.scan_btn.isVisible, timeout=WAIT_MS)
     # A post that an older version missed. It is on the second page of the list, where a normal scan does not look.
-    forum.subjects[0], forum.modified[0] = 'Forgotten', 1
-    for path in (forum.attachment(0), forum.picture(0)):
+    forum.subjects[99], forum.modified[99] = 'Forgotten', 1
+    for path in (forum.attachment(99), forum.picture(99)):
         fake_moodle.add_file(path, b'forgotten')
     page.scan_btn.click()
     wait_for(qtbot, page, 'No new files')
@@ -717,7 +717,7 @@ def test_full_scan_finds_what_a_scan_leaves_out_and_the_next_scan_is_normal(
     )
     assert keeps_the_focus
     assert set(found.values()) == {'New'}
-    assert {'0.pdf', '0.png'} <= set(found)
+    assert {'99.pdf', '99.png'} <= set(found)
     assert extents == [False, False, True, False]
     assert not main_window.opts.full_sync
 

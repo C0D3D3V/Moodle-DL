@@ -19,7 +19,7 @@ estimates. `T-...` are local plan tickets, `#n` GitHub issues.
 | G2 | Robustness of a sync run | stability | high | 15 to 25 h | T-005, T-006, T-030 |
 | G3 | Agent drivability (scriptable CLI, MCP) | automation | high | 45 to 75 h | T-003, T-020 to T-023, T-050 |
 | G15 | Learning support: deadlines, what changed, calendar, reminders | learning | high | 45 to 75 h | T-042 to T-046 |
-| G4 | Missing content kinds | coverage | high | 90 to 145 h | T-014 to T-019, T-039 to T-041, T-053 to T-057, T-060 |
+| G4 | Missing content kinds | coverage | high | 90 to 145 h | T-014 to T-018, T-039 to T-041, T-053 to T-057, T-060 |
 | G5 | Granular download options | configuration | high | 30 to 50 h | T-010, T-047, T-048, T-058 |
 | G6 | Change detection | correctness | medium high | 10 to 18 h | T-011 |
 | G7 | Folder layout and naming | usability | medium high | 16 to 26 h | T-012, T-049 |
@@ -65,7 +65,7 @@ estimates. `T-...` are local plan tickets, `#n` GitHub issues.
 - **Impact:** a wrong type in `config.json` fails late and unclearly, and the GUI still describes every option by hand.
 
 ## G2. Robustness of a sync run
-- **Missing:** isolation per item for Moodle errors (#240 aborts the forum load), a graceful stop on
+- **Missing:** isolation per item for Moodle errors outside of forums (a refused list of all activities of a kind ends the run), a graceful stop on
   SIGINT/SIGTERM with a persistent list of failed items (#209 comments), blocking HTTP inside async
   download code (`downloader/task.py`, ruff `ASYNC210`). Error messages of Moodle in JSON that older versions saved as
   files are replaced, but HTML pages saved under the name of a file are not recognised, and neither are new messages
@@ -79,6 +79,9 @@ estimates. `T-...` are local plan tickets, `#n` GitHub issues.
   Answers of a question and answer forum that become visible without an own answer, because the student got another role, or later than seven days after the own
   answer, need a full sync or a new post in the discussion. The same holds if Moodle did not list the discussion in a sync between the own answer and that moment, or refused the
   discussion, or a page above or with it, in all syncs of seven days. The search does not go on below a refused page. The normal sync also does not find such answers that older versions missed.
+  A discussion that Moodle does not send is noted and tried again (#240), but the student learns it only from the log. If the author of its first or last post is missing in the database, Moodle does not even list the discussion, so nobody notices it. After the repair a normal
+  sync finds it only if it is newer than the saved posts, otherwise a full sync does. If a saved post is edited meanwhile, only a full sync finds
+  the edit. If a teacher moves a discussion with saved posts to another forum, its posts are saved once more there as soon as the discussion is newer than the newest saved post of that forum, and if a discussion is moved during a full sync, between the two lists, its posts are saved in both forums. A post that is written in the same second as the newest one of its discussion, after a sync has read that, is not noticed before the next post there.
   If Moodle names its files with another host than `config.json`, failed files of forums are not tried again.
   After a move of the Moodle (docs/architecture.md, "A moved Moodle") these things arrive once more, once: a text that has two former addresses mixed, a link that has the address of the Moodle inside of another one,
   and a link of more than 254 characters that is always skipped. If the folder has only texts, links and events, without a file, nobody is asked, and they arrive once more.
@@ -105,7 +108,7 @@ estimates. `T-...` are local plan tickets, `#n` GitHub issues.
   (also a new quiz in a hidden section, until a full sync, if the course has a quiz that you can not open at the moment: not open yet, already closed, or with the Safe Exam Browser),
   certificates (`mod_customcert`) and badges, Panopto, `mod_hvp`, choice and feedback answers, chat logs
   before 5.0, site home. See
-  [coverage.md](coverage.md): 28 rows missing, 13 partial (measured 2027-01-01).
+  [coverage.md](coverage.md): 28 rows missing, 11 partial (measured 2027-01-01).
 - **Impact:** students miss material; the 100 % goal.
 
 ## G5. Granular download options
@@ -142,7 +145,7 @@ estimates. `T-...` are local plan tickets, `#n` GitHub issues.
   `tools/moodle_instance.py`, Moodle 4.5 and 5.3).
 - **Missing:** a nightly sync against that instance in CI and a check that every web
   service function we call is `read` in Moodle's `db/services.php`.
-- **Evidence:** 4 of 61 coverage rows are verified, all against the fake site.
+- **Evidence:** 6 of 61 coverage rows are verified, all with the fake site, and COV-05, COV-23 and COV-24 also with a real Moodle.
 
 ## G11. Large downloads and incremental sync
 - **Missing:** size preflight for external media and a confirmation or limit for huge playlists and

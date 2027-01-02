@@ -28,8 +28,8 @@ _REQUIRED_KEYS_WITHOUT_CODE = frozenset({'error', 'stacktrace', 'debuginfo'})
 # Moodle sends this date with errors, never with a file.
 _EXPIRES_OF_ERROR_ANSWER = 'Mon, 20 Aug 1969 09:23:00 GMT'
 
-# Moodle checks these before it looks at the file: webservice::authenticate_user() and lib/setup.php
-_CODES_FOR_ALL_FILES = frozenset(
+# Moodle checks these before it looks at what was asked for: webservice::authenticate_user() and lib/setup.php
+CODES_FOR_EVERY_REQUEST = frozenset(
     {
         'accessexception',
         'cannotexecduringupgrade',
@@ -118,7 +118,7 @@ class MoodleErrorAnswer(Exception):
     @property
     def concerns_all_files(self) -> bool:
         "Only if the request had the token. Without one, Moodle complains about the request."
-        return self.code in _CODES_FOR_ALL_FILES
+        return self.code in CODES_FOR_EVERY_REQUEST
 
     @property
     def is_overload(self) -> bool:
