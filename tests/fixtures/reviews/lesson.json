@@ -1,0 +1,769 @@
+[
+ {
+  "attempt": {
+   "answerpages": [
+    {
+     "page": {
+      "id": 3,
+      "lessonid": 2,
+      "qtype": 3,
+      "timecreated": 1798830445,
+      "timemodified": 0
+     },
+     "title": "Page one",
+     "contents": "<div class=\"no-overflow\"><div class=\"no-overflow\"><p>Question one <img src=\"http://moodle.invalid/pluginfile.php/59/mod_lesson/page_contents/3/one.png\" alt=\"one.png\"></p></div></div>",
+     "qtype": "Multichoice",
+     "grayout": 0,
+     "answerdata": {
+      "score": "Points earned: 0",
+      "response": "<p>No, not B. <img src=\"http://moodle.invalid/pluginfile.php/59/mod_lesson/page_responses/5/no.png\" alt=\"no.png\"></p>",
+      "responseformat": 2,
+      "answers": [
+       [
+        "<div class=\"text-success\"><label><input type=\"checkbox\" readonly=\"readonly\" name=\"answer[0]\" value=\"0\" disabled=\"disabled\" /> <p>Right A <img src=\"http://moodle.invalid/pluginfile.php/59/mod_lesson/page_answers/4/a.png\" alt=\"a.png\" /></p></label></div><div class=\"badge bg-success text-white\">Correct response</div>",
+        "50% Checked this one."
+       ],
+       [
+        "<label><input  readonly=\"readonly\" disabled=\"disabled\" name=\"answer[0]\" checked=\"checked\" type=\"checkbox\" value=\"1\" /> <p>Wrong B <img src=\"http://moodle.invalid/pluginfile.php/59/mod_lesson/page_answers/5/b.png\" alt=\"b.png\" /></p></label>",
+        "50% Checked this one."
+       ]
+      ]
+     }
+    },
+    {
+     "page": {
+      "id": 4,
+      "lessonid": 2,
+      "qtype": 3,
+      "timecreated": 1798830446,
+      "timemodified": 0
+     },
+     "title": "Page more",
+     "contents": "<div class=\"no-overflow\"><div class=\"no-overflow\"><p>Question more <img src=\"http://moodle.invalid/pluginfile.php/59/mod_lesson/page_contents/4/more.png\" alt=\"more.png\"></p></div></div>",
+     "qtype": "Multichoice - Multiple-answer",
+     "grayout": 0,
+     "answerdata": {
+      "score": "Points earned: 1",
+      "response": "<p>First is right. <img src=\"http://moodle.invalid/pluginfile.php/59/mod_lesson/page_responses/6/first.png\" alt=\"first.png\"></p>",
+      "responseformat": 2,
+      "answers": [
+       [
+        "<div class=\"text-success\"><label><input  readonly=\"readonly\" disabled=\"disabled\" name=\"answer[0]\" checked=\"checked\" type=\"checkbox\" value=\"1\" /> <p>First</p></label></div><div class=\"badge bg-success text-white\">Correct response</div>",
+        "100% Checked this one."
+       ],
+       [
+        "<div class=\"text-success\"><label><input type=\"checkbox\" readonly=\"readonly\" name=\"answer[0]\" value=\"0\" disabled=\"disabled\" /> <p>Second</p></label></div><div class=\"badge bg-success text-white\">Correct response</div>",
+        "No one checked this."
+       ],
+       [
+        "<label><input  readonly=\"readonly\" disabled=\"disabled\" name=\"answer[0]\" checked=\"checked\" type=\"checkbox\" value=\"1\" /> <p>Third</p></label>",
+        "100% Checked this one."
+       ]
+      ]
+     }
+    },
+    {
+     "page": {
+      "id": 5,
+      "lessonid": 2,
+      "qtype": 2,
+      "timecreated": 1798830446,
+      "timemodified": 0
+     },
+     "title": "Page default",
+     "contents": "<div class=\"no-overflow\"><div class=\"no-overflow\"><p>Question default <img src=\"http://moodle.invalid/pluginfile.php/59/mod_lesson/page_contents/5/default.png\" alt=\"default.png\"></p></div></div>",
+     "qtype": "True/false",
+     "grayout": 0,
+     "answerdata": {
+      "score": "Points earned: 0",
+      "response": "That's the wrong answer",
+      "responseformat": 2,
+      "answers": [
+       [
+        "<div class=\"text-success\"><label><input type=\"checkbox\" readonly=\"readonly\" name=\"answer[0]\" value=\"0\" disabled=\"disabled\" /> <p>True</p></label></div><div class=\"badge bg-success text-white\">Correct response</div>",
+        "No one checked this."
+       ],
+       [
+        "<label><input  readonly=\"readonly\" disabled=\"disabled\" name=\"answer[0]\" checked=\"checked\" type=\"checkbox\" value=\"1\" /> <p>False</p></label>",
+        "100% Checked this one."
+       ]
+      ]
+     }
+    },
+    {
+     "page": {
+      "id": 6,
+      "lessonid": 2,
+      "qtype": 1,
+      "timecreated": 1798830446,
+      "timemodified": 0
+     },
+     "title": "Page word",
+     "contents": "<div class=\"no-overflow\"><div class=\"no-overflow\"><p>Question word <img src=\"http://moodle.invalid/pluginfile.php/59/mod_lesson/page_contents/6/word.png\" alt=\"word.png\"></p></div></div>",
+     "qtype": "Short answer",
+     "grayout": 0,
+     "answerdata": {
+      "score": "Points earned: 0",
+      "response": "<p>That is in England. <img src=\"http://moodle.invalid/pluginfile.php/59/mod_lesson/page_responses/12/map.png\" alt=\"map.png\"></p>",
+      "responseformat": 2,
+      "answers": [
+       [
+        "<input type=\"text\" size=\"50\" disabled=\"disabled\" class=\"form-control\" readonly=\"readonly\" value=\"London\">",
+        "50% entered this."
+       ]
+      ]
+     }
+    },
+    {
+     "page": {
+      "id": 7,
+      "lessonid": 2,
+      "qtype": 1,
+      "timecreated": 1798830446,
+      "timemodified": 0
+     },
+     "title": "Page unknown",
+     "contents": "<div class=\"no-overflow\"><div class=\"no-overflow\"><p>Question unknown <img src=\"http://moodle.invalid/pluginfile.php/59/mod_lesson/page_contents/7/unknown.png\" alt=\"unknown.png\"></p></div></div>",
+     "qtype": "Short answer",
+     "grayout": 0,
+     "answerdata": {
+      "score": "Points earned: 0",
+      "response": "That's the wrong answer",
+      "responseformat": 2,
+      "answers": [
+       [
+        "<input type=\"text\" size=\"50\" disabled=\"disabled\" class=\"form-control\" readonly=\"readonly\" value=\"Madrid &quot;\">",
+        "100% entered this."
+       ]
+      ]
+     }
+    },
+    {
+     "page": {
+      "id": 8,
+      "lessonid": 2,
+      "qtype": 8,
+      "timecreated": 1798830446,
+      "timemodified": 0
+     },
+     "title": "Page number",
+     "contents": "<div class=\"no-overflow\"><div class=\"no-overflow\"><p>Question number <img src=\"http://moodle.invalid/pluginfile.php/59/mod_lesson/page_contents/8/number.png\" alt=\"number.png\"></p></div></div>",
+     "qtype": "Numerical",
+     "grayout": 0,
+     "answerdata": {
+      "score": "Points earned: 0",
+      "response": "<p>One too many.</p>",
+      "responseformat": 2,
+      "answers": [
+       [
+        "<input class=\"form-control\" type=\"text\" size=\"50\" disabled=\"disabled\" readonly=\"readonly\" value=\"5\">",
+        "100% entered this."
+       ]
+      ]
+     }
+    },
+    {
+     "page": {
+      "id": 9,
+      "lessonid": 2,
+      "qtype": 5,
+      "timecreated": 1798830446,
+      "timemodified": 0
+     },
+     "title": "Page pairs",
+     "contents": "<div class=\"no-overflow\"><div class=\"no-overflow\"><p>Question pairs <img src=\"http://moodle.invalid/pluginfile.php/59/mod_lesson/page_contents/9/pairs.png\" alt=\"pairs.png\"></p></div></div>",
+     "qtype": "MatchingFirst answer should jump to the \"Correct\" page",
+     "grayout": 0,
+     "answerdata": {
+      "score": "Points earned: 0",
+      "response": "That's the wrong answer",
+      "responseformat": 2,
+      "answers": [
+       [
+        "<label class=\"accesshide\" for=\"answer_2\">Answer</label>cat <label class=\"accesshide\" for=\"stu_answer_response_2\">Matches with answer</label><select class=\"custom-select\" id=\"stu_answer_response_2\" disabled=\"disabled\"><option selected=\"selected\">mammal</option></select>",
+        "0% answered correctly."
+       ],
+       [
+        "<label class=\"accesshide\" for=\"answer_3\">Answer</label>frog <label class=\"accesshide\" for=\"stu_answer_response_3\">Matches with answer</label><select class=\"custom-select\" id=\"stu_answer_response_3\" disabled=\"disabled\"><option selected=\"selected\">mammal</option></select>",
+        ""
+       ]
+      ]
+     }
+    },
+    {
+     "page": {
+      "id": 10,
+      "lessonid": 2,
+      "qtype": 10,
+      "timecreated": 1798830446,
+      "timemodified": 0
+     },
+     "title": "Page essay",
+     "contents": "<div class=\"no-overflow\"><div class=\"no-overflow\"><p>Question essay <img src=\"http://moodle.invalid/pluginfile.php/59/mod_lesson/page_contents/10/essay.png\" alt=\"essay.png\"></p></div></div>",
+     "qtype": "Essay",
+     "grayout": 0,
+     "answerdata": {
+      "score": "Points earned: 1",
+      "response": "<p>Comment of the teacher, sent: 1. <img src=\"http://moodle.invalid/pluginfile.php/59/mod_lesson/essay_responses/9/comment.png\" alt=\"comment.png\"></p>",
+      "responseformat": 2,
+      "answers": [
+       [
+        "<p>My essay.</p>",
+        "Average score: 1"
+       ]
+      ]
+     }
+    },
+    {
+     "page": {
+      "id": 11,
+      "lessonid": 2,
+      "qtype": 10,
+      "timecreated": 1798830446,
+      "timemodified": 0
+     },
+     "title": "Page essay without mail",
+     "contents": "<div class=\"no-overflow\"><div class=\"no-overflow\"><p>Question essay without mail <img src=\"http://moodle.invalid/pluginfile.php/59/mod_lesson/page_contents/11/essay-without-mail.png\" alt=\"essay-without-mail.png\"></p></div></div>",
+     "qtype": "Essay",
+     "grayout": 0,
+     "answerdata": {
+      "score": "Points earned: 1",
+      "response": "<p>Comment of the teacher, sent: 0. <img src=\"http://moodle.invalid/pluginfile.php/59/mod_lesson/essay_responses/10/comment.png\" alt=\"comment.png\"></p>",
+      "responseformat": 2,
+      "answers": [
+       [
+        "<p>My other essay.</p>",
+        "Average score: 1"
+       ]
+      ]
+     }
+    },
+    {
+     "page": {
+      "id": 12,
+      "lessonid": 2,
+      "qtype": 2,
+      "timecreated": 1798830446,
+      "timemodified": 0
+     },
+     "title": "Page not reached",
+     "contents": "<div class=\"no-overflow\"><div class=\"no-overflow\"><p>Question not reached <img src=\"http://moodle.invalid/pluginfile.php/59/mod_lesson/page_contents/12/not-reached.png\" alt=\"not-reached.png\"></p></div></div>",
+     "qtype": "True/false",
+     "grayout": 1,
+     "answerdata": {
+      "score": null,
+      "response": null,
+      "responseformat": 2,
+      "answers": [
+       [
+        "<div class=\"text-success\"><label><input type=\"checkbox\" readonly=\"readonly\" name=\"answer[0]\" value=\"0\" disabled=\"disabled\" /> <p>Secret right</p></label></div><div class=\"badge bg-success text-white\">Correct response</div>",
+        "No one checked this."
+       ],
+       [
+        "<label><input type=\"checkbox\" readonly=\"readonly\" name=\"answer[0]\" value=\"0\" disabled=\"disabled\" /> <p>Secret wrong</p></label>",
+        "No one checked this."
+       ]
+      ]
+     }
+    }
+   ],
+   "userstats": {
+    "grade": 0,
+    "completed": 1798830446,
+    "timetotake": 0,
+    "gradeinfo": {
+     "nquestions": 9,
+     "attempts": 9,
+     "total": 9,
+     "earned": 2,
+     "grade": 22.22222,
+     "nmanual": 2,
+     "manualpoints": 2
+    }
+   },
+   "warnings": []
+  },
+  "questions": {
+   "attempts": [
+    {
+     "id": 2,
+     "lessonid": 2,
+     "pageid": 3,
+     "userid": 3,
+     "answerid": 5,
+     "retry": 0,
+     "correct": 0,
+     "useranswer": "<p>Wrong B <img src=\"http://moodle.invalid/pluginfile.php/59/mod_lesson/page_answers/5/b.png\" alt=\"b.png\"></p>",
+     "timeseen": 1798830446
+    },
+    {
+     "id": 3,
+     "lessonid": 2,
+     "pageid": 4,
+     "userid": 3,
+     "answerid": 8,
+     "retry": 0,
+     "correct": 0,
+     "useranswer": "6,8",
+     "timeseen": 1798830446
+    },
+    {
+     "id": 4,
+     "lessonid": 2,
+     "pageid": 5,
+     "userid": 3,
+     "answerid": 10,
+     "retry": 0,
+     "correct": 0,
+     "useranswer": "<p>False</p>",
+     "timeseen": 1798830446
+    },
+    {
+     "id": 5,
+     "lessonid": 2,
+     "pageid": 6,
+     "userid": 3,
+     "answerid": 12,
+     "retry": 0,
+     "correct": 0,
+     "useranswer": "London",
+     "timeseen": 1798830446
+    },
+    {
+     "id": 6,
+     "lessonid": 2,
+     "pageid": 7,
+     "userid": 3,
+     "answerid": 0,
+     "retry": 0,
+     "correct": 0,
+     "useranswer": "Madrid \"",
+     "timeseen": 1798830446
+    },
+    {
+     "id": 7,
+     "lessonid": 2,
+     "pageid": 8,
+     "userid": 3,
+     "answerid": 15,
+     "retry": 0,
+     "correct": 0,
+     "useranswer": "5",
+     "timeseen": 1798830446
+    },
+    {
+     "id": 8,
+     "lessonid": 2,
+     "pageid": 9,
+     "userid": 3,
+     "answerid": 17,
+     "retry": 0,
+     "correct": 0,
+     "useranswer": "mammal,mammal",
+     "timeseen": 1798830446
+    },
+    {
+     "id": 9,
+     "lessonid": 2,
+     "pageid": 10,
+     "userid": 3,
+     "answerid": 20,
+     "retry": 0,
+     "correct": 0,
+     "useranswer": "O:8:\"stdClass\":7:{s:4:\"sent\";i:1;s:6:\"graded\";i:1;s:5:\"score\";i:1;s:6:\"answer\";s:16:\"<p>My essay.</p>\";s:12:\"answerformat\";s:1:\"1\";s:8:\"response\";s:96:\"<p>Comment of the teacher, sent: 1. <img src=\"@@PLUGINFILE@@/comment.png\" alt=\"comment.png\"></p>\";s:14:\"responseformat\";s:1:\"1\";}",
+     "timeseen": 1798830446
+    },
+    {
+     "id": 10,
+     "lessonid": 2,
+     "pageid": 11,
+     "userid": 3,
+     "answerid": 21,
+     "retry": 0,
+     "correct": 0,
+     "useranswer": "O:8:\"stdClass\":7:{s:4:\"sent\";i:0;s:6:\"graded\";i:1;s:5:\"score\";i:1;s:6:\"answer\";s:22:\"<p>My other essay.</p>\";s:12:\"answerformat\";s:1:\"1\";s:8:\"response\";s:96:\"<p>Comment of the teacher, sent: 0. <img src=\"@@PLUGINFILE@@/comment.png\" alt=\"comment.png\"></p>\";s:14:\"responseformat\";s:1:\"1\";}",
+     "timeseen": 1798830446
+    }
+   ]
+  }
+ },
+ {
+  "attempt": {
+   "answerpages": [
+    {
+     "page": {
+      "id": 3,
+      "lessonid": 2,
+      "qtype": 3,
+      "timecreated": 1798830445,
+      "timemodified": 0
+     },
+     "title": "Page one",
+     "contents": "<div class=\"no-overflow\"><div class=\"no-overflow\"><p>Question one <img src=\"http://moodle.invalid/pluginfile.php/59/mod_lesson/page_contents/3/one.png\" alt=\"one.png\"></p></div></div>",
+     "qtype": "Multichoice",
+     "grayout": 0,
+     "answerdata": {
+      "score": "Points earned: 1",
+      "response": "<p>Yes, A. <img src=\"http://moodle.invalid/pluginfile.php/59/mod_lesson/page_responses/4/yes.png\" alt=\"yes.png\"></p>",
+      "responseformat": 2,
+      "answers": [
+       [
+        "<div class=\"text-success\"><label><input  readonly=\"readonly\" disabled=\"disabled\" name=\"answer[0]\" checked=\"checked\" type=\"checkbox\" value=\"1\" /> <p>Right A <img src=\"http://moodle.invalid/pluginfile.php/59/mod_lesson/page_answers/4/a.png\" alt=\"a.png\" /></p></label></div><div class=\"badge bg-success text-white\">Correct response</div>",
+        "50% Checked this one."
+       ],
+       [
+        "<label><input type=\"checkbox\" readonly=\"readonly\" name=\"answer[0]\" value=\"0\" disabled=\"disabled\" /> <p>Wrong B <img src=\"http://moodle.invalid/pluginfile.php/59/mod_lesson/page_answers/5/b.png\" alt=\"b.png\" /></p></label>",
+        "50% Checked this one."
+       ]
+      ]
+     }
+    },
+    {
+     "page": {
+      "id": 4,
+      "lessonid": 2,
+      "qtype": 3,
+      "timecreated": 1798830446,
+      "timemodified": 0
+     },
+     "title": "Page more",
+     "contents": "<div class=\"no-overflow\"><div class=\"no-overflow\"><p>Question more <img src=\"http://moodle.invalid/pluginfile.php/59/mod_lesson/page_contents/4/more.png\" alt=\"more.png\"></p></div></div>",
+     "qtype": "Multichoice - Multiple-answer",
+     "grayout": 0,
+     "answerdata": {
+      "score": "Points earned: 1",
+      "response": "<p>First is right. <img src=\"http://moodle.invalid/pluginfile.php/59/mod_lesson/page_responses/6/first.png\" alt=\"first.png\"></p>",
+      "responseformat": 2,
+      "answers": [
+       [
+        "<div class=\"text-success\"><label><input  readonly=\"readonly\" disabled=\"disabled\" name=\"answer[0]\" checked=\"checked\" type=\"checkbox\" value=\"1\" /> <p>First</p></label></div><div class=\"badge bg-success text-white\">Correct response</div>",
+        "100% Checked this one."
+       ],
+       [
+        "<div class=\"text-success\"><label><input type=\"checkbox\" readonly=\"readonly\" name=\"answer[0]\" value=\"0\" disabled=\"disabled\" /> <p>Second</p></label></div><div class=\"badge bg-success text-white\">Correct response</div>",
+        "No one checked this."
+       ],
+       [
+        "<label><input  readonly=\"readonly\" disabled=\"disabled\" name=\"answer[0]\" checked=\"checked\" type=\"checkbox\" value=\"1\" /> <p>Third</p></label>",
+        "100% Checked this one."
+       ]
+      ]
+     }
+    },
+    {
+     "page": {
+      "id": 5,
+      "lessonid": 2,
+      "qtype": 2,
+      "timecreated": 1798830446,
+      "timemodified": 0
+     },
+     "title": "Page default",
+     "contents": "<div class=\"no-overflow\"><div class=\"no-overflow\"><p>Question default <img src=\"http://moodle.invalid/pluginfile.php/59/mod_lesson/page_contents/5/default.png\" alt=\"default.png\"></p></div></div>",
+     "qtype": "True/false",
+     "grayout": 0,
+     "answerdata": {
+      "score": "Points earned: 0",
+      "response": "That's the wrong answer",
+      "responseformat": 2,
+      "answers": [
+       [
+        "<div class=\"text-success\"><label><input type=\"checkbox\" readonly=\"readonly\" name=\"answer[0]\" value=\"0\" disabled=\"disabled\" /> <p>True</p></label></div><div class=\"badge bg-success text-white\">Correct response</div>",
+        "No one checked this."
+       ],
+       [
+        "<label><input  readonly=\"readonly\" disabled=\"disabled\" name=\"answer[0]\" checked=\"checked\" type=\"checkbox\" value=\"1\" /> <p>False</p></label>",
+        "100% Checked this one."
+       ]
+      ]
+     }
+    },
+    {
+     "page": {
+      "id": 6,
+      "lessonid": 2,
+      "qtype": 1,
+      "timecreated": 1798830446,
+      "timemodified": 0
+     },
+     "title": "Page word",
+     "contents": "<div class=\"no-overflow\"><div class=\"no-overflow\"><p>Question word <img src=\"http://moodle.invalid/pluginfile.php/59/mod_lesson/page_contents/6/word.png\" alt=\"word.png\"></p></div></div>",
+     "qtype": "Short answer",
+     "grayout": 0,
+     "answerdata": {
+      "score": "Points earned: 1",
+      "response": "<p>The capital.</p>",
+      "responseformat": 2,
+      "answers": [
+       [
+        "<input type=\"text\" size=\"50\" disabled=\"disabled\" class=\"form-control\" readonly=\"readonly\" value=\"Paris\">",
+        "50% entered this."
+       ]
+      ]
+     }
+    },
+    {
+     "page": {
+      "id": 7,
+      "lessonid": 2,
+      "qtype": 1,
+      "timecreated": 1798830446,
+      "timemodified": 0
+     },
+     "title": "Page unknown",
+     "contents": "<div class=\"no-overflow\"><div class=\"no-overflow\"><p>Question unknown <img src=\"http://moodle.invalid/pluginfile.php/59/mod_lesson/page_contents/7/unknown.png\" alt=\"unknown.png\"></p></div></div>",
+     "qtype": "Short answer",
+     "grayout": 0,
+     "answerdata": {
+      "score": "Points earned: 0",
+      "response": "That's the wrong answer",
+      "responseformat": 2,
+      "answers": [
+       [
+        "<input type=\"text\" size=\"50\" disabled=\"disabled\" class=\"form-control\" readonly=\"readonly\" value=\"Madrid &quot;\">",
+        "100% entered this."
+       ]
+      ]
+     }
+    },
+    {
+     "page": {
+      "id": 8,
+      "lessonid": 2,
+      "qtype": 8,
+      "timecreated": 1798830446,
+      "timemodified": 0
+     },
+     "title": "Page number",
+     "contents": "<div class=\"no-overflow\"><div class=\"no-overflow\"><p>Question number <img src=\"http://moodle.invalid/pluginfile.php/59/mod_lesson/page_contents/8/number.png\" alt=\"number.png\"></p></div></div>",
+     "qtype": "Numerical",
+     "grayout": 0,
+     "answerdata": {
+      "score": "Points earned: 0",
+      "response": "<p>One too many.</p>",
+      "responseformat": 2,
+      "answers": [
+       [
+        "<input class=\"form-control\" type=\"text\" size=\"50\" disabled=\"disabled\" readonly=\"readonly\" value=\"5\">",
+        "100% entered this."
+       ]
+      ]
+     }
+    },
+    {
+     "page": {
+      "id": 9,
+      "lessonid": 2,
+      "qtype": 5,
+      "timecreated": 1798830446,
+      "timemodified": 0
+     },
+     "title": "Page pairs",
+     "contents": "<div class=\"no-overflow\"><div class=\"no-overflow\"><p>Question pairs <img src=\"http://moodle.invalid/pluginfile.php/59/mod_lesson/page_contents/9/pairs.png\" alt=\"pairs.png\"></p></div></div>",
+     "qtype": "MatchingFirst answer should jump to the \"Correct\" page",
+     "grayout": 0,
+     "answerdata": {
+      "score": "Points earned: 0",
+      "response": "That's the wrong answer",
+      "responseformat": 2,
+      "answers": [
+       [
+        "<label class=\"accesshide\" for=\"answer_2\">Answer</label>cat <label class=\"accesshide\" for=\"stu_answer_response_2\">Matches with answer</label><select class=\"custom-select\" id=\"stu_answer_response_2\" disabled=\"disabled\"><option selected=\"selected\">mammal</option></select>",
+        "0% answered correctly."
+       ],
+       [
+        "<label class=\"accesshide\" for=\"answer_3\">Answer</label>frog <label class=\"accesshide\" for=\"stu_answer_response_3\">Matches with answer</label><select class=\"custom-select\" id=\"stu_answer_response_3\" disabled=\"disabled\"><option selected=\"selected\">mammal</option></select>",
+        ""
+       ]
+      ]
+     }
+    },
+    {
+     "page": {
+      "id": 10,
+      "lessonid": 2,
+      "qtype": 10,
+      "timecreated": 1798830446,
+      "timemodified": 0
+     },
+     "title": "Page essay",
+     "contents": "<div class=\"no-overflow\"><div class=\"no-overflow\"><p>Question essay <img src=\"http://moodle.invalid/pluginfile.php/59/mod_lesson/page_contents/10/essay.png\" alt=\"essay.png\"></p></div></div>",
+     "qtype": "Essay",
+     "grayout": 0,
+     "answerdata": {
+      "score": "Have not graded yet.",
+      "response": "No comment yet.",
+      "responseformat": 2,
+      "answers": [
+       [
+        "<p>My essay.</p>",
+        "Average score: 1"
+       ]
+      ]
+     }
+    },
+    {
+     "page": {
+      "id": 11,
+      "lessonid": 2,
+      "qtype": 10,
+      "timecreated": 1798830446,
+      "timemodified": 0
+     },
+     "title": "Page essay without mail",
+     "contents": "<div class=\"no-overflow\"><div class=\"no-overflow\"><p>Question essay without mail <img src=\"http://moodle.invalid/pluginfile.php/59/mod_lesson/page_contents/11/essay-without-mail.png\" alt=\"essay-without-mail.png\"></p></div></div>",
+     "qtype": "Essay",
+     "grayout": 0,
+     "answerdata": {
+      "score": "Have not graded yet.",
+      "response": "No comment yet.",
+      "responseformat": 2,
+      "answers": [
+       [
+        "<p>My other essay.</p>",
+        "Average score: 1"
+       ]
+      ]
+     }
+    },
+    {
+     "page": {
+      "id": 12,
+      "lessonid": 2,
+      "qtype": 2,
+      "timecreated": 1798830446,
+      "timemodified": 0
+     },
+     "title": "Page not reached",
+     "contents": "<div class=\"no-overflow\"><div class=\"no-overflow\"><p>Question not reached <img src=\"http://moodle.invalid/pluginfile.php/59/mod_lesson/page_contents/12/not-reached.png\" alt=\"not-reached.png\"></p></div></div>",
+     "qtype": "True/false",
+     "grayout": 1,
+     "answerdata": {
+      "score": null,
+      "response": null,
+      "responseformat": 2,
+      "answers": [
+       [
+        "<div class=\"text-success\"><label><input type=\"checkbox\" readonly=\"readonly\" name=\"answer[0]\" value=\"0\" disabled=\"disabled\" /> <p>Secret right</p></label></div><div class=\"badge bg-success text-white\">Correct response</div>",
+        "No one checked this."
+       ],
+       [
+        "<label><input type=\"checkbox\" readonly=\"readonly\" name=\"answer[0]\" value=\"0\" disabled=\"disabled\" /> <p>Secret wrong</p></label>",
+        "No one checked this."
+       ]
+      ]
+     }
+    }
+   ],
+   "userstats": {
+    "grade": -1,
+    "completed": -1,
+    "timetotake": 0
+   },
+   "warnings": []
+  },
+  "questions": {
+   "attempts": [
+    {
+     "id": 11,
+     "lessonid": 2,
+     "pageid": 3,
+     "userid": 3,
+     "answerid": 4,
+     "retry": 1,
+     "correct": 1,
+     "useranswer": "<p>Right A <img src=\"http://moodle.invalid/pluginfile.php/59/mod_lesson/page_answers/4/a.png\" alt=\"a.png\"></p>",
+     "timeseen": 1798830447
+    },
+    {
+     "id": 12,
+     "lessonid": 2,
+     "pageid": 4,
+     "userid": 3,
+     "answerid": 8,
+     "retry": 1,
+     "correct": 0,
+     "useranswer": "8,6",
+     "timeseen": 1798830447
+    },
+    {
+     "id": 13,
+     "lessonid": 2,
+     "pageid": 5,
+     "userid": 3,
+     "answerid": 10,
+     "retry": 1,
+     "correct": 0,
+     "useranswer": "<p>False</p>",
+     "timeseen": 1798830447
+    },
+    {
+     "id": 14,
+     "lessonid": 2,
+     "pageid": 6,
+     "userid": 3,
+     "answerid": 11,
+     "retry": 1,
+     "correct": 1,
+     "useranswer": "Paris",
+     "timeseen": 1798830447
+    },
+    {
+     "id": 15,
+     "lessonid": 2,
+     "pageid": 7,
+     "userid": 3,
+     "answerid": 0,
+     "retry": 1,
+     "correct": 0,
+     "useranswer": "Madrid \"",
+     "timeseen": 1798830447
+    },
+    {
+     "id": 16,
+     "lessonid": 2,
+     "pageid": 8,
+     "userid": 3,
+     "answerid": 15,
+     "retry": 1,
+     "correct": 0,
+     "useranswer": "5",
+     "timeseen": 1798830447
+    },
+    {
+     "id": 17,
+     "lessonid": 2,
+     "pageid": 9,
+     "userid": 3,
+     "answerid": 17,
+     "retry": 1,
+     "correct": 0,
+     "useranswer": "mammal,mammal",
+     "timeseen": 1798830447
+    },
+    {
+     "id": 18,
+     "lessonid": 2,
+     "pageid": 10,
+     "userid": 3,
+     "answerid": 20,
+     "retry": 1,
+     "correct": 0,
+     "useranswer": "O:8:\"stdClass\":7:{s:4:\"sent\";i:0;s:6:\"graded\";i:0;s:5:\"score\";i:0;s:6:\"answer\";s:16:\"<p>My essay.</p>\";s:12:\"answerformat\";s:1:\"1\";s:8:\"response\";s:0:\"\";s:14:\"responseformat\";s:1:\"1\";}",
+     "timeseen": 1798830447
+    },
+    {
+     "id": 19,
+     "lessonid": 2,
+     "pageid": 11,
+     "userid": 3,
+     "answerid": 21,
+     "retry": 1,
+     "correct": 0,
+     "useranswer": "O:8:\"stdClass\":7:{s:4:\"sent\";i:0;s:6:\"graded\";i:0;s:5:\"score\";i:0;s:6:\"answer\";s:22:\"<p>My other essay.</p>\";s:12:\"answerformat\";s:1:\"1\";s:8:\"response\";s:0:\"\";s:14:\"responseformat\";s:1:\"1\";}",
+     "timeseen": 1798830447
+    }
+   ]
+  }
+ }
+]
