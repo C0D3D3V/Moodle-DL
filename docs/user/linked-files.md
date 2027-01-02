@@ -15,6 +15,16 @@ If a link leads to a file on your Moodle site that needs a login or does not exi
 any other error of Moodle, the link is reported as failed, and neither the shortcut nor the file is there until a run
 succeeds.
 
+## Links without a shortcut
+
+Links to web pages, FTP servers, mail addresses and phone numbers get a shortcut. A link to a network drive (`\\server\share`) gets one if both are true:
+
+- It leads to a folder or to a usual document, picture, sound or video.
+- Its address has no user name, and after `smb:` or `file:` none of the signs `?`, `#`, `:` and `%`. Only `%20` for a space is fine.
+
+For any other link, for example `#chapter` or a program on a network drive, only a text file (`.txt`) with the address is saved. If you save shortcuts for Windows
+(`.url`), this is also so for a network drive with an umlaut or another special letter in the address.
+
 ## Whitelist and Blacklist
 
 The whitelist `download_domains_whitelist` and the blacklist `download_domains_blacklist` are both lists of domains. These lists are used to filter the external links. This has nothing to do with the normal Moodle files, only with the linked files.
