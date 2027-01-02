@@ -65,6 +65,7 @@ old pages and offers to clean them, with the scan or without it. After **Log out
 - A page whose beginning or end you have changed stays as it is. A page that is write protected or open in another program stays too, and the next try takes it. The log
   has the names.
 - A cleaned page still shows the pictures, sounds and videos that a teacher added [from other websites](configuration.md#saved-pages-of-quizzes-and-lessons), and small
-  signs from your Moodle, like the flag of a question. Embedded websites, for example a YouTube video, become a link at its end.
+  signs from your Moodle, like the flag of a question. Embedded websites and files, for example a YouTube video or a PDF, become links at its end.
+- Formulas stay as source text, as in the pages of newer versions.
 
 With `--without-downloading-files`, the missing files are only marked as known, and no later run downloads them.

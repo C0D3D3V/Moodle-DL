@@ -182,9 +182,9 @@ def cleaning_in_steps(monkeypatch):
     go_on = threading.Semaphore(0)
     improve = improving_pages._improve
 
-    def wait_and_improve(path, improvement):
+    def wait_and_improve(*args):
         assert go_on.acquire(timeout=WAIT_MS / 1000)
-        improve(path, improvement)
+        improve(*args)
 
     monkeypatch.setattr(improving_pages, '_improve', wait_and_improve)
     yield go_on

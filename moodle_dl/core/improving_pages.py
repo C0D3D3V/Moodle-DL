@@ -7,7 +7,7 @@ import logging
 import threading
 from collections.abc import Callable
 from dataclasses import dataclass, field
-from pathlib import Path
+from pathlib import Path, PurePath
 
 from moodle_dl.core.moved_folder import are_paths_settled
 from moodle_dl.core.session import Session
@@ -22,8 +22,8 @@ class Improvement:
     # Kinds of activities, as in the database
     module_kinds: frozenset[str]
     read_kind: Callable[[str], PageKind]
-    # Gets the page and its title. The result must be no old page any more.
-    improve: Callable[[bytes, str], bytes]
+    # Gets the page and its path in the folder of the downloads. The result must be no old page any more.
+    improve: Callable[[bytes, PurePath], bytes]
 
 
 QUIZZES_AND_LESSONS = Improvement(frozenset({'quiz', 'lesson'}), read_kind_of_page, clean_page)
@@ -99,13 +99,14 @@ def improve_old_pages(
     @raise PathsNotSettledError, UnreadableDatabaseError, sqlite3.Error, OSError: Like find_old_pages()
     """
     pages = find_old_pages(session, improvement, stop)
+    downloads = Path(PT.absolute_path(session.config.get_download_path()))
     improved = failed = missing = 0
     for done, path in enumerate(pages.old):
         if stop is not None and stop.is_set():
             break
         on_progress(done, len(pages.old))
         try:
-            _improve(path, improvement)
+            _improve(Path(path), downloads, improvement)
             improved += 1
         except FileNotFoundError:
             missing += 1
@@ -121,8 +122,9 @@ def improve_old_pages(
     )
 
 
-def _improve(path: str, improvement: Improvement) -> None:
-    path_on_disk = path_for_access(path)
+def _improve(path: Path, downloads: Path, improvement: Improvement) -> None:
+    path_on_disk = path_for_access(str(path))
     with open(path_on_disk, 'rb') as file:
         page = file.read()
-    replace_content(path_on_disk, improvement.improve(page, Path(path).stem))
+    path_in_archive = path.relative_to(downloads) if path.is_relative_to(downloads) else PurePath(path.name)
+    replace_content(path_on_disk, improvement.improve(page, path_in_archive))

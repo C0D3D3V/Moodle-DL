@@ -10,7 +10,7 @@ import sys
 import threading
 from contextlib import closing
 from dataclasses import replace
-from pathlib import Path
+from pathlib import Path, PurePath
 from urllib.parse import unquote
 
 import pytest
@@ -62,7 +62,7 @@ def test_only_the_beginning_and_the_end_of_an_old_page_change(tmp_path, beginnin
     page.write_bytes(make_old_page(content, beginning, line_end))
 
     assert read_kind_of_page(page) is PageKind.OLD
-    page.write_bytes(clean_page(page.read_bytes(), 'Quiz <1>'))
+    page.write_bytes(clean_page(page.read_bytes(), PurePath('Quiz <1>.html')))
 
     new_beginning, new_end = (
         part.encode().replace(b'\n', line_end) for part in build_page('Quiz <1>', 'CONTENT').split('CONTENT')
@@ -72,7 +72,9 @@ def test_only_the_beginning_and_the_end_of_an_old_page_change(tmp_path, beginnin
 
 
 def test_cleaned_page_loads_only_the_pictures_of_its_content(beginning):
-    cleaned = clean_page(make_old_page(b'<p>Text <img src="https://other.invalid/a.png"></p>', beginning), 'Quiz')
+    cleaned = clean_page(
+        make_old_page(b'<p>Text <img src="https://other.invalid/a.png"></p>', beginning), PurePath('Quiz.html')
+    )
 
     assert find_loaded_addresses(cleaned.decode()) == (['https://other.invalid/a.png'], [])
     assert b'ruhr-uni-bochum' not in cleaned
@@ -86,12 +88,100 @@ def test_frames_that_the_policy_stops_get_a_link_below_the_content():
         b'<![if x]></iframe><iframe src="https://video.invalid/3'
     )
 
-    cleaned = clean_page(make_old_page(content), 'Lesson')
+    cleaned = clean_page(make_old_page(content), PurePath('Lesson.html'))
 
     assert cleaned.partition(content)[2].decode() == (
         '\n<p><a href="https://video.invalid/1?a=1&amp;b=2">A &lt;b&gt;</a></p>'
         '\n<p><a href="https://video.invalid/2">video.invalid/2</a></p>\n</body>\n</html>\n'
     )
+
+
+def links_below(content: str, path_in_archive: str = 'Course/Week 1/Lesson.html') -> list[str]:
+    "@return: The links that the cleaning adds for what the policy of the page stops"
+    cleaned = clean_page(make_old_page(content.encode()), PurePath(path_in_archive))
+    return re.findall('<p>(<a .*?</a>)</p>', cleaned.partition(content.encode())[2].decode())
+
+
+@pytest.mark.parametrize(
+    ('embedded', 'link'),
+    [
+        ('<object data="https://v.invalid/1"></object>', '<a href="https://v.invalid/1">v.invalid/1</a>'),
+        ('<embed src="//v.invalid/2" title="Film">', '<a href="https://v.invalid/2">Film</a>'),
+        (
+            '<iframe src="https://v.invalid/3" src="https://v.invalid/4">',
+            '<a href="https://v.invalid/3">v.invalid/3</a>',
+        ),
+        ('<iframe src="../Files/a%20b.pdf#page=2">', '<a href="../Files/a%20b.pdf#page=2">a b.pdf</a>'),
+        ('<object data="Script.pdf" title="1 &lt; 2">', '<a href="Script.pdf">1 &lt; 2</a>'),
+        ('<embed src="../../Other course/a.pdf">', '<a href="../../Other course/a.pdf">a.pdf</a>'),
+        ('<object data="a.pdf" title="A"><embed src="a.pdf"></object>', '<a href="a.pdf">A</a>'),
+    ],
+)
+def test_everything_embedded_that_the_policy_stops_gets_one_link(embedded, link):
+    assert links_below(embedded) == [link]
+
+
+@pytest.mark.parametrize('tag', ['<iframe src="{}">', '<embed src="{}">', '<object data="{}">'])
+@pytest.mark.parametrize(
+    'address',
+    [
+        '',
+        '#here',
+        '?a=1',
+        '.',
+        '..',
+        'folder/',
+        '../../../a.pdf',
+        'x/../../../../a.pdf',
+        '%2e%2E/.%2e/%2e./a.pdf',
+        'a%2Fb/../../../../a.pdf',
+        '..%2F..%2F..%2Fa.pdf',
+        '..%5C..%5C..%5Ca.pdf',
+        '..\\..\\..\\a.pdf',
+        '.&#9;./../../a.pdf',
+        '/etc/passwd',
+        '/\\server/a.pdf',
+        '\\\\server\\a.pdf',
+        '///server/a.pdf',
+        'file:///etc/passwd',
+        'file:a.pdf',
+        'FILE://server/a.pdf',
+        'C:/a.pdf',
+        'C|/a.pdf',
+        'x/../C|/a.pdf',
+        'javascript:alert(1)',
+        ' java&#10;script:alert(1)',
+        '\x01javascript:alert(1)',
+        'a\x01.pdf',
+        'a%00.pdf',
+        'https://v.invalid/\x01',
+        'data:text/html,<script>alert(1)</script>',
+        'vbscript:x',
+        'blob:https://v.invalid/1',
+    ],
+)
+def test_no_link_leads_to_a_script_or_out_of_the_archive(tag, address):
+    assert links_below(tag.format(address)) == []
+
+
+def test_no_link_goes_up_from_a_page_outside_of_the_archive():
+    assert links_below('<embed src="../a.pdf"><embed src="b.pdf">', 'Lesson.html') == ['<a href="b.pdf">b.pdf</a>']
+
+
+def test_no_link_to_a_file_follows_another_base():
+    content = '<embed src="passwd"><embed src="https://v.invalid/1"><base href="file:///etc/">'
+
+    assert links_below(content) == ['<a href="https://v.invalid/1">v.invalid/1</a>']
+
+
+@pytest.mark.parametrize(
+    'address', ['https://[LINK]/', 'https://[bad/x', 'http://[::1', '//[x', 'https://a\u2100.invalid/']
+)
+def test_broken_address_does_not_keep_a_page_from_being_cleaned(address):
+    content = f'<iframe src="{address}"></iframe><iframe src="https://v.invalid/1"></iframe>'
+
+    # Python 3.11.3 does not notice each of them and makes a link of it.
+    assert links_below(content)[-1] == '<a href="https://v.invalid/1">v.invalid/1</a>'
 
 
 @pytest.mark.parametrize(
@@ -112,7 +202,7 @@ def test_page_that_somebody_has_changed_there_is_recognised_as_such(tmp_path, ch
 
     assert read_kind_of_page(page) is PageKind.OLD_AND_CHANGED
     with pytest.raises(ValueError, match='old page'):
-        clean_page(page.read_bytes(), 'Quiz')
+        clean_page(page.read_bytes(), PurePath('Quiz.html'))
 
 
 @pytest.mark.parametrize(
@@ -211,6 +301,18 @@ def test_cleaned_page_finds_a_picture_that_arrives_later(workdir, site, configur
 
     [address] = find_loaded_addresses(pages[0].read_text(encoding='utf-8'))[1]
     assert (pages[0].parent / unquote(address)).read_bytes() == b'late'
+
+
+def test_link_to_an_embedded_file_leads_to_its_copy_in_the_archive(workdir, site, configured, pages):
+    pages[0].write_bytes(make_old_page(f'<object data="{site.address_of_picture}"></object>'.encode()))
+    sync(*configured)
+
+    improve(configured)
+
+    [address] = re.findall('<p><a href="(.*?)">a.png</a></p>', pages[0].read_text(encoding='utf-8'))
+    target = (pages[0].parent / unquote(address)).resolve()
+    assert target.is_relative_to(workdir.resolve())
+    assert target.read_bytes() == b'picture'
 
 
 def test_time_and_rights_of_a_page_stay(configured, pages):

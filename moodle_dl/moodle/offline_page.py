@@ -25,7 +25,8 @@ VOID_TAGS = frozenset(
 
 # Removed with everything in them. A browser shows nothing of it either.
 _HIDDEN_TAGS = frozenset({'script', 'template', 'noembed', 'noframes', 'annotation-xml'})
-_TAGS_WITH_A_WINDOW = {'iframe': 'src', 'frame': 'src', 'embed': 'src', 'object': 'data', 'fencedframe': 'src'}
+# Each with the attribute that has the address
+TAGS_WITH_A_WINDOW = {'iframe': 'src', 'frame': 'src', 'embed': 'src', 'object': 'data', 'fencedframe': 'src'}
 _MEDIA_TAGS = frozenset({'audio', 'video'})
 _TAGS_OF_LINKS = frozenset({'a', 'area'})
 _CELLS = frozenset({'td', 'th'})
@@ -265,7 +266,7 @@ class _Addresses:
 
     def find_shown_file(self, address: str) -> _Target | None:
         "@return: None for everything that is neither a file of the Moodle nor in the page itself"
-        address = _as_browsers_read(address)
+        address = as_browsers_read(address)
         if _MEDIA_IN_THE_PAGE.match(address):
             return _Target(address)
         address = self._to_absolute(address)
@@ -303,7 +304,7 @@ class _Addresses:
         return f'{site}pluginfile.php{path}{number_sign if fragment else ""}{fragment}'
 
     def _to_absolute(self, address: str) -> str:
-        address = _as_browsers_read(address)
+        address = as_browsers_read(address)
         if address == '' or address.startswith('#'):
             return address
         try:
@@ -392,7 +393,7 @@ class _OfflineParser(HTMLParser):
         # The older name, which LocalLinks does not look for
         if 'xlink:href' in attributes:
             attributes.setdefault('href', attributes.pop('xlink:href'))
-        if tag in _TAGS_WITH_A_WINDOW:
+        if tag in TAGS_WITH_A_WINDOW:
             self._is_in_window = tag == 'iframe'
             self._add_content_of_window(tag, attributes)
         elif tag in _ALLOWED_TAGS and not _is_secret_field(tag, attributes):
@@ -565,7 +566,7 @@ class _OfflineParser(HTMLParser):
             self._add_outside_of_drawing(page.result)
             self.file_urls += page.file_urls
             return
-        address = attributes.get(_TAGS_WITH_A_WINDOW[tag], '')
+        address = attributes.get(TAGS_WITH_A_WINDOW[tag], '')
         replacement = self._list_and_link(address, attributes.get('title', ''))
         if tag == 'object':
             target = self._addresses.find_shown_file(address) or self._addresses.find_link_target(address)
@@ -580,7 +581,7 @@ class _OfflineParser(HTMLParser):
         List the file, if it belongs to the page, and note that its address is written at this place.
         @return: In place of something that the page does not show: a link, or the picture if the page itself has it
         """
-        address = _as_browsers_read(address)
+        address = as_browsers_read(address)
         if _PICTURE_IN_THE_PAGE.match(address):
             self._last_place_of[address] = len(self.result)
             return f'<img src={_quote(address)} alt={_quote(name)}>'
@@ -608,7 +609,7 @@ def _encode_text_in_cdata(text: str) -> str:
     return _STYLE_SCRIPT_OR_CDATA.sub(encode, before + end) + after
 
 
-def _as_browsers_read(address: str) -> str:
+def as_browsers_read(address: str) -> str:
     return re.sub(r'[\t\r\n]', '', address).strip()
 
 
