@@ -1,8 +1,12 @@
 """The script for git in docs/user/history.md, as a student would copy it."""
 
+import json
+import os
 import re
+import shlex
 import shutil
 import subprocess
+import sys
 import textwrap
 from pathlib import Path
 
@@ -30,6 +34,15 @@ def block_of_the_guide(first_line):
     return textwrap.dedent(block)
 
 
+def entry_of_the_guide(script):
+    "On Windows that of the guide, if Git for Windows is in its usual folder"
+    (program, path) = re.search(r'^ *`"(.*sh\.exe.*) (.*save-history.*)"`$', GUIDE.read_text('utf-8'), re.M).groups()
+    program = json.loads(f'"{program}"')
+    if sys.platform == 'win32' and Path(program.strip('"')).exists():
+        return f'{program} "{script}"'
+    return f'sh "{script.as_posix()}"'
+
+
 @pytest.fixture
 def git(workdir, tmp_path, monkeypatch):
     "Runs git in the download folder, without the settings of the developer."
@@ -41,8 +54,10 @@ def git(workdir, tmp_path, monkeypatch):
         monkeypatch.setenv(f'GIT_CONFIG_VALUE_{number}', value)
     monkeypatch.setenv('GIT_CONFIG_COUNT', '2')
 
-    def run(*arguments):
-        result = subprocess.run(['git', *arguments], cwd=workdir, capture_output=True, encoding='utf-8', check=False)
+    def run(*arguments, folder='moodle-history'):
+        result = subprocess.run(
+            ['git', *arguments], cwd=workdir / folder, capture_output=True, encoding='utf-8', check=False
+        )
         assert result.returncode == 0, result.stderr
         return result.stdout
 
@@ -57,18 +72,22 @@ def session_with_history(workdir, fake_moodle, git):
     (workdir / 'moodle_state.db.bak').write_text('copy of the database')
     (workdir / 'config.json.broken').write_text(TOKEN)
     (workdir / 'MoodleDL.log').write_text('log')
-    commands = block_of_the_guide('git init').replace('sh save-history.sh', f'sh "{script.as_posix()}"')
-    subprocess.run(['sh', '-c', f'set -e\n{commands}'], cwd=workdir, check=True, capture_output=True)
     misc_folder = workdir / 'data of moodle-dl'
     misc_folder.mkdir()
     (misc_folder / 'Cookies.txt').write_text(COOKIE)
     config, opts = load_configured(
         workdir,
         fake_moodle,
-        post_sync_command=f'sh "{script.as_posix()}"',
+        post_sync_command=entry_of_the_guide(script),
         misc_files_path=str(misc_folder),
     )
     return Session(opts, config)
+
+
+def save_history(workdir):
+    return subprocess.run(
+        ['sh', 'save-history.sh'], cwd=workdir, check=False, capture_output=True, encoding='utf-8'
+    ).returncode
 
 
 def names_in_the_history(git):
@@ -100,10 +119,83 @@ def test_script_of_the_guide_leaves_out_videos_big_files_and_files_of_moodle_dl(
     course.mkdir()
     for name in ('notes.pdf', 'talk.mp4', 'config.json', 'half.pdf.part'):
         (course / name).write_text('x')
+    (course / 'TALK 2.MP4').write_text('x')
     for name in ('big [1].zip', 'big 1.zip'):
         with open(course / name, 'wb') as file:
             file.truncate(51_300_000 if '[' in name else 10)
 
-    subprocess.run(['sh', str(workdir / 'save-history.sh')], cwd=workdir, check=True)
+    save_history(workdir)
 
     assert names_in_the_history(git) == {'Algebra/notes.pdf', 'Algebra/big 1.zip'}
+
+
+def test_script_of_the_guide_leaves_the_repository_of_the_user_alone(workdir, session_with_history, git):
+    course, notes = workdir / 'Algebra', workdir / 'my-private-notes'
+    for folder in (course, notes):
+        folder.mkdir()
+        (folder / 'a.txt').write_text('x')
+    git('init', folder='.')
+    (workdir / '.git' / 'info' / 'exclude').write_text('my-private-notes/')
+    (workdir / '.gitignore').write_text('!config.json*\n!Cookies.txt\n')
+    git('add', 'Algebra', folder='.')
+    before = {path: path.read_bytes() for path in (workdir / '.git').rglob('*') if path.is_file()}
+
+    assert save_history(workdir) == 0
+
+    assert {path: path.read_bytes() for path in (workdir / '.git').rglob('*') if path.is_file()} == before
+    assert names_in_the_history(git) == {'Algebra/a.txt'}
+
+
+def test_script_of_the_guide_leaves_a_repository_above_alone(workdir, tmp_path, session_with_history, git):
+    (workdir / 'Algebra').mkdir()
+    (workdir / 'Algebra' / 'a.txt').write_text('x')
+    git('init', str(tmp_path), folder='.')
+    exclude = tmp_path / '.git' / 'info' / 'exclude'
+    exclude.write_text('*')
+
+    assert save_history(workdir) == 0
+
+    assert exclude.read_text() == '*'
+    assert not (tmp_path / '.git' / 'index').exists()
+    assert names_in_the_history(git) == {'Algebra/a.txt'}
+
+
+def test_script_of_the_guide_saves_the_other_files_if_some_can_not_be_saved(workdir, session_with_history, git):
+    for name in ('Algebra', 'Exercise'):
+        (workdir / name).mkdir()
+        (workdir / name / 'a.txt').write_text('x')
+    git('init', 'Exercise', folder='.')
+    locked = workdir / 'Algebra' / 'locked.txt'
+    locked.write_text('x')
+    locked.chmod(0)
+    is_locked = not os.access(locked, os.R_OK)
+
+    result = save_history(workdir)
+    locked.chmod(0o600)
+
+    assert (result != 0) == is_locked
+    assert names_in_the_history(git) >= {'Algebra/a.txt'}
+    assert 'Exercise/a.txt' not in names_in_the_history(git)
+
+
+def test_commands_of_the_guide_give_an_old_version_back_although_commits_are_signed(
+    workdir, session_with_history, git, tmp_path
+):
+    (tmp_path / 'no settings').write_text('[commit]\n\tgpgsign = true\n[gpg]\n\tprogram = no-such-program\n')
+    course, moved = workdir / 'Algebra', workdir / 'Week 2'
+    for folder in (course, moved):
+        folder.mkdir()
+    for content in (b'first\r\n', b'second\r\n'):
+        (course / 'slides.pdf').write_bytes(content)
+        assert save_history(workdir) == 0
+    (course / 'slides.pdf').rename(moved / 'slides.pdf')
+    assert save_history(workdir) == 0
+
+    _, log, checkout = (shlex.split(line) for line in block_of_the_guide('cd moodle-history').splitlines())
+    commits = git(*log[1:-2], '--format=%H', '--', 'Week 2/slides.pdf')
+    first = commits.split()[-1]
+    git(*(first if word == 'COMMIT' else word for word in checkout[1:]))
+
+    assert (workdir / 'moodle-history' / 'Algebra' / 'slides.pdf').read_bytes() == b'first\r\n'
+    assert save_history(workdir) == 0
+    assert (moved / 'slides.pdf').read_bytes() == b'second\r\n'
