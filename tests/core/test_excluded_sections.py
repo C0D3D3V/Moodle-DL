@@ -345,6 +345,28 @@ def test_a_file_that_failed_follows_its_forum_into_another_section(workdir, fake
     assert [file.content_filename for file in changed_files(changes)] == (['1.pdf'] if arrives else [])
 
 
+def test_a_file_that_failed_waits_while_a_teacher_hides_its_excluded_section(workdir, fake_moodle):
+    Forum(fake_moodle, 1)
+    address = Forum.attachment(1)
+    fake_moodle.file_errors[address] = file_error('filenotfound', status=404)
+    sync(*load_configured(workdir, fake_moodle, download_forums=True))
+    shown = fake_moodle.course_contents[101], fake_moodle.ws['mod_forum_get_forums_by_courses']
+    fake_moodle.course_contents[101], fake_moodle.ws['mod_forum_get_forums_by_courses'] = [], []
+    fake_moodle.downloads.clear()
+
+    excludes = {'options_of_courses': {'101': {'excluded_sections': [EXCLUDED]}}}
+    sync(*load_configured(workdir, fake_moodle, download_forums=True, **excludes))
+    downloads_while_hidden = list(fake_moodle.downloads)
+    fake_moodle.file_errors.clear()
+    fake_moodle.course_contents[101], fake_moodle.ws['mod_forum_get_forums_by_courses'] = shown
+    includes = {'options_of_courses': {'101': {'excluded_sections': []}}}
+    changes, failed = sync(*load_configured(workdir, fake_moodle, download_forums=True, **includes))
+
+    assert downloads_while_hidden == []
+    assert failed == []
+    assert [file.content_filename for file in changed_files(changes)] == ['1.pdf']
+
+
 @pytest.mark.parametrize('excluded_ids', [[], [OFF_COURSE_PAGE], [-1]])
 def test_an_activity_off_the_course_page_is_left_out_only_with_its_own_section(archive, excluded_ids):
     move(archive.site, ASSIGNMENT, None)

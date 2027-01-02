@@ -14,7 +14,7 @@ from moodle_dl.moodle.pluginfile import build_download_url, find_copied_file, pa
 from moodle_dl.moodle.saved_posts import parse_post_id
 from moodle_dl.moodle.wanted_activities import WantedActivities
 from moodle_dl.names_of_activities import is_path_outdated
-from moodle_dl.types import Course, File, MoodleURL
+from moodle_dl.types import Course, File, MoodleURL, is_section_excluded
 
 
 def note_files_listed_only_once(files: Iterable[tuple[int, File]], database: StateRecorder) -> None:
@@ -70,7 +70,13 @@ def add_pending_files(
             continue
         if pending.waits or not _is_switched_on(file, config):
             continue
-        section_id = wanted_activities.find_wanted_section(pending.course_id, file)
+        course = course_of[pending.course_id]
+        if file.has_instance_id or file.module_id in course.names_of_activities:
+            section_id = wanted_activities.find_wanted_section(course.id, file)
+        else:
+            # Moodle does not list it, for example in a hidden section, so only the note knows its section.
+            is_excluded = is_section_excluded(file.section_id, config.get_excluded_sections(course.id))
+            section_id = None if is_excluded else file.section_id
         if section_id is None:
             continue
         if not file.has_instance_id:
@@ -85,7 +91,6 @@ def add_pending_files(
             file.content_fileurl = download_url
 
         file.may_be_gone = True
-        course = course_of[pending.course_id]
         if not file.has_instance_id:
             file.module_name = course.names_of_activities.get(file.module_id) or file.module_name
         if file.old_file is not None:

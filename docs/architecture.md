@@ -454,7 +454,7 @@ goes on in the normal browser.
   activities that the course page does not show, such as one that is made available in a hidden section. The user can exclude these too, with the section id -3, or -1 in a config of an older version. Then a course without
   a wanted quiz is left out of the list of quizzes, and a quiz that is not on its page counts as not read, also if it was deleted. The same holds for entries of older versions
   with an instance id. A noted file (`moodle/pending_files.py`) follows its forum: it comes if the section of today is wanted and gets the id of that section, but the section name and the folder of the
-  time when it was noted, like the other files of its discussion. A change of an excluded quiz is no reason to ask for the list of quizzes. Its rules are
+  time when it was noted, like the other files of its discussion. If Moodle does not list the forum, the section in the note decides. A change of an excluded quiz is no reason to ask for the list of quizzes. Its rules are
   asked only with `download_open_quiz_attempts` and only if the course also has a wanted quiz, because they decide whether the list of the course logs something, and those of the wanted quizzes first.
   The answers of an excluded activity in `remembered_answers.py` count as not used. If its section is included again after more than a year, its views are logged once more.
 - **A damaged course page** (`moodle/course_sections.py`) never moves or repeats a file. If a section, an activity, or the name, id or type of one can not be read, nothing

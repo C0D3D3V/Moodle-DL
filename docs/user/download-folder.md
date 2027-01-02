@@ -45,7 +45,7 @@ You get one message for each file, for example "moved, was in Essay".
   missing for several runs, or if only one course is on it, files can arrive a second time in the empty place. Your old files stay on the drive. Files that are not in their folder when the drive is back are
   listed under [Missing files](gui.md#missing-files), and **Download again** brings them back.
 - If you deleted all your files on purpose, open [Missing files](gui.md#missing-files), tick what you want back and press **Download again**.
-- This also moves what you have switched off in the settings by now. Only the files of sections that you left out stay where they are.
+- This also moves what you have switched off in the settings by now. Only the files of activities that are in a section that you left out now stay where they are.
 - If you gave the folder the new name yourself, Moodle-DL does not know your files there. Give it the old name back, and the next run moves them.
 - Your own files, older `_old` copies and the old folder stay where they are. You can move or delete them yourself.
 - Forum posts stay in their section, as described above. If a forum gets a new name and moves to another section at once, its old posts go to a folder with the new name in the old section.
