@@ -302,14 +302,14 @@ def assert_rename_moves_all(configured, site, workdir, rename, old='Essay', new=
     assert states_of(moved) == {'moved'}
     assert len(moved) == sum(old in path for path in before)
     assert_next_syncs_do_nothing(*configured, site)
-    assert_entries_fit_the_disk(configured)
+    assert_entries_fit_the_disk(configured, workdir)
 
 
-def assert_entries_fit_the_disk(configured):
+def assert_entries_fit_the_disk(configured, workdir):
     entries = changed_files(StateRecorder(*configured).get_stored_files())
     paths = [Path(entry.saved_to) for entry in entries]
     assert len(paths) == len(set(paths))
-    assert all(path.is_file() for path in paths)
+    assert all(path.is_relative_to(workdir) and path.is_file() for path in paths)
 
 
 @pytest.mark.parametrize(
@@ -348,7 +348,7 @@ def test_only_what_is_named_after_the_activity_moves_without_a_folder(configured
     assert set(files_on_disk(workdir)) == names
     assert states_of(pending_notifications(*configured)) == {'moved'}
     assert_next_syncs_do_nothing(*configured, fake_moodle)
-    assert_entries_fit_the_disk(configured)
+    assert_entries_fit_the_disk(configured, workdir)
 
 
 def test_shortcut_that_the_student_deleted_stays_away(configured, fake_moodle, course, workdir):
@@ -523,7 +523,7 @@ def test_package_that_is_renamed_and_uploaded_again_is_complete_in_the_new_folde
     assert len(fake_moodle.downloads) == len(PAGES) - 1
     assert_links_of_package_work(workdir / 'Linear Algebra/Week 1/Renamed')
     assert_next_syncs_do_nothing(*configured, fake_moodle)
-    assert_entries_fit_the_disk(configured)
+    assert_entries_fit_the_disk(configured, workdir)
 
 
 def test_two_activities_that_swap_names_keep_their_contents_apart(configured, fake_moodle, course, workdir):
@@ -799,7 +799,7 @@ def test_archive_with_an_intro_for_each_name_keeps_one(configured, fake_moodle, 
     assert sum(path.startswith('Week 1/Answers/2') for path in on_disk) == 9
     assert not any('_01' in path for path in on_disk)
     assert_next_syncs_do_nothing(*configured, fake_moodle)
-    assert_entries_fit_the_disk(configured)
+    assert_entries_fit_the_disk(configured, workdir)
 
 
 def test_failed_new_version_leaves_the_old_one_at_its_place(configured, fake_moodle, course, workdir, monkeypatch):
@@ -1161,7 +1161,7 @@ def assert_recorded_files_move(configured, site, course, workdir, recorded, old=
     moved = pending_notifications(*configured)
     assert (states_of(moved), len(moved), len(site.downloads)) == ({'moved'}, len(before), downloads)
     assert_next_syncs_do_nothing(*configured, site)
-    assert_entries_fit_the_disk(configured)
+    assert_entries_fit_the_disk(configured, workdir)
 
 
 def paths_of_old_versions(workdir):
@@ -1204,7 +1204,7 @@ def test_new_feedback_and_new_name_at_once(configured, fake_moodle, course, work
     assert [recorded.page in file.content_filename for file in reported if file.modified] == [True]
     assert 'deleted' not in states_of(reported)
     assert_next_syncs_do_nothing(*configured, fake_moodle)
-    assert_entries_fit_the_disk(configured)
+    assert_entries_fit_the_disk(configured, workdir)
 
 
 def test_new_time_and_new_name_at_once_keep_one_old_version(configured, fake_moodle, course, workdir, recorded):
@@ -1223,7 +1223,7 @@ def test_new_time_and_new_name_at_once_keep_one_old_version(configured, fake_moo
     assert after == [path for path, _ in before]
     assert states_of(pending_notifications(*configured)) == {'modified', 'moved'}
     assert_next_syncs_do_nothing(*configured, fake_moodle)
-    assert_entries_fit_the_disk(configured)
+    assert_entries_fit_the_disk(configured, workdir)
 
 
 def test_old_version_from_before_the_rename_still_shows_its_pictures(
@@ -1294,7 +1294,7 @@ def test_page_of_an_older_version_gets_its_new_files_in_the_new_folder(
     describe_files(workdir, 'Renamed')
     assert states_of(pending_notifications(*configured)) == {'moved', 'new'}
     assert_next_syncs_do_nothing(*configured, fake_moodle)
-    assert_entries_fit_the_disk(configured)
+    assert_entries_fit_the_disk(configured, workdir)
 
 
 def test_new_name_and_new_section_keep_all_pages_apart(configured, fake_moodle, course, workdir, recorded):
