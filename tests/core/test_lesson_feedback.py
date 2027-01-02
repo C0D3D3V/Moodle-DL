@@ -254,21 +254,54 @@ def test_other_language_reports_nothing(workdir, site, configured):
     assert changed_files(changes) == []
 
 
-@pytest.mark.parametrize('length', [189, 200, 201, 260])
-@pytest.mark.parametrize('restricted', [False, True])
-def test_long_name_of_a_lesson_leaves_room_for_both_pages(workdir, site, length, restricted):
-    name = f'V{"e" * (length - 2)}x'
+LONG_NAMES = ['e' * 189, 'e' * 195, 'e' * 200, 'e' * 201, 'e' * 260, f'{"e" * 240} feedback']
+
+
+def name_lesson(site, name):
     site.add_course(101, 'Algebra', [section(11, 'Week 1', [{'id': 502, 'name': name, 'modname': 'lesson'}])])
     set_settings(site, name=name)
+
+
+def read_pages(workdir):
+    return {path: path.read_text(encoding='utf-8') for path in workdir.rglob('*.html')}
+
+
+def count_attempts(pages):
+    return sorted((path.name[0], text.count('<h2>Attempt')) for path, text in pages.items())
+
+
+@pytest.mark.parametrize('restricted', [False, True])
+@pytest.mark.parametrize('name', LONG_NAMES)
+def test_long_name_of_a_lesson_leaves_room_for_both_pages(workdir, site, name, restricted):
+    name_lesson(site, f'V{name}')
     configured = load_configured(workdir, site, download_lessons=True, language='en', restricted_filenames=restricted)
 
     sync(*configured)
-    pages = {path: path.read_bytes() for path in workdir.rglob('*.html')}
+    pages = read_pages(workdir)
     changes, _ = sync(*configured)
 
-    assert sorted(b'Attempt 1' in page for page in pages.values()) == [False, True]
+    assert count_attempts(pages) == [('V', 0), ('V', 2)]
     assert changed_files(changes) == []
-    assert {path: path.read_bytes() for path in workdir.rglob('*.html')} == pages
+    assert read_pages(workdir) == pages
+
+
+@pytest.mark.parametrize('is_refused', [False, True])
+@pytest.mark.parametrize('name', LONG_NAMES)
+def test_both_pages_follow_a_new_long_name(workdir, site, attempts, configured, name, is_refused):
+    name_lesson(site, f'A{name}')
+    sync(*configured)
+
+    name_lesson(site, f'B{name}')
+    if is_refused:
+        site.ws[ANSWERS] = moodle_error('unknownerror', 'Not now')
+    sync(*configured)
+    pages = read_pages(workdir)
+    answer_about_attempts(site, attempts)
+    changes, _ = sync(*configured)
+
+    assert count_attempts(pages) == [('B', 0), ('B', 2)]
+    assert changed_files(changes) == []
+    assert read_pages(workdir) == pages
 
 
 @pytest.mark.parametrize('function', [ANSWERS, USER_ATTEMPT])
