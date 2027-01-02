@@ -4,7 +4,7 @@ import logging
 import os
 from collections.abc import Collection
 
-from moodle_dl.config import view_logging_option
+from moodle_dl.config_schema import view_logging_option
 from moodle_dl.database import StateRecorder
 from moodle_dl.moodle.page_guard import MoodlePageGuard, MoodlePageRefusedError
 from moodle_dl.types import VIEW_LOGGING_WARNING, Course, File, MoodleURL

@@ -232,14 +232,23 @@ class RequestHelper:
             'The Moodle does not offer the function %s to apps, so something can be missing in this run', function
         )
 
-    async def async_post(self, function: str, data: dict[str, str] = None, timeout: int = CALL_TIMEOUT_SECONDS) -> dict:
+    async def async_post(
+        self,
+        function: str,
+        data: dict[str, str] = None,
+        timeout: int = CALL_TIMEOUT_SECONDS,
+        most_tries_without_answer: int | None = None,
+    ) -> dict:
         """
         Sends async a POST request to the REST endpoint of the Moodle system
         @param function: The Web service function to be called.
         @param data: The optional data is added to the POST body.
+        @param most_tries_without_answer: See async_post_with_server_time()
         @return: The JSON response returned by the Moodle system, already checked for errors..
         """
-        answer, _ = await self.async_post_with_server_time(function, data, timeout)
+        answer, _ = await self.async_post_with_server_time(
+            function, data, timeout, most_tries_without_answer=most_tries_without_answer
+        )
         return answer
 
     async def async_post_with_server_time(
@@ -249,6 +258,7 @@ class RequestHelper:
         timeout: int = CALL_TIMEOUT_SECONDS,
         on_start: Callable[[], None] = lambda: None,
         is_sent_only_once: bool = False,
+        most_tries_without_answer: int | None = None,
     ) -> tuple[dict, int | None]:
         """
         Like async_post(), and also returns when the server answered (Unix seconds of its own clock), None if the
@@ -257,6 +267,8 @@ class RequestHelper:
             raises an exception, nothing is sent.
         @param is_sent_only_once: For a call that could change something. It is never repeated and follows no redirect.
             on_start is called a second time when the connection is open, right before the first byte is sent.
+        @param most_tries_without_answer: Each one can take until the time limit. None for the usual number. A Moodle
+            that says that it is overloaded is still asked as often as usual.
         """
 
         if self.token is None:
@@ -314,7 +326,15 @@ class RequestHelper:
                         raise BadStatusError(req_err.status, url) from None
 
                     error_ctr += 1
-                    if error_ctr < max_tries:
+                    is_overload = isinstance(req_err, RetryableRequestError) or (
+                        is_bad_status and req_err.status == HTTPStatus.TOO_MANY_REQUESTS
+                    )
+                    is_given_up = (
+                        most_tries_without_answer is not None
+                        and error_ctr >= most_tries_without_answer
+                        and not is_overload
+                    )
+                    if error_ctr < max_tries and not is_given_up:
                         logging.debug(
                             "The %sth connection error occurred, retrying. %s", error_ctr, describe_error(req_err)
                         )

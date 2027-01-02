@@ -182,6 +182,7 @@ def test_all_gates_are_run_and_fast_leaves_out_the_gui_and_the_translations():
         'ruff format --check',
         'import layers',
         'writing style',
+        'config reference',
         'translations (core)',
         'tests (without GUI)',
     ]

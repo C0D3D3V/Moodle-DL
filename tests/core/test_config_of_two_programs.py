@@ -461,6 +461,7 @@ def test_all_saves_of_threads_arrive(open_program, path, monkeypatch):
     "Two of them share one object, as the pages and the workers of the window do."
     monkeypatch.setattr(config_file, '_LONGEST_WAIT_SECONDS', LIMIT_SECONDS)
     shared = open_program()
+    keys = ('max_file_size', 'userid', 'version')
     errors = []
 
     def save_often(config: ConfigHelper, key: str) -> None:
@@ -472,7 +473,7 @@ def test_all_saves_of_threads_arrive(open_program, path, monkeypatch):
 
     threads = [
         threading.Thread(target=save_often, args=(config, key), daemon=True)
-        for config, key in ((shared, 'a'), (shared, 'b'), (open_program(), 'c'))
+        for config, key in zip((shared, shared, open_program()), keys, strict=True)
     ]
     for thread in threads:
         thread.start()
@@ -480,7 +481,7 @@ def test_all_saves_of_threads_arrive(open_program, path, monkeypatch):
         thread.join(LIMIT_SECONDS)
 
     assert not errors
-    assert [saved_in(path).get(key) for key in 'abc'] == [SAVES_OF_EACH - 1] * 3
+    assert [saved_in(path).get(key) for key in keys] == [SAVES_OF_EACH - 1] * 3
     assert files_beside(path) == set()
 
 
@@ -756,15 +757,15 @@ def test_a_withdrawn_server_stays_withdrawn_if_the_user_adds_another_one(program
 
 
 def test_the_fields_of_a_login_are_written_all_or_not_at_all(program):
-    shown = program.note_what_a_page_shows({'server': 'a.example', 'password': 'a', 'verbose': False})
-    of_others = {'server': 'b.example', 'password': 'b', 'verbose': True}
+    shown = program.note_what_a_page_shows({'moodle_domain': 'a.example', 'token': 'a', 'verbose': False})
+    of_others = {'moodle_domain': 'b.example', 'token': 'b', 'verbose': True}
 
     def save(**changes) -> dict:
-        login = {'server', 'password'}
+        login = {'moodle_domain', 'token'}
         return shown.leave_out_changes_of_others({**shown.values, **changes}, of_others, belonging_together=login)
 
     assert save() == {}
-    assert save(password='new') == {'server': 'a.example', 'password': 'new'}
+    assert save(token='new') == {'moodle_domain': 'a.example', 'token': 'new'}
 
 
 def test_an_old_private_token_is_not_given_out_after_a_new_login(program):

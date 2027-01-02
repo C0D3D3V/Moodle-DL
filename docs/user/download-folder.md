@@ -10,9 +10,11 @@ There are also two settings which can be specified in the config.json `download_
 - `misc_files_path`:  specifies the path for metadata files of moodle-dl 
 
 ```
-    "download_path": "C:\PATH\TO\DOWNLOAD\LOCATION",
-    "misc_files_path": "C:\PATH\TO\FILES_LIKE_moodle_state.db_and_Cookies.txt",
+    "download_path": "C:\\PATH\\TO\\DOWNLOAD\\LOCATION",
+    "misc_files_path": "C:\\PATH\\TO\\FILES_LIKE_moodle_state.db_and_Cookies.txt",
 ```
+
+In `config.json`, write each backslash twice.
 
 So you could use the `--path` option to specify in which folder the `config.json` is located and then specify within the `config.json` in which folder the files should be downloaded (`download_path`) and where the local database and other metadata should be stored (`misc_files_path`).
 
@@ -56,6 +58,11 @@ yourself, your file stays. If Moodle does not have the file of an old forum post
 In a question and answer forum, Moodle shows you the answers of others only some time after your own answer, usually 30 minutes. The
 next run after that downloads them. Older versions could save a text like "This post is currently hidden" instead. When the
 answer arrives, this text is kept as its old version, usually with the ending `_old`.
+
+Sometimes Moodle can not send one discussion of a forum, because something in its database is broken. Only this discussion is skipped then, and the log names
+it with a warning. Later runs ask for it again: each run for 7 days, then once a day. When Moodle sends it again, the next run brings the missing posts,
+also if many newer ones arrived before. If only some posts are damaged, the others are saved. If such a discussion stays away, tell the people who run your Moodle.
+If you can not see the discussion for a while, for example because you are in another group, its posts arrive after you can see it again.
 
 A file that fails for a lasting reason, for example because its content is gone from the server, is reported in every run,
 also a dead link or a broken attachment in an old forum post.

@@ -6,6 +6,7 @@ import sqlite3
 import ssl
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 import pytest
@@ -24,6 +25,7 @@ from moodle_dl.moodle.request_helper import RequestHelper
 from moodle_dl.types import File, MoodleDlOpts
 from tests.fake_moodle import PRIVATE_TOKEN, TOKEN, FakeMoodle
 from tests.keep_alive import KeepAliveRequestHandler
+from tests.known_config_keys import unknown_keys, watch_config_keys
 
 
 def _serve_until_stopped(server: HTTPServer) -> None:
@@ -54,6 +56,16 @@ def _connect_without_waiting_for_the_disk(*args, **kwargs) -> sqlite3.Connection
 
 # Waiting only protects from a power failure. On Windows the tests would spend most of their time on it.
 sqlite3.connect = _connect_without_waiting_for_the_disk
+
+watch_config_keys()
+
+
+@pytest.fixture(autouse=True)
+def unknown_config_keys():
+    "The keys that the program used and config_schema.py lacks. A test that expects some clears the list."
+    unknown_keys.clear()
+    yield unknown_keys
+    assert sorted(set(unknown_keys)) == [], 'These keys are missing in config_schema.py'
 
 
 @pytest.fixture(autouse=True)
@@ -202,6 +214,20 @@ def workdir(tmp_path) -> Path:
 def configured(workdir, fake_moodle):
     "A loaded ConfigHelper and opts for a workdir that points at the fake site."
     return load_configured(workdir, fake_moodle)
+
+
+@pytest.fixture
+def wait(monkeypatch):
+    "Let the given number of seconds pass"
+    system_time = time.time
+    offset = 0
+
+    def pass_time(seconds):
+        nonlocal offset
+        offset += seconds
+
+    monkeypatch.setattr(time, 'time', lambda: system_time() + offset)
+    return pass_time
 
 
 class FakeMessenger:

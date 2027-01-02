@@ -11,7 +11,9 @@ Section 1 describes the code as it is. Section 2 describes where it is going; ti
 ```text
 moodle_dl/
   types.py, utils.py      L0  data classes (File, Course, MoodleURL, MoodleDlOpts, TaskStatus...), path and SSL helpers
-  config.py               L0  ConfigHelper: config.json as an untyped dict behind getters
+  config.py               L0  ConfigHelper: the values of config.json behind getters, and saving them
+  config_schema.py        L0  every option of config.json: key, kind, default, text for the reference, former names
+  config_kinds.py         L0  the kinds of values (switch, list, object...): what they accept, and as JSON Schema
   config_file.py          L0  reads config.json, lets only one program save at a time, keeps copies of damaged files
   shown_settings.py       L0  what a page showed, so that it saves only what the user changed in it
   private_file.py         L0  writes config.json and its copies: private, and replaced in one step if possible
@@ -45,6 +47,8 @@ moodle_dl/
     saved_error_answers.py    replaces such errors that older versions saved as files
     pending_files.py          tries files again that Moodle lists only once, like those of forum posts
     saved_posts.py            up to which time the archive knows a forum discussion
+    forum_discussion.py       what the list of a forum says about one discussion
+    skipped_discussions.py    which discussions Moodle did not send, and when they are asked for again
     known_discussions.py      what is known about the discussions of a forum, also which can show hidden answers soon
     saved_placeholders.py     replaces the placeholders of hidden posts that older versions saved
     places_of_saved_posts.py  finds saved posts that Moodle lists again under another name or id
@@ -285,7 +289,7 @@ written together with the login, as `moodle_moved_from` in `config.json`. `plan_
 never goes on without the move, and a failure is one of the scan. In one transaction, after a copy of the database (`moodle_state.before_move_<date>.db`), `change_address()` writes the new address into:
 - `files`: the address, and the name of a link in a text, which is its address;
 - `pending_files`: the same two fields;
-- `remembered_answers`: the site, and the addresses of files inside of the answers. If an answer is there for both addresses, the new one counts and the old one goes.
+- `remembered_answers`: the site, and the addresses of files inside of the answers. If an answer is there for both addresses, the new one counts and the old one goes. Notes for all users are joined, and a way back keeps them.
 
 Links that are always skipped get the new address in `config.json`. `saved_error_answers` and `left_out_courses` have no address. Cookies belong to the old host and stay as useless as they are, the files on the disk
 are not touched. The hash of a text can not be changed, because the text is not stored. So the table `former_addresses` keeps where the Moodle was, and
@@ -380,8 +384,9 @@ goes on in the normal browser.
   have no part in the version, and older releases ignore them.
 - `Course` holds the files and the per course options (`overwrite_name_with`,
   `create_directory_structure`, excluded sections).
-- The config is a free form JSON object; defaults live in the getters of `ConfigHelper` and in
-  `run_options.py`. A sync never writes `config.json`, so a flag of one run is never saved. The GUI saves the language of the system at its
+- The config is a JSON object. `config_schema.py` names every option with its kind and default, and the reference for users, the JSON
+  schema, the run options and the required keys of the channels come from there. Keys that it does not know stay in the file. Most getters still
+  give a wrong value as it is. A sync never writes `config.json`, so a flag of one run is never saved. The GUI saves the language of the system at its
   start, because cron does not know it. A paused channel lies in `paused_notifications` and has no flag, so no sender has to check one,
   and an older version sends nothing there either.
 - The choice of courses and of sections is saved only for what Moodle offered. An id that was not offered, for example of a hidden
@@ -393,7 +398,7 @@ goes on in the normal browser.
 
 | Debt | Effect | Ticket |
 |---|---|---|
-| Untyped config dict with getters | undocumented keys, no validation, docs drift | T-002 |
+| Most getters of the config give a wrong value as it is | wrong types fail late and unclearly | T-002 |
 | `content_type` strings instead of typed content kinds | no granular options, unreliable moves | T-010, T-011 |
 | Mods carry no metadata | nothing to build coverage docs, options or GUI from | T-004, T-010 |
 
@@ -473,6 +478,21 @@ goes on in the normal browser.
   answer it is not read, because the own answer raises the time of the discussion. Then also the time of hidden answers is no reason to read it, otherwise a student who
   never answers would cost one request per question in each sync. An error of a page that is read only for a waiting discussion ends only this
   search. The next syncs repeat it until seven days after the first failure. Answers that older versions missed are left to the full sync, which also notes what is still hidden.
+- **Skipped discussions** (`skipped_discussions.py`): a discussion that Moodle does not send is skipped, and newer posts are saved. Nothing in the list would lead
+  back to it, because the newest saved post tells where the news end. So one note for all forums in `remembered_answers` keeps its id. It is stored before any post of the forum is handed on. If
+  that fails, the forum is left for the next run. After all forums are read, a normal sync asks for the noted discussions directly, wherever they stand in the list: for 7 days in each sync, then once a day, without an
+  end (the 7 days start again when Moodle sends posts again), and at most 10 per forum and sync. A full sync asks this way only for those that no forum lists.
+- **Which forum gets the posts of a skipped discussion:** the one that Moodle names in the answer, because a teacher can have moved the discussion. If that one is not read in this run (excluded, hidden or refused), nothing is saved and
+  the discussion waits as after a failed try. Only if Moodle names none, the forum that listed it last gets them. If that one is not read either, a warning names the full sync as a way, unless the student has excluded
+  the forum. If the last forum is not read any more, its discussions are asked for once a day from the start. A course that is not read is not asked about. Only posts that the archive lacks are added, because an author can
+  have another name after the repair.
+- **When an entry ends:** when the archive has the posts that Moodle sent to each user who asked, or if Moodle says that the discussion is gone. So a preview or a kill loses nothing. The note is stored for all users (`AnswerStore.for_all_users()`, user id 0), does not get too old
+  and survives the way back of a moved Moodle, but each entry keeps by user id what Moodle has sent, because two users of an archive can see different posts. An answer without a visible post is no success: Moodle sends it without
+  an error if the student can not see the discussion at the moment, for example in another group. Then it is asked for once a day, or as soon as the list shows it, without a warning. For a user who has all posts, the discussion is a normal one again.
+- **A broken discussion or a Moodle in trouble** (`find_reach_of_fault()`): errors of the login, maintenance and overload end the run. Only `codingerror` and a discussion that is gone are surely faults of the discussion. After
+  every other refusal of a discussion that is not noted yet, in a forum that is read, its list is asked for once more, at most twice per forum and run, and the discussion is noted only if that works. A forum whose list is refused or damaged is left for the next run.
+  A noted discussion gets one try per sync, so a missing answer costs the time limit only once. A damaged post is left out, the healthy ones of its discussion are saved, and the discussion is noted.
+- **A forum without any saved post** has no end of the news, so its list is read completely in each sync. That also holds if all of its discussions are broken.
 - **Full sync:** only the user starts it, nothing searches old archives by itself. It is the normal sync without the last timestamps, so a kind of file that
   older versions forgot needs no search and no tables of its own. Submissions and lessons are left out, because reading them again can log a view.
 - **A page that logs a view** gets its database entry before it is opened, so that no later run opens it again by itself, also after a failed download.

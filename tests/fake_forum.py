@@ -3,6 +3,7 @@
 import json
 import time
 
+from tests.conftest import changed_files
 from tests.fake_moodle import section
 
 PDF = b'%PDF-1.4 notes\n'
@@ -31,7 +32,7 @@ class Forum:
         site.ws['mod_forum_get_forums_by_courses'] = [{'id': 2, 'course': 101, 'cmid': 601, 'name': 'Questions'}]
         site.ws['mod_forum_get_forum_discussions'] = self._list_discussions
         site.ws['mod_forum_get_discussion_posts'] = lambda form: json.loads(
-            json.dumps({'posts': self._posts(int(form['discussionid']))})
+            json.dumps({'posts': self._posts(int(form['discussionid'])), 'forumid': 2})
         )
         site.add_course(
             101, 'Linear Algebra', [section(11, 'Week 1', [{'id': 601, 'name': 'Questions', 'modname': 'forum'}])]
@@ -140,6 +141,11 @@ class Forum:
             'timecreated': max(self.written.get(number, CREATED + number), self.start_times.get(number, 0)),
             'attachments': [{**attachment, 'url': f'{self.site.base_url}webservice/pluginfile.php/{path}'}],
         }
+
+
+def ids_of_posts(changes):
+    texts = [file for file in changed_files(changes) if file.content_type == 'description']
+    return sorted(int(file.content_filename[1:].split(']')[0]) for file in texts)
 
 
 def names(workdir):

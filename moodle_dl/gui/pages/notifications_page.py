@@ -14,6 +14,7 @@ from PySide6.QtWidgets import (
 )
 
 from moodle_dl.config import ConfigHelper
+from moodle_dl.config_schema import CHANNELS
 from moodle_dl.gui.i18n import key_text
 from moodle_dl.gui.later import call_later
 from moodle_dl.gui.theme import SPACE, SPACE_BESIDE_A_PAGE, SPACE_LARGE, WIDEST_FORM, current_theme
@@ -178,7 +179,7 @@ class NtfyPanel(ChannelPanel):
 
     def build_fields(self) -> None:
         self.topic_input = _line('moodle-x7k2p9q4')
-        self.server_input = _line('https://ntfy.sh/')
+        self.server_input = _line(CHANNELS['ntfy'].default_of('server'))
         self.fields.addLayout(
             self.field(
                 'topic',
