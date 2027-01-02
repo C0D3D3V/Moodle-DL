@@ -42,7 +42,7 @@ where the mistake is and leaves your file as it is. Correct the mistake, or log 
 A login and a log out replace the unreadable file, and so does a Moodle-DL that could not read it at its start. They first
 copy it to `config.json.broken` (then `config.json.broken2` and so on). The copy still contains your token:
 repair it and rename it back, or delete it. If Moodle-DL knew your settings from before, it writes them again, but what needs your permission is off:
-servers without encryption, the options for insecure connections, submissions, lessons and all other downloads that teachers can see, and open quiz attempts.
+servers without encryption, the options for insecure connections, submissions, lessons and all other downloads that teachers can see, open quiz attempts, and the [command after the download](history.md).
 
 It makes the same copy before it replaces a damaged part of a readable file, for example a list where `paused_notifications`,
 `options_of_courses` or the settings of a channel must be an object. On Linux and macOS only you can read the copy. If saving fails, no copy stays. An older copy
@@ -368,6 +368,7 @@ In the window they are under **Settings** (language) and under **Notifications**
 
 | Key | Value | Default | Since | What it does |
 | --- | --- | --- | --- | --- |
+| `post_sync_command` | a text | no command | 2.4.0 | A command that Moodle-DL runs after each run that brought something new, for example for a backup or a history with git, see [a command after the download](history.md). No shell runs it. Dangerous with a command that you do not know, because it may do all that you may do. After a [damaged file](#if-configjson-cannot-be-read) was replaced, it is off. |
 | `sentry_dsn` | a text |  | 1.0 | The address (DSN) of your own Sentry project that receives error reports. It looks like `"https://PUBLIC_KEY@SENTRY_HOST/PROJECT_ID"`. |
 | `$schema` | a text |  | 2.4.0 | Lets an editor check the file, see [Check the file in an editor](#check-the-file-in-an-editor). Moodle-DL ignores it. |
 

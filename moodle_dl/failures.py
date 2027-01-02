@@ -12,6 +12,7 @@ from dataclasses import dataclass
 from enum import Enum, auto
 from http import HTTPStatus
 from pathlib import Path
+from typing import ClassVar
 from urllib.error import ContentTooShortError
 
 import aiohttp
@@ -196,6 +197,8 @@ class RunFailureKind(Enum):
     DATABASE = auto()
     # config.json does not say which courses the user wants.
     CHOICE_OF_COURSES = auto()
+    # The files are there, and only the command of the user after the download has failed.
+    COMMAND = auto()
     UNEXPECTED = auto()
 
 
@@ -284,6 +287,50 @@ def _kind_of_status(status: int) -> tuple[DownloadFailureKind, str]:
     return kind_of_status.get(status, other_kind), str(int(status))
 
 
+class CommandFailureKind(Enum):
+    WRONG_ENTRY = auto()
+    NOT_FOUND = auto()
+    NOT_STARTED = auto()
+    EXIT_STATUS = auto()
+    TIME_LIMIT = auto()
+    # Something else on the computer has ended it.
+    KILLED = auto()
+
+
+class PostSyncCommandError(Exception):
+    "The files are saved all the same. The text has neither an argument nor output of the command."
+
+    _REASONS: ClassVar = {
+        CommandFailureKind.NOT_FOUND: 'The program was not found',
+        CommandFailureKind.NOT_STARTED: 'This computer could not start it',
+        CommandFailureKind.EXIT_STATUS: 'It ended with error {status}',
+        CommandFailureKind.TIME_LIMIT: 'It was ended after one hour, because other runs have to wait for it',
+        CommandFailureKind.KILLED: 'Something else on this computer ended it',
+    }
+
+    def __init__(self, kind: CommandFailureKind, name: str = '', exit_status: int = 0, last_line: str = '') -> None:
+        """
+        @param name: Empty if the entry in config.json is wrong
+        @param last_line: Of the output, without the secrets that are known. It is foreign text, so only the window
+            shows it.
+        """
+        self.kind = kind
+        self.name = name
+        self.exit_status = exit_status
+        self.last_line = last_line
+        if kind is CommandFailureKind.WRONG_ENTRY:
+            text = (
+                'Your files are saved, but no command ran after the download: the entry post_sync_command in'
+                ' config.json must be a text in which each quote has its end.'
+            )
+        else:
+            text = (
+                f'Your files are saved, but the command {name} from config.json (post_sync_command) did not work.'
+                f' {self._REASONS[kind].format(status=exit_status)}.'
+            )
+        super().__init__(text)
+
+
 class ArchiveNotMovedError(Exception):
     "Its cause is the failure. See follow_moved_moodle()"
 
@@ -310,6 +357,8 @@ def classify_failed_run(error: BaseException) -> RunFailureKind:
         return kinds.MOVED_FOR_NOW if error.is_temporary else kinds.MOVED
     if isinstance(error, UnencryptedMoodleError):
         return kinds.UNENCRYPTED
+    if isinstance(error, PostSyncCommandError):
+        return kinds.COMMAND
     if isinstance(error, UnreadableChoiceError):
         return kinds.CHOICE_OF_COURSES
     if isinstance(error, NoWebServiceError):

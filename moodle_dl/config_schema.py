@@ -653,6 +653,16 @@ OTHERS = OptionGroup(
     'Other options',
     options=(
         Option(
+            'post_sync_command',
+            Text(),
+            'A command that Moodle-DL runs after each run that brought something new, for example for a backup or a'
+            ' history with git, see [a command after the download](history.md). No shell runs it. Dangerous with a'
+            ' command that you do not know, because it may do all that you may do. After a [damaged'
+            ' file](#if-configjson-cannot-be-read) was replaced, it is off.',
+            default_in_words='no command',
+            since='2.4.0',
+        ),
+        Option(
             'sentry_dsn',
             Text(),
             'The address (DSN) of your own Sentry project that receives error reports. It looks like'

@@ -5,24 +5,20 @@ import contextlib
 import logging
 import os
 import re
-import shlex
 import shutil
-import signal
 import stat
-import subprocess
 import sys
 import threading
 import time
 import uuid
-from collections import deque
 from collections.abc import AsyncIterator, Callable, Iterator
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from pathlib import PureWindowsPath
 from typing import Any
 
+from moodle_dl.downloader.program_run import ProgramNotStartedError, ProgramRun, split_command
 from moodle_dl.file_naming import FileNaming
-from moodle_dl.packaged_program import environment_for_other_programs
 from moodle_dl.types import DownloadSkippedError
 from moodle_dl.utils import PathTools as PT
 
@@ -30,19 +26,11 @@ URL_PLACEHOLDER = '%U'
 _OPTION_NAME = 'external_file_downloaders'
 
 _ON_WINDOWS = sys.platform == 'win32'
-_POLL_SECONDS = 0.1
-# The GUI waits only two seconds for cancelled downloads when it is closed.
-_SECONDS_TO_END = 1
-_SECONDS_FOR_LAST_OUTPUT = 1
 _SECONDS_BETWEEN_LOOKS = 60
 _SECONDS_BETWEEN_SILENCE_WARNINGS = 600
-_MAX_LINE_LENGTH = 1000
-_LAST_LINES = 20
 # stat has the constant on Windows only.
 _JUNCTION_TAG = 0xA0000003
 
-_ANSI_SEQUENCE = re.compile(r'\x1b\[[0-?]*[ -/]*[@-~]')
-_CONTROL_CHARACTER = re.compile(r'[\x00-\x08\x0a-\x1f\x7f-\x9f]')
 
 # Python shows each byte of a name that is no valid UTF-8 as a character from U+DC80 to U+DCFF.
 _INVALID_CHARACTER = re.compile('[\ud800-\udfff]')
@@ -96,7 +84,7 @@ class ExternalProgram:
         @param command: As in config.json. It is split like in a shell, but no shell runs it.
         @param url: Replaces %U. It comes from a course, so it is never split and has to be a web address.
         """
-        program, *arguments = _split_command(command) or ['']
+        program, *arguments = self._split(command)
         if not any(URL_PLACEHOLDER in argument for argument in arguments):
             raise ExternalProgramError(
                 f'The command {program!r} in {_OPTION_NAME} needs a program and the argument %U for the URL'
@@ -111,7 +99,14 @@ class ExternalProgram:
             _find_program(program),
             *(argument.replace(URL_PLACEHOLDER, url) for argument in arguments),
         ]
-        self._last_lines: deque[str] = deque(maxlen=_LAST_LINES)
+        self._run = ProgramRun(self.name, log)
+
+    @staticmethod
+    def _split(command: str) -> list[str]:
+        try:
+            return split_command(command) or ['']
+        except ValueError as err:
+            raise ExternalProgramError(f'A command in {_OPTION_NAME} is not valid: {err}') from err
 
     @contextlib.asynccontextmanager
     async def run_in_new_folder(
@@ -184,65 +179,35 @@ class ExternalProgram:
         self._log.info('Starting the external program %r', self.name)
         signs_of_life = _SignsOfLife(folder)
         next_warning = _SECONDS_BETWEEN_SILENCE_WARNINGS
-        process = self._start(folder)
-        reader = threading.Thread(target=self._read_output, args=(process, signs_of_life), daemon=True)
+
+        def look_after(process_id: int) -> None:
+            nonlocal next_warning
+            if should_stop():
+                raise DownloadSkippedError()
+            silent_seconds = signs_of_life.silent_seconds()
+            if silent_seconds < _SECONDS_BETWEEN_SILENCE_WARNINGS:
+                next_warning = _SECONDS_BETWEEN_SILENCE_WARNINGS
+            elif silent_seconds >= next_warning:
+                next_warning = silent_seconds + _SECONDS_BETWEEN_SILENCE_WARNINGS
+                self._log.warning(
+                    'The external program %r still runs, but for %d minutes it has written no output and changed'
+                    ' nothing in its folder. The run waits for it. If it hangs, end the process %d',
+                    self.name,
+                    silent_seconds // 60,
+                    process_id,
+                )
+
         try:
-            reader.start()
-            while _is_running(process):
-                if should_stop():
-                    raise DownloadSkippedError()
-                silent_seconds = signs_of_life.silent_seconds()
-                if silent_seconds < _SECONDS_BETWEEN_SILENCE_WARNINGS:
-                    next_warning = _SECONDS_BETWEEN_SILENCE_WARNINGS
-                elif silent_seconds >= next_warning:
-                    next_warning = silent_seconds + _SECONDS_BETWEEN_SILENCE_WARNINGS
-                    self._log.warning(
-                        'The external program %r still runs, but for %d minutes it has written no output and changed'
-                        ' nothing in its folder. The run waits for it. If it hangs, end the process %d',
-                        self.name,
-                        silent_seconds // 60,
-                        process.pid,
-                    )
-        finally:
-            _end_with_children(process)
-            # The output ends when the last child has ended. One that has detached itself can keep it open for good.
-            reader.join(_SECONDS_FOR_LAST_OUTPUT)
-        if process.returncode != 0:
-            if self._last_lines:
-                self._log.error('Last output of %r:\n%s', self.name, '\n'.join(self._last_lines))
+            exit_status = self._run.run(self._arguments, folder, look_after, on_output=signs_of_life.note)
+        except ProgramNotStartedError as err:
+            raise ExternalProgramError(f'The external program {self.name!r} could not be started: {err}') from err
+        if exit_status != 0:
+            if last_lines := self._run.last_lines:
+                self._log.error('Last output of %r:\n%s', self.name, '\n'.join(last_lines))
             raise ExternalProgramError(
-                f'The external program {self.name!r} failed with exit status {process.returncode}.'
+                f'The external program {self.name!r} failed with exit status {exit_status}.'
                 ' The log contains its last output'
             )
-
-    def _start(self, folder: str) -> subprocess.Popen:
-        # Without a terminal a program can not wait for a password that nobody enters.
-        without_terminal = (
-            {'creationflags': subprocess.CREATE_NO_WINDOW} if _ON_WINDOWS else {'start_new_session': True}
-        )
-        try:
-            return subprocess.Popen(
-                self._arguments,
-                cwd=folder,
-                env=environment_for_other_programs(),
-                stdin=subprocess.DEVNULL,
-                stdout=subprocess.PIPE,
-                stderr=subprocess.STDOUT,
-                encoding='utf-8',
-                errors='replace',
-                **without_terminal,
-            )
-        except (OSError, ValueError) as err:
-            raise ExternalProgramError(f'The external program {self.name!r} could not be started: {err}') from err
-
-    def _read_output(self, process: subprocess.Popen, signs_of_life: '_SignsOfLife') -> None:
-        with process.stdout as output:
-            while part := output.readline(_MAX_LINE_LENGTH):
-                signs_of_life.note()
-                line = _CONTROL_CHARACTER.sub('', _ANSI_SEQUENCE.sub('', part)).strip()
-                if line:
-                    self._last_lines.append(line)
-                    self._log.debug('%s: %s', self.name, line)
 
     def _remove_folder(self, folder: str, remove: Callable[[str], None]) -> None:
         for tries_left in reversed(range(5)):
@@ -398,19 +363,6 @@ def _make_deletable(folder: str) -> None:
                     os.chmod(path, stat.S_IWRITE)
 
 
-def _split_command(command: str) -> list[str]:
-    lexer = shlex.shlex(command, posix=True, punctuation_chars=False)
-    lexer.whitespace_split = True
-    lexer.commenters = ''
-    if _ON_WINDOWS:
-        # There a backslash separates folders.
-        lexer.escape = ''
-    try:
-        return list(lexer)
-    except ValueError as err:
-        raise ExternalProgramError(f'A command in {_OPTION_NAME} is not valid: {err}') from err
-
-
 def _find_program(program: str) -> str:
     "The path is absolute, because a relative one would lead to files that were downloaded from a course."
     path = shutil.which(program)
@@ -430,48 +382,3 @@ def _is_run_by_cmd(path: str) -> bool:
     "cmd.exe takes a part of a URL such as &calc for a command, and Python does not quote for it."
     name = PureWindowsPath(path).name.rstrip(' .').lower()
     return name in ('cmd', 'cmd.exe') or name.endswith(('.bat', '.cmd'))
-
-
-def _is_running(process: subprocess.Popen) -> bool:
-    try:
-        process.wait(_POLL_SECONDS)
-    except subprocess.TimeoutExpired:
-        return True
-    return False
-
-
-def _end_with_children(process: subprocess.Popen) -> None:
-    "Also after a normal end, because a process left behind could still write to the folder."
-    if _ON_WINDOWS:
-        if process.poll() is None:
-            _kill_tree_on_windows(process)
-    else:
-        if process.poll() is None:
-            _signal_group(process, signal.SIGTERM)
-            with contextlib.suppress(subprocess.TimeoutExpired):
-                process.wait(_SECONDS_TO_END)
-        _signal_group(process, signal.SIGKILL)
-    process.wait()
-
-
-def _signal_group(process: subprocess.Popen, number: int) -> None:
-    # The id stays reserved while the group has members. After that it could belong to another program, but not within
-    # the moment since wait(). macOS denies the permission if all processes of the group have ended.
-    with contextlib.suppress(ProcessLookupError, PermissionError):
-        os.killpg(process.pid, number)
-
-
-def _kill_tree_on_windows(process: subprocess.Popen) -> None:
-    taskkill = os.path.join(os.environ.get('SystemRoot', r'C:\Windows'), 'System32', 'taskkill.exe')
-    with contextlib.suppress(OSError, subprocess.TimeoutExpired):
-        subprocess.run(
-            [taskkill, '/PID', str(process.pid), '/T', '/F'],
-            stdin=subprocess.DEVNULL,
-            stdout=subprocess.DEVNULL,
-            stderr=subprocess.DEVNULL,
-            env=environment_for_other_programs(),
-            creationflags=subprocess.CREATE_NO_WINDOW,
-            timeout=10,
-            check=False,
-        )
-    process.kill()

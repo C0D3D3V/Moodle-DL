@@ -84,7 +84,8 @@ moodle_dl/
   downloader/             L2  DownloadService (async task pool, status), Task (one file), extractors/ (yt-dlp),
                               guarded_clients.py (aiohttp and yt-dlp ask page_guard.py before each request and
                               redirect), existing_folders.py (reuses folders whose long names older versions cut later),
-                              external_program.py (runs a program of external_file_downloaders),
+                              external_program.py (runs a program of external_file_downloaders), program_run.py (starts any
+                              program of the user and ends it with its children, on Windows through windows_job.py),
                               skippable_wait.py (ends the wait for a server when the user skips the file),
                               stored_paths.py (finds the file of an earlier sync before it is moved or renamed),
                               local_links.py (points addresses in saved pages to the downloaded files,
@@ -98,7 +99,7 @@ moodle_dl/
   core/                   L3  what the front ends call: Session (session.py), which Moodle is behind an address (site_check.py,
                               and public_settings.py reads what it offers, login_ways.py names the ways to offer), each way to
                               log in and the logout (login.py, and web_login.py for a login in a browser), courses and sections (courses.py), a sync
-                              (sync.py), how to watch and stop it (run_control.py), one run at a time (run_lock.py),
+                              (sync.py), the command of the user after it (post_sync_command.py), how to watch and stop it (run_control.py), one run at a time (run_lock.py),
                               skipping files of a scan (skipping.py), missing files and outdated copies (archive.py), the
                               errors of Moodle that a front end tells apart (errors.py), and what a folder is that the
                               user chooses in the window (folder_choice.py)
@@ -507,6 +508,10 @@ goes on in the normal browser.
 - **Which errors stop the other files** (`download_service.py`): one that Moodle checks before it looks at the file (token, account, maintenance) does so at once. A missing
   database connection can pass in seconds, so it does so only after three failures in a row. A status 503 without an error of Moodle never does, because a cache or
   firewall can send it for single files in every run, and all files behind them would never arrive.
+- **The command after a sync** (`core/post_sync_command.py`) runs under the lock of the run, after the notifications, and gets the changes of `send_news()`. It raises nothing but Ctrl+C:
+  the caller gets a `CommandResult` and tells the channels about a failure. Its list is a temporary file as standard input, because a pipe would block if the command never
+  reads. `RunControl.start_command()` makes a stop from now on end the command. Output can hold secrets of other programs, so only the log and the window have it, as a
+  warning and not as an error, because Sentry gets errors. The option is in `_PERMISSIONS`: it can only be removed by hand, and who damages the file with that must not get the command back.
 - **External programs** (`external_program.py`) start in a new folder, and their files move to the target folder afterwards. Comparing the target folder before and after would
   not work, because other downloads write there too. Nothing tells a program that hangs from one that works silently, so Moodle-DL reports it and the user
   ends it. A wrong entry in the option fails its links, otherwise they would be stored as downloaded.

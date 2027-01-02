@@ -45,6 +45,7 @@ _PERMISSIONS = (
     'download_all_lesson_pages',
     *map(view_logging_option, VIEW_LOGGING_MODS),
     _OPEN_ATTEMPTS,
+    'post_sync_command',
 )
 
 
@@ -810,6 +811,11 @@ class ConfigHelper:
     def get_external_file_downloaders(self) -> Any:
         # A wrong value is reported for each link it concerns, so that no link counts as downloaded.
         return self.get_option('external_file_downloaders')
+
+    def get_post_sync_command(self) -> Any:
+        "@return: None if there is none. A wrong value is told after the download."
+        command = self.get_option('post_sync_command')
+        return None if isinstance(command, str) and not command.strip() else command
 
     def get_exclude_file_extensions(self) -> list[str]:
         # return a list of lower case file extensions without a dot that should not be downloaded

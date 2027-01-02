@@ -17,7 +17,7 @@ import pytest
 from pytest_httpserver import HTTPServer
 
 from moodle_dl.database import StateRecorder
-from moodle_dl.downloader import external_program
+from moodle_dl.downloader import external_program, program_run
 from moodle_dl.downloader.download_service import DownloadService
 from moodle_dl.downloader.external_program import ExternalProgram, ExternalProgramError, find_command
 from moodle_dl.downloader.task import Task
@@ -400,9 +400,6 @@ def started(tmp_path):
     return tmp_path / 'started'
 
 
-@pytest.mark.skipif(
-    sys.platform == 'win32', reason='Windows does not tell which processes an ended program has started'
-)
 def test_process_that_the_program_leaves_behind_is_ended(tmp_path, program, child):
     run_program(program(child.start_code), tmp_path)
 
@@ -492,13 +489,13 @@ def test_start_of_a_program_is_reported(tmp_path, program, caplog):
 def test_programs_share_the_threads_of_the_pool(tmp_path, program, monkeypatch):
     command = program("save('done')")
     threads = []
-    is_running = external_program._is_running
+    is_running = program_run._is_running
 
     def remember_thread(process):
         threads.append(threading.current_thread())
         return is_running(process)
 
-    monkeypatch.setattr(external_program, '_is_running', remember_thread)
+    monkeypatch.setattr(program_run, '_is_running', remember_thread)
 
     async def run_two(thread_pool):
         return await asyncio.gather(*(run_and_list_files(command, tmp_path, thread_pool) for _ in range(2)))
