@@ -1,10 +1,15 @@
 """Keeps secrets out of every text that is logged or shown."""
 
+import logging
 import re
 from collections.abc import Callable
 from typing import Any
 
 from requests.utils import requote_uri
+
+# For all about a program of the user. Sentry gets nothing of it, because arguments, paths and output can hold secrets
+# of other programs, which censor() does not know.
+PROGRAM_LOG = logging.getLogger('moodle_dl.programs_of_the_user')
 
 CENSORED = '[censored]'
 

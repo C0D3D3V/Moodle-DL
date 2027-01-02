@@ -21,7 +21,7 @@ except ImportError:
 
 from colorama import just_fix_windows_console
 
-from moodle_dl.censoring import censor, censor_nested
+from moodle_dl.censoring import PROGRAM_LOG, censor, censor_nested
 from moodle_dl.cli import (
     ConfigWizard,
     DatabaseManager,
@@ -41,7 +41,6 @@ from moodle_dl.core.run_lock import run_lock
 from moodle_dl.core.session import Session
 from moodle_dl.core.sync import plan_sync, report_failed_run, sync
 from moodle_dl.core.unencrypted_servers import NoServerError, read_unencrypted_server
-from moodle_dl.downloader.program_run import PROGRAM_LOG
 from moodle_dl.error_text import describe_error, describe_error_with_type, describe_traceback, shorten_addresses
 from moodle_dl.logging_setup import (
     add_log_file,

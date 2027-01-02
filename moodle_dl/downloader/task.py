@@ -26,6 +26,7 @@ from yarl import URL
 from yt_dlp.utils import DownloadCancelled
 
 from moodle_dl.bundled_tools import with_paths_of_tools
+from moodle_dl.censoring import PROGRAM_LOG
 from moodle_dl.config import problem_of_yt_dlp_options
 from moodle_dl.downloader.errors import (
     MissingCookiesError,
@@ -37,7 +38,6 @@ from moodle_dl.downloader.existing_folders import reuse_folders_cut_longer
 from moodle_dl.downloader.external_program import ExternalProgram, ProgramResult, find_command
 from moodle_dl.downloader.extractors import add_additional_extractors
 from moodle_dl.downloader.guarded_clients import GuardedYoutubeDL, trace_config_of_guard
-from moodle_dl.downloader.program_run import PROGRAM_LOG
 from moodle_dl.downloader.skippable_wait import SkippableWait
 from moodle_dl.downloader.stored_paths import StoredPaths, is_same_folder
 from moodle_dl.error_text import describe_error_with_type, describe_traceback

@@ -13,13 +13,9 @@ from collections import deque
 from collections.abc import Callable, Iterator
 from typing import IO
 
-from moodle_dl.censoring import censor
+from moodle_dl.censoring import PROGRAM_LOG, censor
 from moodle_dl.downloader.windows_job import WindowsJob
 from moodle_dl.packaged_program import environment_for_other_programs
-
-# For all about a program of the user. Sentry gets nothing of it, because arguments, paths and output can hold secrets
-# of other programs, which censor() does not know.
-PROGRAM_LOG = logging.getLogger('moodle_dl.programs_of_the_user')
 
 _ON_WINDOWS = sys.platform == 'win32'
 _POLL_SECONDS = 0.1

@@ -13,11 +13,11 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
 
-from moodle_dl.censoring import censor
+from moodle_dl.censoring import PROGRAM_LOG, censor
 from moodle_dl.config import ConfigHelper
 from moodle_dl.core.run_control import RunControl
 from moodle_dl.core.session import Session
-from moodle_dl.downloader.program_run import PROGRAM_LOG, ProgramNotStartedError, ProgramRun, split_command
+from moodle_dl.downloader.program_run import ProgramNotStartedError, ProgramRun, split_command
 from moodle_dl.error_text import describe_error, describe_traceback
 from moodle_dl.failures import CommandFailureKind, PostSyncCommandError
 from moodle_dl.types import Course, File
