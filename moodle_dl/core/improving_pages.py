@@ -53,8 +53,8 @@ class ImprovementResult:
     # Locked, write protected or not readable
     failed: int = 0
     missing: int = 0
-    # After a stop
-    left_over: int = 0
+    # After a stop. None if it came before the first page, because then the search was perhaps not finished.
+    left_over: int | None = 0
 
 
 def find_old_pages(session: Session, improvement: Improvement, stop: threading.Event | None = None) -> OldPages:
@@ -99,6 +99,8 @@ def improve_old_pages(
     @raise PathsNotSettledError, UnreadableDatabaseError, sqlite3.Error, OSError: Like find_old_pages()
     """
     pages = find_old_pages(session, improvement, stop)
+    if stop is not None and stop.is_set():
+        return ImprovementResult(left_over=None)
     downloads = Path(PT.absolute_path(session.config.get_download_path()))
     improved = failed = missing = 0
     for done, path in enumerate(pages.old):

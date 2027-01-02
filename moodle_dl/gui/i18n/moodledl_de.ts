@@ -1673,10 +1673,6 @@
         <translation>Ohne Scan bereinigen</translation>
     </message>
     <message>
-        <source>Older versions took the look of these pages from the Ruhr University Bochum and from two public services. They do not get your name or your answers from Moodle-DL, but they see your internet address and when you open a page. A script can also read the page it is in. Cleaning replaces only these parts and can not be undone. Pictures and videos from other websites still load from there. Embedded websites, for example a YouTube video, become a link at the end of the page.</source>
-        <translation>Ältere Versionen haben das Aussehen dieser Seiten von der Ruhr-Universität Bochum und von zwei öffentlichen Diensten geholt. Deinen Namen und deine Antworten bekommen sie von Moodle-DL nicht, aber sie sehen deine Internetadresse und wann du eine Seite öffnest. Ein Skript kann auch die Seite lesen, in der es steht. Das Bereinigen ersetzt nur diese Teile und lässt sich nicht rückgängig machen. Bilder und Videos von anderen Websites laden weiter von dort. Eingebettete Websites, zum Beispiel ein YouTube-Video, werden zu einem Link am Ende der Seite.</translation>
-    </message>
-    <message>
         <source>1 saved page is clean now.</source>
         <translation>1 gespeicherte Seite ist jetzt bereinigt.</translation>
     </message>
@@ -1685,12 +1681,8 @@
         <translation>{} gespeicherte Seiten sind jetzt bereinigt.</translation>
     </message>
     <message>
-        <source>1 page stays as it is, because its beginning or end was changed.</source>
-        <translation>1 Seite bleibt, wie sie ist, weil ihr Anfang oder ihr Ende geändert wurde.</translation>
-    </message>
-    <message>
-        <source>{} pages stay as they are, because their beginning or end was changed.</source>
-        <translation>{} Seiten bleiben, wie sie sind, weil ihr Anfang oder ihr Ende geändert wurde.</translation>
+        <source>Older versions took the look of these pages from the Ruhr University Bochum and from two public services. They do not get your name or your answers from Moodle-DL, but they see your internet address and when you open a page. A script can also read the page it is in. Cleaning replaces only these parts and can not be undone. Pictures and videos from other websites still load from there. Embedded websites and files, for example a YouTube video or a PDF, become links at the end of the page.</source>
+        <translation>Ältere Versionen haben das Aussehen dieser Seiten von der Ruhr-Universität Bochum und von zwei öffentlichen Diensten geholt. Deinen Namen und deine Antworten bekommen sie von Moodle-DL nicht, aber sie sehen deine Internetadresse und wann du eine Seite öffnest. Ein Skript kann auch die Seite lesen, in der es steht. Das Bereinigen ersetzt nur diese Teile und lässt sich nicht rückgängig machen. Bilder und Videos von anderen Websites laden weiter von dort. Eingebettete Websites und Dateien, zum Beispiel ein YouTube-Video oder ein PDF, werden zu Links am Ende der Seite.</translation>
     </message>
     <message>
         <source>1 page could not be changed. Perhaps it is open in another program or write protected. Close it and press &quot;Full scan...&quot; again.</source>
@@ -1711,6 +1703,14 @@
     <message>
         <source>You stopped. {} pages are not clean yet. &quot;Full scan...&quot; offers them again.</source>
         <translation>Du hast abgebrochen. {} Seiten sind noch nicht bereinigt. &quot;Vollständiger Scan...&quot; bietet sie wieder an.</translation>
+    </message>
+    <message>
+        <source>1 page stays as it is, because its beginning or end was changed. It can still load scripts from other servers.</source>
+        <translation>1 Seite bleibt, wie sie ist, weil ihr Anfang oder ihr Ende geändert wurde. Sie kann weiter Skripte von anderen Servern laden.</translation>
+    </message>
+    <message>
+        <source>{} pages stay as they are, because their beginning or end was changed. They can still load scripts from other servers.</source>
+        <translation>{} Seiten bleiben, wie sie sind, weil ihr Anfang oder ihr Ende geändert wurde. Sie können weiter Skripte von anderen Servern laden.</translation>
     </message>
     <message>
         <source>Saved quizzes and lessons: nothing to clean.</source>

@@ -85,8 +85,8 @@ class FullScanDialog(MessageDialog):
             'Older versions took the look of these pages from the Ruhr University Bochum and from two public services.'
             ' They do not get your name or your answers from Moodle-DL, but they see your internet address and when you'
             ' open a page. A script can also read the page it is in. Cleaning replaces only these parts and can not be'
-            ' undone. Pictures and videos from other websites still load from there. Embedded websites, for example a'
-            ' YouTube video, become a link at the end of the page.'
+            ' undone. Pictures and videos from other websites still load from there. Embedded websites and files,'
+            ' for example a YouTube video or a PDF, become links at the end of the page.'
         )
 
     def describe_result(self) -> tuple[str, str]:
@@ -98,11 +98,7 @@ class FullScanDialog(MessageDialog):
                 self.tr('1 saved page is clean now.'),
                 self.tr('{} saved pages are clean now.'),
             ),
-            _count(
-                result.changed,
-                self.tr('1 page stays as it is, because its beginning or end was changed.'),
-                self.tr('{} pages stay as they are, because their beginning or end was changed.'),
-            ),
+            self._describe_changed_pages(result.changed),
             _count(
                 result.failed,
                 self.tr(
@@ -124,14 +120,34 @@ class FullScanDialog(MessageDialog):
         is_all_clean = not (result.changed or result.failed or result.left_over)
         return ' '.join(filter(None, sentences)), 'success' if is_all_clean else 'warning'
 
+    def _describe_changed_pages(self, number: int) -> str:
+        return _count(
+            number,
+            self.tr(
+                '1 page stays as it is, because its beginning or end was changed. It can still load scripts from other'
+                ' servers.'
+            ),
+            self.tr(
+                '{} pages stay as they are, because their beginning or end was changed. They can still load scripts'
+                ' from other servers.'
+            ),
+        )
+
     # -------------------------------------------------------------------
     # Counting
     # -------------------------------------------------------------------
 
-    def _on_counted(self, number: int) -> None:
+    def _on_counted(self, number: int, number_of_changed: int) -> None:
         self._number_of_pages = number
         if number == 0:
-            self._show_note(self.tr('Saved quizzes and lessons: nothing to clean.'))
+            sentences = [
+                self.tr('Saved quizzes and lessons: nothing to clean.'),
+                self._describe_changed_pages(number_of_changed),
+                self.tr('The log has the names.') if number_of_changed else '',
+            ]
+            self._show_note(' '.join(filter(None, sentences)))
+            if number_of_changed:
+                announce(self, self.note.text())
             return
         explanation = _count(
             number,
@@ -232,7 +248,9 @@ class FullScanDialog(MessageDialog):
 
     def _on_cleaned(self, result: ImprovementResult) -> None:
         self._is_cleaning = False
-        self._result = result
+        # After a stop before the first page, only the count of this window knows how many there are.
+        is_number_known = result.left_over is not None
+        self._result = result if is_number_known else ImprovementResult(left_over=self._number_of_pages)
         self.wants_scan = self._is_scan_next and not self._is_stopped
         self._close()
 

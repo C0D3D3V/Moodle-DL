@@ -423,6 +423,26 @@ def test_stop_finishes_the_page_in_work_and_counts_the_others(configured, pages)
     assert improve(configured) == ImprovementResult(improved=1)
 
 
+@pytest.mark.parametrize('pages_before_the_stop', [0, 1])
+def test_stop_during_the_search_changes_nothing_and_names_no_number(configured, pages, pages_before_the_stop):
+    stop = threading.Event()
+    searched = []
+
+    def read_kind(path):
+        searched.append(path)
+        if len(searched) == pages_before_the_stop:
+            stop.set()
+        return read_kind_of_page(path)
+
+    if pages_before_the_stop == 0:
+        stop.set()
+    config, opts = configured
+    result = improve_old_pages(Session(opts, config), replace(QUIZZES_AND_LESSONS, read_kind=read_kind), stop)
+
+    assert result == ImprovementResult(left_over=None)
+    assert [read_kind_of_page(page) for page in pages] == [PageKind.OLD] * 3
+
+
 def test_page_behind_a_link_is_cleaned_in_its_place(tmp_path, configured, pages):
     if sys.platform == 'win32':
         pytest.skip('Links need a right that not every user has')

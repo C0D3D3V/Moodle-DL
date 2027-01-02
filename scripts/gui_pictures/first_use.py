@@ -912,6 +912,11 @@ class _FirstUse:
         if not self.camera.wants('full-scan-without-forums'):
             return
         old_pages = unittest.mock.patch('moodle_dl.gui.workers.find_old_pages', return_value=OldPages(old=[''] * 14))
+        changed_pages = unittest.mock.patch(
+            'moodle_dl.gui.workers.find_old_pages', return_value=OldPages(changed=[''] * 2)
+        )
+        with changed_pages:
+            self.camera.take_dialog(self.page.full_scan_btn.click, 'full-scan-changed-pages', wait_for_the_count)
         with old_pages:
             self.camera.take_dialog(self.page.full_scan_btn.click, 'full-scan-clean', tick)
             with unittest.mock.patch('moodle_dl.gui.workers.improve_old_pages', improve_until_the_stop):

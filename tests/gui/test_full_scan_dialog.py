@@ -218,6 +218,28 @@ def test_stop_finishes_the_page_in_work_and_starts_no_scan(
     assert page.pages_message.level == 'warning'
 
 
+def test_stop_before_the_first_page_names_all_pages(page, old_pages, open_dialog, monkeypatch):
+    may_search = threading.Event()
+    find = improving_pages.find_old_pages
+
+    def wait_and_find(*args):
+        assert may_search.wait(WAIT_MS / 1000)
+        return find(*args)
+
+    def clean_and_stop(dialog):
+        monkeypatch.setattr(improving_pages, 'find_old_pages', wait_and_find)
+        dialog.clean_box.click()
+        dialog.clean_btn.click()
+        dialog.keep_btn.click()
+        may_search.set()
+
+    open_dialog(clean_and_stop)
+
+    assert kinds(old_pages) == OLD
+    assert page.pages_message.text() == ('You stopped. 3 pages are not clean yet. "Full scan..." offers them again.')
+    assert page.pages_message.level == 'warning'
+
+
 def test_pages_that_can_not_be_cleaned_are_counted(page, old_pages, open_dialog):
     old_pages[0].write_bytes(old_pages[0].read_bytes() + b'<p>mine</p>')
     old_pages[1].chmod(stat.S_IREAD)
@@ -228,8 +250,9 @@ def test_pages_that_can_not_be_cleaned_are_counted(page, old_pages, open_dialog)
     old_pages[1].chmod(stat.S_IREAD | stat.S_IWRITE)
 
     assert page.pages_message.text() == (
-        '1 saved page is clean now. 1 page stays as it is, because its beginning or end was changed. 1 page could not'
-        ' be changed. Perhaps it is open in another program or write protected. Close it and press "Full scan..."'
+        '1 saved page is clean now. 1 page stays as it is, because its beginning or end was changed. It can'
+        ' still load scripts from other servers. 1 page could not be changed. Perhaps it is open in another'
+        ' program or write protected. Close it and press "Full scan..."'
         ' again. The log has the names.'
     )
     assert page.pages_message.level == 'warning'
@@ -249,6 +272,39 @@ def test_nothing_to_clean_is_said(page, old_pages, open_dialog):
 
     open_dialog(look)
     assert page.pages_message.isHidden()
+
+
+@pytest.mark.parametrize(
+    ('number', 'sentence'),
+    [
+        (
+            1,
+            '1 page stays as it is, because its beginning or end was changed.'
+            ' It can still load scripts from other servers.',
+        ),
+        (
+            3,
+            '3 pages stay as they are, because their beginning or end was changed.'
+            ' They can still load scripts from other servers.',
+        ),
+    ],
+)
+def test_changed_pages_are_named_if_there_is_nothing_else(old_pages, open_dialog, monkeypatch, number, sentence):
+    read = []
+    monkeypatch.setattr(full_scan, 'announce', lambda _widget, text: read.append(text))
+    for path in old_pages[:number]:
+        path.write_bytes(path.read_bytes() + b'<p>mine</p>')
+    for path in old_pages[number:]:
+        path.unlink()
+
+    def look(dialog):
+        assert dialog.note.text() == (f'Saved quizzes and lessons: nothing to clean. {sentence} The log has the names.')
+        assert read == [dialog.note.text()]
+        assert dialog.clean_btn.isHidden()
+        shot(dialog, 'full-scan-changed-pages')
+        dialog.keep_btn.click()
+
+    open_dialog(look)
 
 
 def test_pages_that_can_not_be_counted_do_not_stop_the_scan(page, open_dialog, extents, monkeypatch):

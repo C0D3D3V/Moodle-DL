@@ -515,10 +515,11 @@ class _OldPagesWorker(AsyncWorker):
 class FindOldPagesWorker(_OldPagesWorker):
     """Counts the pages that can be improved."""
 
-    counted = Signal(int)
+    counted = Signal(int, int)  # emits the number of these, and of those that stay because somebody has changed them
 
     def _work(self) -> None:
-        self.counted.emit(len(find_old_pages(self.session, self.improvement, self._stop).old))
+        pages = find_old_pages(self.session, self.improvement, self._stop)
+        self.counted.emit(len(pages.old), len(pages.changed))
 
 
 class ImproveOldPagesWorker(_OldPagesWorker):
