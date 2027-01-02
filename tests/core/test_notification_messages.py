@@ -27,10 +27,11 @@ from moodle_dl.notifications.discord.discord_formatter import DiscordFormatter
 from moodle_dl.notifications.mail import mail_shooter
 from moodle_dl.notifications.mail.mail_formatter import write_html, write_plain_text
 from moodle_dl.notifications.message import Entry, Group, Link, Message, MessageKind
-from moodle_dl.notifications.message_builder import _ADVICE, _REASONS, _RUN_FAILURES, BUG_TRACKER
+from moodle_dl.notifications.message_builder import _ADVICE, _REASONS, _RUN_FAILURES
 from moodle_dl.notifications.news import State
 from moodle_dl.notifications.readable_text import LONGEST_TEXT
 from moodle_dl.types import Course, File, TaskStatus
+from moodle_dl.version import ISSUES_URL
 from tests.conftest import load_configured
 from tests.contrast import contrast, luminance
 from tests.run_time import check_that_work_grows_with_length
@@ -530,7 +531,7 @@ def test_every_kind_of_failure_has_a_sentence_and_only_commands_that_exist(send)
     commands |= set(re.findall(r'moodle-dl --[\w-]+', login + choice))
 
     assert len(commands) == 4
-    assert BUG_TRACKER not in choice
+    assert ISSUES_URL not in choice
     # parse_args() would also take the start of an option.
     options = {option for action in get_parser()._actions for option in action.option_strings}
     assert {command.split()[1] for command in commands} <= options

@@ -145,6 +145,7 @@ source_modules = [
     "moodle_dl.config_schema",
     "moodle_dl.core",
     "moodle_dl.database",
+    "moodle_dl.database_schema",
     "moodle_dl.downloader",
     "moodle_dl.error_text",
     "moodle_dl.failures",
@@ -193,6 +194,7 @@ layers = [
     config_migrations :
     config_schema :
     database :
+    database_schema :
     downloader :
     error_text :
     failures :
@@ -230,5 +232,5 @@ forbidden_modules = ["PySide6"]
 name = "Front ends reach Moodle, the downloads and the database only through the core"
 type = "forbidden"
 source_modules = ["moodle_dl.cli", "moodle_dl.gui", "moodle_dl.main"]
-forbidden_modules = ["moodle_dl.database", "moodle_dl.downloader", "moodle_dl.moodle"]
+forbidden_modules = ["moodle_dl.database", "moodle_dl.database_schema", "moodle_dl.downloader", "moodle_dl.moodle"]
 allow_indirect_imports = true
