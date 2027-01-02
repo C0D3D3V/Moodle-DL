@@ -18,6 +18,9 @@ class FakeDatabase:
     def get_current_entries(self):
         return self.entries
 
+    def get_planned_moves(self):
+        return []
+
 
 def entry(file_id, saved_to, url='https://e/a', modname='resource', **fields):
     values = {'time_stamp': 1, 'content_filesize': len(SLIDES), 'content_timemodified': MODIFIED, **fields}

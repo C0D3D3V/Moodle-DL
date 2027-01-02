@@ -407,7 +407,7 @@ goes on in the normal browser.
 - **Moves on disk** (`stored_paths.py`): before a file moves, its old and new path are noted in `moves_with_outdated_links`, under the negative id of the entry. The transaction
   that stores the new path and the new name deletes the note. `find_changes()` in `core/sync.py` completes what a killed run left before the scan (`complete_interrupted_moves()`), so nothing is
   guessed from names. If the file is at neither path, the note stays.
-  A file that moves takes no path that another entry still names, also if nothing is there (`is_path_of_other_file()`). It gets a number instead. Otherwise `join_moves()`, which knows moves only as pairs of
+  A file that moves takes no path that another entry still names, also if nothing is there, and none in the note of another killed move (`is_path_of_other_file()`). It gets a number instead. Otherwise `join_moves()`, which knows moves only as pairs of
   paths, would take the moves of both for two moves of one file, and links in saved pages would lead to the wrong file.
   A file that is gone is downloaded again after a move to another section, and a new version always arrives. Only if something tells that the archive can not be reached (`is_out_of_reach()`),
   the file fails and its entry keeps its path: an error on the way to it, a link that leads nowhere, or not one file of the whole archive at its path. This is asked once, before the

@@ -41,6 +41,11 @@ def _stat_if_there(path: str) -> os.stat_result | None:
         return None
 
 
+def _is_link_without_file(entry: File) -> bool:
+    "Without shortcuts, a link that leads to no file has only an entry. Each file of a link gets an extension."
+    return entry.module_modname.startswith('url') and entry.saved_to.endswith('.')
+
+
 @dataclass(frozen=True)
 class PreviousPlace:
     # Saved pages can link to this path, also if the student removed the file.
@@ -76,6 +81,7 @@ class StoredPaths:
         | New on Moodle        | It is there            | It is gone             | It is out of reach      |
         |----------------------|------------------------|------------------------|-------------------------|
         | name of the activity | moves                  | waits quietly          | waits quietly           |
+        | name and section     | moves                  | waits quietly          | waits quietly           |
         | section              | moves                  | is downloaded          | waits with a failure    |
         | name and content     | gets `_old`, new comes | new version comes      | waits with a failure    |
         | content              | gets `_old`, new comes | new version comes      | new version comes       |
@@ -122,7 +128,12 @@ class StoredPaths:
     def _claim_for_new_name(self, old_file: File) -> PreviousPlace:
         if self._has_file_of(old_file):
             return PreviousPlace(old_file.saved_to, old_file.saved_to)
-        return PreviousPlace(has_to_wait=True)
+        return PreviousPlace(has_to_wait=self._has_to_wait_for_new_name(old_file))
+
+    def _has_to_wait_for_new_name(self, old_file: File) -> bool:
+        if self._has_file_of(old_file):
+            return False
+        return not _is_link_without_file(old_file) or self.is_out_of_reach(old_file.saved_to)
 
     def is_out_of_reach(self, path: str) -> bool:
         """
@@ -145,7 +156,11 @@ class StoredPaths:
     @functools.cached_property
     def _is_archive_away(self) -> bool:
         # An entry without a time was stored without a download.
-        paths = [entry.saved_to for entry in self._database.get_current_entries() if entry.time_stamp > 0]
+        paths = [
+            entry.saved_to
+            for entry in self._database.get_current_entries()
+            if entry.time_stamp > 0 and not _is_link_without_file(entry)
+        ]
         return bool(paths) and not any(map(os.path.isfile, paths))
 
     def leave_out_waiting_moves(self, changes: list[Course]) -> list[Course]:
@@ -157,7 +172,7 @@ class StoredPaths:
             waiting = {
                 id(file): file.old_file.saved_to
                 for file in course.files
-                if file.is_move_to_new_name and not self._has_file_of(file.old_file)
+                if file.is_move_to_new_name and self._has_to_wait_for_new_name(file.old_file)
             }
             course.files = [file for file in course.files if id(file) not in waiting]
             if waiting:
@@ -208,12 +223,23 @@ class StoredPaths:
         """
         @return: Whether only another entry still names the path, also if its file is gone. Saved pages link to it
             there, so they would show the wrong file, and moves are stored only as pairs of paths, see join_moves().
+            The new path in the note of a killed move counts too, or a file there could belong to two notes.
         """
         entries = self._get_entries_at(path)
-        return all(entry.file_id != old_file.file_id for entry in entries) and any(
+        if any(entry.file_id == old_file.file_id for entry in entries):
+            return False
+        noted_ids = self._ids_of_planned_moves_to.get(self._place_of(path), set()) - {old_file.file_id}
+        return bool(noted_ids - self._ids_of_moved_entries) or any(
             entry.file_id not in self._ids_of_moved_entries and not entry.deleted and entry.time_stamp > 0
             for entry in entries
         )
+
+    @functools.cached_property
+    def _ids_of_planned_moves_to(self) -> dict[tuple, set[int]]:
+        ids: dict[tuple, set[int]] = {}
+        for move in self._database.get_planned_moves():
+            ids.setdefault(self._place_of(move.new_path), set()).add(move.file_id)
+        return ids
 
     def note_stored_move(self, old_file: File) -> None:
         self._ids_of_moved_entries.add(old_file.file_id)

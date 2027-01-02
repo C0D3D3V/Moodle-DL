@@ -521,6 +521,71 @@ def test_killed_move_to_a_numbered_name_is_known_to_the_next_run(configured, fak
     assert_next_syncs_do_nothing(*configured, fake_moodle)
 
 
+@pytest.mark.parametrize(('first_id', 'second_id'), [(508, 509), (509, 508)])
+def test_two_killed_moves_to_one_name_keep_their_files_apart(
+    configured, fake_moodle, course, workdir, first_id, second_id
+):
+    course.add(508, course.choice, 'One')
+    course.add(509, course.choice, 'Two')
+    sync(*configured)
+    course.rename(first_id, 'Renamed')
+    kill_in_move(workdir)
+    (workdir / 'Linear Algebra' / 'Week 1' / 'Renamed.md').unlink()
+    course.rename(second_id, 'Renamed')
+    kill_in_move(workdir)
+
+    sync(*configured)
+
+    entries = changed_files(StateRecorder(*configured).get_stored_files())
+    assert [entry.module_id for entry in entries if Path(entry.saved_to).is_file()] == [second_id]
+    assert len(files_on_disk(workdir)) == 1
+    assert_next_syncs_do_nothing(*configured, fake_moodle)
+
+
+@pytest.mark.parametrize('has_other_file', [False, True])
+@pytest.mark.parametrize(('name', 'week'), [('Renamed', 'Week 1'), ('Essay', 'Week 2'), ('Renamed', 'Week 2')])
+def test_link_without_a_file_waits_for_nothing(workdir, fake_moodle, course, caplog, has_other_file, name, week):
+    configured = load_configured(workdir, fake_moodle, write_link=False)
+    course.add(501, course.url)
+    if has_other_file:
+        course.add(502, course.resource, 'Slides')
+    sync(*configured)
+    before = files_on_disk(workdir)
+    assert len(before) == has_other_file
+    if (workdir / 'Linear Algebra' / 'Week 1').is_dir() and not has_other_file:
+        (workdir / 'Linear Algebra' / 'Week 1').rmdir()
+    pending_notifications(*configured)
+    caplog.set_level(logging.INFO)
+
+    course.rename(501, name, week)
+    _, failed = sync(*configured)
+
+    assert failed == []
+    assert [file.moved for file in pending_notifications(*configured)] == [True]
+    assert files_on_disk(workdir) == before
+    assert_next_syncs_do_nothing(*configured, fake_moodle)
+    assert 'not at their path' not in caplog.text
+
+
+def test_link_without_a_file_opens_no_folder_in_the_place_of_a_missing_drive(workdir, fake_moodle, course):
+    configured = load_configured(workdir, fake_moodle, write_link=False)
+    course.add(501, course.url)
+    course.add(502, course.resource, 'Slides')
+    sync(*configured)
+    before = files_on_disk(workdir)
+
+    course.rename(501, 'Renamed')
+    with without_folder(workdir / 'Linear Algebra', Path.mkdir):
+        _, failed = sync(*configured)
+        assert failed == []
+        assert list((workdir / 'Linear Algebra').iterdir()) == []
+    sync(*configured)
+
+    assert files_on_disk(workdir) == before
+    assert 'Renamed' in {entry[0] for entry in paths_of_entries(configured)}
+    assert_next_syncs_do_nothing(*configured, fake_moodle)
+
+
 def test_run_that_is_killed_before_the_move_takes_no_file_of_the_student(configured, fake_moodle, course, workdir):
     course.add(508, course.choice)
     sync(*configured)
