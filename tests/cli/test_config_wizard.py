@@ -8,7 +8,8 @@ import readchar
 from moodle_dl import cli
 from moodle_dl.cli.config_wizard import ConfigWizard
 from moodle_dl.cli.prompts import Cutie
-from moodle_dl.config import ConfigHelper, default_options_of_course, own_name_from, view_logging_option
+from moodle_dl.config import ConfigHelper, default_options_of_course, own_name_from
+from moodle_dl.config_schema import view_logging_option
 from moodle_dl.file_naming import NAMING_IN_LISTS
 from moodle_dl.types import OPEN_ATTEMPTS_WARNING, VIEW_LOGGING_MODS, VIEW_LOGGING_WARNING, Course
 from tests.config_on_disk import saved_in

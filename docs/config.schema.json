@@ -375,6 +375,11 @@
       "description": "How many bytes of a file are read at once.",
       "default": 102400
     },
+    "skip_cert_verify": {
+      "type": "boolean",
+      "description": "Does not check the certificate of a server. Dangerous: somebody in the same network can pretend to be your Moodle and get your login.",
+      "default": false
+    },
     "allow_insecure_ssl": {
       "type": "boolean",
       "description": "Allows connections to servers that were not updated for a long time. They are less safe.",
@@ -383,11 +388,6 @@
     "use_all_ciphers": {
       "type": "boolean",
       "description": "Allows all encryption methods, also insecure ones. Only needed if the connection fails with an error about ciphers.",
-      "default": false
-    },
-    "skip_cert_verify": {
-      "type": "boolean",
-      "description": "Does not check the certificate of a server. Dangerous: somebody in the same network can pretend to be your Moodle and get your login.",
       "default": false
     },
     "verbose": {
@@ -771,6 +771,11 @@
     "sentry_dsn": {
       "type": "string",
       "description": "The address (DSN) of your own Sentry project that receives error reports. It looks like `\"https://PUBLIC_KEY@SENTRY_HOST/PROJECT_ID\"`. A report holds the error, the log lines before it and the name of your computer. The tokens and cookies that Moodle-DL knows are censored."
+    },
+    "switched_off_after_damage": {
+      "type": "object",
+      "properties": {},
+      "description": "A note of Moodle-DL, you never have to write it. After a damaged file was replaced, it says what is off now. It switches nothing on. Normally it is missing."
     },
     "$schema": {
       "type": "string",

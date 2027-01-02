@@ -117,7 +117,7 @@ def _forget_unusable_address(config: ConfigHelper) -> None:
         return config.get_property_or('moodle_moved_from') is not None and find_noted_address(config) is None
 
     if is_noted():
-        with config.in_one_write():
+        with config.in_one_write(may_replace_damaged_file=False):
             # Another program can have noted a usable one in the meantime.
             if is_noted():
                 config.remove_property('moodle_moved_from')
@@ -128,7 +128,7 @@ def _finish(session: Session, change: AddressChange) -> None:
     try:
         # The user can have logged in again in the meantime.
         session.load_config()
-        with config.in_one_write():
+        with config.in_one_write(may_replace_damaged_file=False):
             site = config.get_moodle_URL()
             is_still_noted = find_noted_address(config) == change.old
             if not is_still_noted and not is_same_moodle(site, change.old):

@@ -12,6 +12,7 @@
     "login-server-problem": "The Moodle has a problem",
     "login-only-http": "The Moodle does not encrypt",
     "login": "User name and password",
+    "logged-out-with-copy": "Logged out with a damaged file",
     "login-failed": "Wrong password",
     "login-page": "Page of the university",
     "login-provider": "One other service",
@@ -77,6 +78,11 @@
     "scan-stopped": "Scan stopped",
     "waiting-for-the-last-run": "The last run ends",
     "only-moved-files": "Only moved files",
+    "skip-not-saved": "Always skip failed, damaged file",
+    "skip-not-undone": "Undo of a skip failed, file in use",
+    "few-options-switched-off": "One option is off after a damaged file",
+    "options-switched-off": "Many options are off after a damaged file",
+    "logged-out-elsewhere": "Logged out by another program",
     "scan-login-expired": "Login expired, scan",
     "scan-moved": "Moodle has moved",
     "scan-moved-for-now": "Moodle leads elsewhere at the moment",
@@ -104,6 +110,7 @@
     "last-public-course-removed": "The last public course is removed",
     "courses-loading": "Courses are loading",
     "courses-failed": "Courses not loaded",
+    "courses-switched-off": "Many options are off after a damaged file",
     "courses-login-expired": "Login expired, courses",
     "what-to-download": "What to download",
     "seen-by-teachers": "Seen by teachers",
@@ -129,6 +136,8 @@
     "updates-pip": "Updates with pip",
     "settings-end": "End, saved",
     "settings-wrong-server": "A line is no server",
+    "settings-not-saved": "Settings not saved, damaged file",
+    "settings-switched-off": "Options are off after a damaged file",
     "settings-flags": "Started with a flag"
   },
   "notifications": {
@@ -139,7 +148,8 @@
     "notifications-ntfy": "ntfy",
     "notifications-xmpp": "XMPP",
     "notifications-length": "Length of messages",
-    "notifications-empty-fields": "Empty fields"
+    "notifications-empty-fields": "Empty fields",
+    "notifications-switched-off": "Options are off after a damaged file"
   },
   "dialogs": {
     "course-options": "Options of a course",

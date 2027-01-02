@@ -22,6 +22,7 @@ from moodle_dl.moodle.cookie_handler import CookieHandler
 from moodle_dl.moodle.core_handler import CoreHandler
 from moodle_dl.moodle.moodle_service import MoodleService
 from moodle_dl.moodle.request_helper import BadStatusError, RequestHelper
+from moodle_dl.switched_off import KEY_OF_THE_NOTE, SwitchedOff, note_from
 from moodle_dl.types import MoodleURL
 from tests.config_on_disk import edit, saved_in
 from tests.conftest import make_opts, sync
@@ -234,7 +235,12 @@ def test_a_logout_and_a_login_replace_a_damaged_file_without_old_permissions(
 ):
     "The window advises to log out and in again. Nobody can read which permissions are withdrawn in the damaged file."
     attempts = {'original_name': 'One', 'download_open_quiz_attempts': True}
-    edit(path, **PERMISSIONS, options_of_courses={'1': attempts, '2': {'download_open_quiz_attempts': False}})
+    edit(
+        path,
+        download_quizzes=True,
+        **PERMISSIONS,
+        options_of_courses={'1': attempts, '2': {'download_open_quiz_attempts': False}},
+    )
     program = open_program()
     if moment == 'before':
         damage_and_scan(program, path)
@@ -256,8 +262,9 @@ def test_a_logout_and_a_login_replace_a_damaged_file_without_old_permissions(
     assert saved['options_of_courses'] == {'1': {'original_name': 'One'}, '2': {'download_open_quiz_attempts': False}}
     assert saved['telegram'] == SAVED['telegram']
     assert 'skip_cert_verify' in caplog.text
-    assert 'download_open_quiz_attempts of the course 1' in caplog.text
-    assert 'of the course 2' not in caplog.text
+    # It was on for all courses, so the log names no single one.
+    assert 'download_open_quiz_attempts;' in caplog.text
+    assert 'of the course' not in caplog.text
 
 
 @pytest.mark.parametrize('change', LOGIN_CHANGES.values(), ids=LOGIN_CHANGES)
@@ -320,7 +327,8 @@ def test_a_program_that_could_never_read_the_file_replaces_it_and_keeps_a_copy(w
 
     config.set_property('language', 'de')
 
-    assert saved_in(path) == {'language': 'de'}
+    note = note_from(SwitchedOff(copy='config.json.broken'), None)
+    assert saved_in(path) == {'language': 'de', KEY_OF_THE_NOTE: note}
     assert (path.parent / 'config.json.broken').read_bytes() == DAMAGED
 
 

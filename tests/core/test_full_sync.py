@@ -150,9 +150,16 @@ def test_new_names_of_author_discussion_forum_and_section_give_no_second_copy(wo
     changes, _ = full_sync(*configured)
     next_changes, _ = full_sync(*configured)
 
-    assert names_of(changes) == ['1.png']
+    assert sorted((file.content_filename == '1.png', file.moved) for file in changed_files(changes)) == [
+        (False, True),
+        (False, True),
+        (True, False),
+    ]
     assert next_changes == []
-    assert {path for path in workdir.rglob('*') if path.suffix in ('.md', '.pdf')} == before
+    # Only the folder of the forum has its new name.
+    assert {path for path in workdir.rglob('*') if path.suffix in ('.md', '.pdf')} == {
+        Path(str(path).replace('Questions', 'FAQ')) for path in before
+    }
 
 
 def test_forum_that_left_the_course_page_keeps_its_posts(workdir, fake_moodle, configured):

@@ -17,6 +17,7 @@ from werkzeug.serving import make_server
 
 from moodle_dl import censoring
 from moodle_dl.config import ConfigHelper
+from moodle_dl.core.sync import find_changes
 from moodle_dl.database import StateRecorder
 from moodle_dl.downloader.download_service import DownloadService
 from moodle_dl.main import get_parser, post_process_opts
@@ -157,7 +158,7 @@ def load_configured(path: Path, site: FakeMoodle, **options):
 
 def sync(config, opts):
     database = StateRecorder(config, opts)
-    changes = asyncio.run(MoodleService(config, opts).fetch_state(database))
+    changes = asyncio.run(find_changes(MoodleService(config, opts), database))
     downloader = DownloadService(changes, config, opts, database)
     asyncio.run(downloader.run())
     return changes, downloader.get_failed_tasks()
