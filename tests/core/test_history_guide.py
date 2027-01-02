@@ -49,10 +49,9 @@ def git(workdir, tmp_path, monkeypatch):
     monkeypatch.setenv('GIT_CONFIG_GLOBAL', str(tmp_path / 'no settings'))
     monkeypatch.setenv('GIT_CONFIG_NOSYSTEM', '1')
     # An unfinished cleanup of git would still hold files when the folder of the test is deleted.
-    for number, (key, value) in enumerate((('gc.auto', '0'), ('core.quotepath', 'false'))):
-        monkeypatch.setenv(f'GIT_CONFIG_KEY_{number}', key)
-        monkeypatch.setenv(f'GIT_CONFIG_VALUE_{number}', value)
-    monkeypatch.setenv('GIT_CONFIG_COUNT', '2')
+    monkeypatch.setenv('GIT_CONFIG_COUNT', '1')
+    monkeypatch.setenv('GIT_CONFIG_KEY_0', 'gc.auto')
+    monkeypatch.setenv('GIT_CONFIG_VALUE_0', '0')
 
     def run(*arguments, folder='moodle-history'):
         result = subprocess.run(
@@ -130,12 +129,10 @@ def test_script_of_the_guide_leaves_out_videos_big_files_and_files_of_moodle_dl(
 
 
 def test_script_of_the_guide_leaves_the_repository_of_the_user_alone(workdir, session_with_history, git):
-    course, notes = workdir / 'Algebra', workdir / 'my-private-notes'
-    for folder in (course, notes):
-        folder.mkdir()
-        (folder / 'a.txt').write_text('x')
+    course = workdir / 'Algebra'
+    course.mkdir()
+    (course / 'a.txt').write_text('x')
     git('init', folder='.')
-    (workdir / '.git' / 'info' / 'exclude').write_text('my-private-notes/')
     (workdir / '.gitignore').write_text('!config.json*\n!Cookies.txt\n')
     git('add', 'Algebra', folder='.')
     before = {path: path.read_bytes() for path in (workdir / '.git').rglob('*') if path.is_file()}
@@ -178,24 +175,101 @@ def test_script_of_the_guide_saves_the_other_files_if_some_can_not_be_saved(work
     assert 'Exercise/a.txt' not in names_in_the_history(git)
 
 
-def test_commands_of_the_guide_give_an_old_version_back_although_commits_are_signed(
-    workdir, session_with_history, git, tmp_path
-):
-    (tmp_path / 'no settings').write_text('[commit]\n\tgpgsign = true\n[gpg]\n\tprogram = no-such-program\n')
-    course, moved = workdir / 'Algebra', workdir / 'Week 2'
-    for folder in (course, moved):
+@pytest.mark.skipif(sys.platform == 'win32', reason='There chmod does not lock a folder')
+def test_script_of_the_guide_fails_if_a_folder_can_not_be_read(workdir, session_with_history, git):
+    course, locked = workdir / 'Algebra', workdir / 'Locked'
+    for folder in (course, locked):
         folder.mkdir()
+        (folder / 'a.txt').write_text('x')
+    locked.chmod(0)
+    is_locked = not os.access(locked, os.R_OK)
+
+    result = save_history(workdir)
+    locked.chmod(0o700)
+
+    assert (result != 0) == is_locked
+    assert 'Algebra/a.txt' in names_in_the_history(git)
+
+
+@pytest.fixture
+def unhelpful_settings(git, tmp_path, monkeypatch):
+    "Each of them would leave out files, change them or stop the commit."
+    home = tmp_path / 'home'
+    hooks = home / 'template' / 'hooks'
+    hooks.mkdir(parents=True)
+    hook = hooks / 'pre-commit'
+    hook.write_text('#!/bin/sh\nexit 1\n', newline='\n')
+    hook.chmod(0o700)
+    (home / 'ignored').write_text('*.pdf\n')
+    (home / 'attributes').write_text('* text=auto\n')
+    (home / '.gitconfig').write_text(
+        f"""
+[core]
+    autocrlf = true
+    excludesFile = {(home / 'ignored').as_posix()}
+    attributesFile = {(home / 'attributes').as_posix()}
+    hooksPath = {hooks.as_posix()}
+[init]
+    templateDir = {(home / 'template').as_posix()}
+[commit]
+    gpgsign = true
+[gpg]
+    program = no-such-program
+"""
+    )
+    monkeypatch.delenv('GIT_CONFIG_GLOBAL')
+    monkeypatch.setenv('HOME', str(home))
+
+
+@pytest.mark.usefixtures('unhelpful_settings')
+def test_no_setting_of_the_user_changes_what_the_script_saves(workdir, session_with_history, git):
+    course = workdir / 'Algebra'
+    course.mkdir()
+    (workdir / '.gitignore').write_text('Algebra/\n')
+    (workdir / '.gitattributes').write_text('* text=auto\n')
+    (course / '.gitignore').write_text('*\n')
+    (course / 'notes.pdf').write_bytes(b'one\r\ntwo\r\n')
+
+    assert save_history(workdir) == 0
+
+    assert names_in_the_history(git) == {'Algebra/.gitignore', 'Algebra/notes.pdf'}
+    assert git('cat-file', '-s', 'HEAD:Algebra/notes.pdf').strip() == '10'
+
+
+@pytest.mark.usefixtures('unhelpful_settings')
+def test_commands_of_the_guide_give_an_old_version_of_a_moved_file_back(workdir, session_with_history, git):
+    old_folder, new_folder = workdir / 'Übung' / 'Week 1', workdir / 'Übung' / 'Week 2'
+    old_folder.mkdir(parents=True)
     for content in (b'first\r\n', b'second\r\n'):
-        (course / 'slides.pdf').write_bytes(content)
+        (old_folder / 'ü b.pdf').write_bytes(content)
         assert save_history(workdir) == 0
-    (course / 'slides.pdf').rename(moved / 'slides.pdf')
+    old_folder.rename(new_folder)
     assert save_history(workdir) == 0
 
     _, log, checkout = (shlex.split(line) for line in block_of_the_guide('cd moodle-history').splitlines())
-    commits = git(*log[1:-2], '--format=%H', '--', 'Week 2/slides.pdf')
-    first = commits.split()[-1]
-    git(*(first if word == 'COMMIT' else word for word in checkout[1:]))
+    first_version = git(*log[1:-1], 'Übung/Week 2/ü b.pdf').split('commit ')[-1].splitlines()
+    commit, path = first_version[0], first_version[-1].split('\t')[-1]
+    git(*(commit if word == 'COMMIT' else word for word in checkout[1:-1]), path)
 
-    assert (workdir / 'moodle-history' / 'Algebra' / 'slides.pdf').read_bytes() == b'first\r\n'
+    assert path == 'Übung/Week 1/ü b.pdf'
+    assert (workdir / 'moodle-history' / path).read_bytes() == b'first\r\n'
     assert save_history(workdir) == 0
-    assert (moved / 'slides.pdf').read_bytes() == b'second\r\n'
+    assert (new_folder / 'ü b.pdf').read_bytes() == b'second\r\n'
+
+
+def test_folder_that_is_left_out_later_goes_out_of_the_history(workdir, session_with_history, git):
+    notes = workdir / 'My notes'
+    notes.mkdir()
+    (notes / 'a.txt').write_text('x')
+    assert save_history(workdir) == 0
+    (line, command) = re.search(r"`(echo '/My notes/')`.*?`git (rm [^`]*)`", GUIDE.read_text('utf-8'), re.S).groups()
+    script = workdir / 'save-history.sh'
+    text = script.read_text('utf-8').replace("echo '!/*/'\n", f"echo '!/*/'\n{line}\n")
+    script.write_text(text, encoding='utf-8', newline='\n')
+
+    git(*shlex.split(command))
+    (notes / 'a.txt').write_text('private')
+    assert save_history(workdir) == 0
+
+    assert git('ls-files') == ''
+    assert 'private' not in git('log', '--all', '-p')

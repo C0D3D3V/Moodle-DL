@@ -67,27 +67,36 @@ Deleted files stay in the history too.
    #!/bin/sh
    set -e
    [ -f save-history.sh ] || { echo 'Run save-history.sh in the folder in which it lies.' >&2; exit 1; }
-   git init --quiet moodle-history
+   history=moodle-history/.git
+   # Your own settings of git do not count here.
+   unset XDG_CONFIG_HOME GIT_CONFIG_GLOBAL
+   export HOME="$PWD/$history" GIT_CONFIG_NOSYSTEM=1
+   git init --quiet --template= moodle-history
+   mkdir -p $history/info
+   echo '* -text -filter -ident !working-tree-encoding' > $history/info/attributes
+   result=0
+   # Folders with a git repository of their own, files above 50 MB, and videos
+   find . ! -name . -name .git -prune -print -o -type f \( -size +50000k -o -iname '*.mp4' -o -iname '*.mkv' -o -iname '*.webm' \
+     -o -iname '*.mov' -o -iname '*.mp3' -o -iname '*.m4a' \) -print > $history/found || result=$?
    {
      # Only files in folders count. Those directly in the download folder belong to Moodle-DL.
      echo '/*'
      echo '!/*/'
-     # What a repository of your own leaves out stays out here too.
-     [ ! -f .git/info/exclude ] || { cat .git/info/exclude; echo; }
      printf '%s\n' 'config.json*' 'Cookies.txt' 'moodle_state*' 'MoodleDL.log*' 'responses.log' 'running.lock' '.moodle-dl-*/' '*.part'
-     # Folders with a git repository of their own, files above 50 MB, and videos
-     find . ! -name . -name .git -prune -print -o -type f \( -size +50000k -o -iname '*.mp4' -o -iname '*.mkv' -o -iname '*.webm' \
-       -o -iname '*.mov' -o -iname '*.mp3' -o -iname '*.m4a' \) -print | sed -e 's/[][*?\\]/\\&/g' -e 's/^\.//' -e 's/\/\.git$/\//'
-   } > moodle-history/.git/info/exclude
-   export GIT_DIR=moodle-history/.git GIT_WORK_TREE=.
+     sed -e 's/[][*?\\]/\\&/g' -e 's/^\.//' -e 's/\/\.git$/\//' $history/found
+   } > $history/info/exclude
+   export GIT_DIR=$history GIT_WORK_TREE=.
    git config user.name Moodle-DL
    git config user.email moodle-dl@localhost
-   git config commit.gpgsign false
    git config core.autocrlf false
    git config core.longpaths true
-   result=0
-   git add --all --ignore-errors -- . ':(exclude,glob)*' ':(exclude,glob)**/config.json*' ':(exclude,glob)**/Cookies.txt' || result=$?
+   git config core.quotepath false
+   # Unlike `git add --all`, this list does not leave out what a .gitignore names.
+   git ls-files -z --others --modified --exclude-from=$history/info/exclude > $history/changed
+   [ ! -s $history/changed ] ||
+     GIT_LITERAL_PATHSPECS=1 git add --force --ignore-errors --pathspec-from-file=$history/changed --pathspec-file-nul || result=$?
    git diff --cached --quiet || git commit --quiet -m "Moodle $(date '+%Y-%m-%d %H:%M')"
+   [ $result = 0 ] || echo 'Not all files could be saved, see above.' >&2
    exit $result
    ```
 
@@ -100,25 +109,32 @@ The history is in the new folder `moodle-history`. There you see the versions of
 
 ```sh
 cd moodle-history
-git log --follow -- "Algebra/slides.pdf"
-git checkout COMMIT -- "Algebra/slides.pdf"
+git log --follow --name-status -- "Algebra/Week 2/slides.pdf"
+git checkout COMMIT -- "Algebra/Week 1/slides.pdf"
 ```
 
-The old version is then in `moodle-history/Algebra`. Your download folder stays as it is.
+Below each version stands the path that the file had then, after an `R` the old and the new one. Use the last path of the version that you want for `git checkout`,
+because Moodle-DL moves files when their activity is renamed. A version with `D` only deleted the file, so take the one before.
+If a file was moved and changed at the same time, the list can end there. `git log --name-status` shows all files, also the old name.
+
+The old version is then in `moodle-history`, under the path that it had. Your download folder stays as it is.
 
 Good to know:
 
-- A git repository that you already have in the download folder, or above it, stays as it is.
+- A git repository that you already have in the download folder, or above it, stays as it is. Add `moodle-history/` to its `.gitignore`.
+- Your own settings of git do not count for the script, and no `.gitignore` either. It needs git 2.26 or newer.
 - The script saves all folders in the download folder, also your own. To leave one out, add a line such as `echo '/My notes/'` below `echo '!/*/'`.
+  If it was saved before, also run `git rm -r --cached --quiet "My notes"` in `moodle-history`. What is saved already stays in the history.
 - It leaves out your login, the database, cookies and logs, and also videos and files above 50 MB. A file of a course with such a name, for example
   `config.json`, is left out too. A file that was in the history before stays in it when it grows above 50 MB.
 - **Do not upload the history to a public place.** The files belong to your teachers.
 - The `_old` copies cost nothing in the history. If you do not need them any more, `moodle-dl --delete-old-files` deletes them.
-- If a folder has a git repository of its own, its files are not saved.
-- If a file can not be read, all others are saved, and the command counts as failed.
+- If a folder has a git repository of its own, new files in it are not saved. Of a symbolic link, only the link is saved.
+- If a file or folder can not be read, all others are saved, and the command counts as failed.
 - If git was ended in the middle and then says `index.lock: File exists`, make sure that no git runs, and delete `moodle-history/.git/index.lock`.
-- In Docker, the path of the script is `/files/save-history.sh`. The image has git.
-- On Windows, the script runs in our automatic tests, but nobody has tried these steps by hand yet.
+- In Docker, the path of the script is `/files/save-history.sh`. The image has git. The history then belongs to the user of the container. If git outside
+  says "dubious ownership", enter the command that it names.
+- On Windows, the script runs in our automatic tests, but nobody has tried these steps by hand yet. The same goes for macOS, for Docker and for the backup with restic.
 
 ## A backup with restic
 
