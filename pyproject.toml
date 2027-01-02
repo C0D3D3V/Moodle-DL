@@ -144,6 +144,7 @@ source_modules = [
     "moodle_dl.config_schema",
     "moodle_dl.core",
     "moodle_dl.database",
+    "moodle_dl.database_copy",
     "moodle_dl.database_schema",
     "moodle_dl.downloader",
     "moodle_dl.error_text",
@@ -195,6 +196,7 @@ layers = [
     config_migrations :
     config_schema :
     database :
+    database_copy :
     database_schema :
     downloader :
     error_text :

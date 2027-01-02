@@ -32,6 +32,8 @@ from moodle_dl.sqlite_transaction import transaction
 from tests.conftest import changed_files, load_configured, sync
 from tests.fake_moodle import moodle_error, resource_module, section
 from tests.moved_moodle import many_names, parse
+from tests.old_databases import interrupt_after_commit
+from tests.waiting import LIMIT_SECONDS
 
 HTTP, HTTPS = 'http://moodle.uni.example:{http_port}', 'https://moodle.uni.example:{https_port}'
 NEW = 'http://learn.uni.example:{http_port}'
@@ -212,7 +214,8 @@ def follow(workdir, old, new, **changes):
 
 
 def copies(workdir):
-    return sorted(workdir.glob('moodle_state.before_move*'))
+    "Also an unfinished one"
+    return sorted(path for path in workdir.glob('moodle_state.*') if not path.name.startswith('moodle_state.db'))
 
 
 def rows(path):
@@ -811,8 +814,11 @@ DIES = """
     if moment == 'during the copy':
         os.rename = die
     elif moment == 'before the change':
-        make_copy = moved_database._copy_database
-        moved_database._copy_database = lambda path: (make_copy(path), die())
+        make_copy = moved_database.copy_before_change
+        def die_after_copy(*args):
+            with make_copy(*args):
+                die()
+        moved_database.copy_before_change = die_after_copy
     elif moment == 'during the change':
         class Connection(sqlite3.Connection):
             def commit(self):
@@ -849,7 +855,8 @@ def test_a_run_that_is_killed_changes_everything_or_nothing(workdir, renamed, mo
     fill(new)
     configure(workdir, new, moodle_moved_from=old.base_url)
 
-    killed = subprocess.run([sys.executable, '-c', textwrap.dedent(DIES), moment, str(workdir)], check=False)
+    command = [sys.executable, '-c', textwrap.dedent(DIES), moment, str(workdir)]
+    killed = subprocess.run(command, check=False, timeout=LIMIT_SECONDS)
 
     assert killed.returncode == 9
     shutil.copytree(workdir, workdir / 'look')
@@ -858,7 +865,38 @@ def test_a_run_that_is_killed_changes_everything_or_nothing(workdir, renamed, mo
     assert json.loads((workdir / 'config.json').read_text(encoding='utf-8'))['token']
     follow(workdir, old, new)
     check_that_nothing_is_new(workdir, new)
-    assert all(rows(copy) == before for copy in copies(workdir))
+    made = copies(workdir)
+    # A second day has a name of its own.
+    assert made and not any(copy.stem.endswith('_2') for copy in made)
+    assert all(rows(copy) == before for copy in made)
+
+
+def test_an_interrupt_in_the_commit_of_a_move_leaves_the_copy(workdir, renamed, monkeypatch):
+    old, new = renamed
+    sync(*configure(workdir, old))
+    path = workdir / 'moodle_state.db'
+    before = rows(path)
+
+    with monkeypatch.context() as patch:
+        interrupt_after_commit(patch, path)
+        with pytest.raises(KeyboardInterrupt):
+            change_address(str(path), AddressChange(parse(old.base_url), parse(new.base_url)))
+
+    assert rows(path) != before
+    [copy] = copies(workdir)
+    assert rows(copy) == before
+
+
+@pytest.mark.skipif(sys.platform == 'win32', reason='Windows has no such rights')
+def test_the_copy_of_a_move_has_the_rights_of_the_database(workdir, renamed):
+    old, new = renamed
+    sync(*configure(workdir, old))
+    (workdir / 'moodle_state.db').chmod(0o640)
+
+    follow(workdir, old, new)
+
+    [copy] = copies(workdir)
+    assert copy.stat().st_mode & 0o777 == 0o640
 
 
 def lock(path):

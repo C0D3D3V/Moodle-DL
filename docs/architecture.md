@@ -29,6 +29,7 @@ moodle_dl/
   http_connections.py     L0  HttpConnections: the connections of one run, which stay open between its asynchronous requests
   blocking_call.py        L0  waits for a blocking request to Moodle, and leaves it alone if the scan is stopped
   database.py             L1  StateRecorder: reads and writes the entries of moodle_state.db (SQLite)
+  database_copy.py        L0  a copy of moodle_state.db beside it, before its structure or its addresses change
   database_schema.py      L0  the tables of moodle_state.db and the steps from an older version to the current one
   file_comparison.py      L1  which files of a course are the same, changed, moved or new
   names_of_activities.py  L1  which activities have a folder, and which paths contain a former name of an activity
@@ -402,6 +403,10 @@ goes on in the normal browser.
   id, and an old entry that nothing matches is not reported as deleted, because Moodle most likely still has the file.
 - The version of the database is the number of `STEPS` in `database_schema.py`. A new version needs one function and its entry there. All steps and
   the indexes are one transaction, so an end in the middle changes nothing. If all is there, opening writes nothing.
+- Before the steps, `database_copy.py` saves a copy (`moodle_state.before_update_to_<version of Moodle-DL>.db`) if any table has an entry. A new step needs
+  nothing for it. It is made under the lock of the transaction, so nobody writes in between and two programs make one. Without the copy
+  nothing is updated. If the update has failed for sure, the copy is removed again. After a killed or interrupted one it stays, and
+  the next start finds the same content and uses it. The program never deletes a copy after its update.
 - What a new step may do stands at `STEPS`. An older Moodle-DL goes on with a newer database as
   long as it finds all tables and columns that it knows. If one is missing, it writes nothing and says that a newer Moodle-DL made the database.
 - A step looks before it acts, because releases up to 2.3.13 could end in the middle of an update and leave half of it behind. Since version 4
