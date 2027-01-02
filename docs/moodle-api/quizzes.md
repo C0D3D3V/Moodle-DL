@@ -268,6 +268,7 @@ What the review has (tried on 4.5.17 and 5.3.2):
 
 - `html` of a question has the feedback, the right answer and the marks only if the review options of the quiz allow it now. `additionaldata` has the overall
   feedback under the same condition.
+- A description has no number up to Moodle 4.1, and since 4.2 its `questionnumber` is "i" (`mod/quiz/classes/external.php`). After such an update its pictures arrive once more in the folder `question i`.
 - **`grade` is always there, also if the teacher hides the marks.** Do not show it.
 - After each question come scripts of the page, and a hidden field has the `sesskey`. Both are left out.
 - The feedback to a gap of `qtype_multianswer` is in the attribute `data-content` (4.5) or `data-bs-content` (5.3) of the sign beside it. Where the student dragged a word, a picture or a marker to is only
