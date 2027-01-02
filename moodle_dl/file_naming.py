@@ -83,7 +83,8 @@ class FileNaming:
 
     def _to_folder_name(self, name: str) -> str:
         folder_name = self.to_valid_name(name, is_file=False)
-        # Windows creates a folder without the dots at the end of its name, and then finds no file in the one with them.
+        # Without the prefix for long paths, Windows creates a folder without the dots at the end of its name, and then
+        # finds no file in the one with them.
         return folder_name.rstrip('.') if sys.platform == 'win32' else folder_name
 
     def sanitize_path(self, path: str):
