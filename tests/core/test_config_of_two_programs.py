@@ -22,6 +22,7 @@ from moodle_dl.moodle.cookie_handler import CookieHandler
 from moodle_dl.moodle.core_handler import CoreHandler
 from moodle_dl.moodle.moodle_service import MoodleService
 from moodle_dl.moodle.request_helper import BadStatusError, RequestHelper
+from moodle_dl.switched_off import KEY_OF_THE_NOTE, SwitchedOff, note_from
 from moodle_dl.types import MoodleURL
 from tests.config_on_disk import edit, saved_in
 from tests.conftest import make_opts, sync
@@ -320,7 +321,8 @@ def test_a_program_that_could_never_read_the_file_replaces_it_and_keeps_a_copy(w
 
     config.set_property('language', 'de')
 
-    assert saved_in(path) == {'language': 'de'}
+    note = note_from(SwitchedOff(copy='config.json.broken'))
+    assert saved_in(path) == {'language': 'de', KEY_OF_THE_NOTE: note}
     assert (path.parent / 'config.json.broken').read_bytes() == DAMAGED
 
 
