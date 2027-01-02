@@ -6,6 +6,7 @@ import os
 import signal
 import sys
 import threading
+from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
@@ -18,7 +19,6 @@ from moodle_dl.core.post_sync_command import (
     will_run_after_a_download,
 )
 from moodle_dl.core.run_control import RunControl, RunPhase
-from moodle_dl.core.run_lock import RunLockedError, run_lock
 from moodle_dl.core.session import Session
 from moodle_dl.core.sync import sync
 from moodle_dl.failures import CommandFailureKind, LoginNeededError, PostSyncCommandError
@@ -240,23 +240,28 @@ def test_run_without_downloading_files_starts_no_command(workdir, one_file, scri
     assert script.calls == []
 
 
-def test_command_runs_after_the_news_and_with_the_lock(workdir, one_file, script):
-    calls_at_the_news, is_locked = [], []
-    config, opts = load_configured(workdir, one_file, post_sync_command=script.write())
-    session = Session(opts, config)
+def test_command_runs_after_the_news(workdir, one_file, script):
+    calls_at_the_news = []
 
-    def look(phase):
-        if phase is RunPhase.RUNNING_COMMAND:
-            try:
-                with run_lock(session):
-                    pass
-            except RunLockedError:
-                is_locked.append(True)
+    run_sync(workdir, one_file, script.write(), Channel(lambda: calls_at_the_news.append(len(script.calls))))
 
-    with run_lock(session):
-        sync(session, RunControl(look), [Channel(lambda: calls_at_the_news.append(len(script.calls)))])
+    assert (calls_at_the_news, len(script.calls)) == ([0], 1)
 
-    assert (calls_at_the_news, is_locked, len(script.calls)) == ([0], [True], 1)
+
+def test_no_other_run_can_start_while_the_command_runs(workdir, one_file, script):
+    code = f"""
+from pathlib import Path
+sys.path.insert(0, {str(Path(__file__).parents[2])!r})
+from moodle_dl.file_lock import FileLock
+sys.exit(0 if not FileLock(Path('running.lock')).try_acquire() else 7)
+"""
+    write_config(workdir, one_file, post_sync_command=script.write(code))
+
+    result = run_cli('--path', str(workdir), '--verbose')
+
+    output = result.stdout + result.stderr
+    assert result.returncode == 0, output
+    assert 'The command my backup.py has run' in output
 
 
 def test_command_runs_although_a_download_failed(workdir, one_file, script):

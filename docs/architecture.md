@@ -188,7 +188,7 @@ and after that `gui/start_error.py` shows it.
    one failure stands for all. A moved file only changes its place on disk. Every finished task is saved to
    the database. The placeholder of a hidden post that an older version saved becomes an old version of the post, once that is saved. At the end, addresses in saved HTML and Markdown files are pointed to the downloaded copies
    (`local_links.py`).
-4. `send_news()` sends the changes and the failed tasks to the channels; `main.py` releases the lock. The changes count as sent
+4. `send_news()` sends the changes and the failed tasks to the channels, and `run_post_sync_command()` starts the command of the user, if there is one; `main.py` releases the lock. The changes count as sent
    as soon as one remote channel worked, so that a broken channel never makes the others repeat a message. A retry per channel needs the state
    per channel in the database.
 
@@ -321,7 +321,7 @@ the next start corrects the rest or asks again. The schema stays, so older versi
 - `delete_old_files()` and `forget_files()` do nothing before the user has answered. After "Not now" with few files, only old files in this folder can be deleted. The window also looks before it opens "Missing files" and "Outdated copies".
 
 A `RunControl` reports the phases of a run and can stop it from any thread. A stop during the scan raises `RunStoppedError`,
-which is no failure. During the download it skips what is not complete, and the user still hears about what has arrived.
+which is no failure. During the download it skips what is not complete, and the user still hears about what has arrived. During the command of the user it ends only the command.
 A scan ends at once while it waits for Moodle, else after the current step (comparing, writing to the database). The cookies are the exception: they are
 written to a file, so a stop waits until they are fetched, for several minutes if Moodle does not answer then.
 The answer to a request that logs a view is still remembered if it comes within three seconds, so that the next scan does not ask again.
