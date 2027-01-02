@@ -156,7 +156,10 @@ class History:
             case 'edit':
                 file.write_bytes(file.read_bytes() + b' and my notes')
             case 'shorten':
-                file.write_bytes(b''.join(MARK.findall(file.read_bytes())))
+                marks = MARK.findall(file.read_bytes())
+                file.write_bytes(b''.join(marks))
+                # It looks like a part of a download. If a file of the student is at its new place, it is saved again.
+                self.marks_with_copies.update(mark.decode() for mark in marks)
             case 'delete':
                 self.deleted.update(mark.decode() for mark in MARK.findall(file.read_bytes()))
                 file.unlink()
