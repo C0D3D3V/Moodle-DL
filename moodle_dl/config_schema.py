@@ -682,7 +682,7 @@ OTHERS = OptionGroup(
             # switched_off.py reads it. A newer version can write more into it.
             Fields((), has_foreign_keys=True),
             'A note of Moodle-DL, you never have to write it. After a [damaged file](#if-configjson-cannot-be-read) was'
-            ' replaced, it says what is off now. It switches nothing on.',
+            ' replaced, it says what is off now. It switches nothing on. Normally it is missing.',
             default_in_words='written by Moodle-DL',
             since='2.4.0',
         ),
@@ -714,7 +714,10 @@ RUN_OPTIONS = tuple(option for option in CONFIG.options if option.has_flag)
 
 
 def keys_of_permissions(options: Fields, *risks: Risk) -> tuple[str, ...]:
-    "@param risks: Without one, all options that need a permission"
+    """
+    @param risks: Without one, all options that need a permission
+    @return: Sorted by risk, then as in the schema. The log names them in this order.
+    """
     return tuple(
         option.key
         for risk in Risk

@@ -19,6 +19,7 @@ from moodle_dl.config_schema import (
     FORMER_KEYS,
     KEY_OF_AN_OLD_WIZARD,
     RUN_OPTIONS,
+    SEEN_BY_TEACHERS,
     keys_of_permissions,
     view_logging_option,
 )
@@ -316,16 +317,17 @@ def test_each_run_option_has_its_flag():
     assert {f'--{option.key.replace("_", "-")}' for option in RUN_OPTIONS} <= flags
 
 
-def test_options_that_teachers_can_notice_say_so():
-    keys = ['download_submissions', 'download_lessons', *map(view_logging_option, VIEW_LOGGING_MODS)]
+def test_each_option_that_teachers_can_notice_needs_a_permission():
+    for option in SEEN_BY_TEACHERS.options:
+        assert option.needs_permission is Risk.SEEN_BY_TEACHERS, option.key
 
-    for key in keys:
-        assert VIEW_LOGGING_WARNING in CONFIG[key].text
-    assert 'Teachers then also see views' in CONFIG['download_all_lesson_pages'].text
-    for options in (CONFIG, COURSE_OPTIONS):
-        assert 'Moodle can hand it in' in options['download_open_quiz_attempts'].text
-    assert 'Dangerous' in CONFIG['send_token_unencrypted_to'].text
-    assert 'Dangerous' in CONFIG['skip_cert_verify'].text
+
+def test_an_option_of_a_course_has_the_marks_of_the_one_for_all_courses():
+    for option in COURSE_OPTIONS.options:
+        if option.key in CONFIG:
+            for_all = CONFIG[option.key]
+            assert option.needs_permission is for_all.needs_permission, option.key
+            assert option.only_with == for_all.only_with, option.key
 
 
 WARNINGS = {
@@ -357,12 +359,15 @@ def test_an_option_that_needs_another_one_says_so():
 
 @pytest.mark.parametrize('key', keys_of_permissions(COURSE_OPTIONS))
 def test_a_permission_for_one_course_is_withdrawn_after_a_damage(key):
-    settings = {'download_quizzes': True, 'options_of_courses': {'5': {key: True, 'excluded_sections': [1]}}}
+    only_with = COURSE_OPTIONS[key].only_with
+    others = {only_with: True} if only_with else {}
+    settings = {**others, 'options_of_courses': {'5': {key: True, 'excluded_sections': [1]}}}
 
     kept = without_permissions(settings)
 
-    assert kept == {'download_quizzes': True, 'options_of_courses': {'5': {'excluded_sections': [1]}}}
-    assert name_keys_of(read_note(note_losses(kept, settings, copy=''))) == [f'{key} of the course 5']
+    assert kept.pop(only_with, True)
+    assert kept == {'options_of_courses': {'5': {'excluded_sections': [1]}}}
+    assert name_keys_of(read_note(note_losses({}, settings, copy=''))) == [f'{key} of the course 5']
 
 
 def test_the_default_server_of_ntfy_stays():

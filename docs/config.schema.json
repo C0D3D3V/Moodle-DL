@@ -775,7 +775,7 @@
     "switched_off_after_damage": {
       "type": "object",
       "properties": {},
-      "description": "A note of Moodle-DL, you never have to write it. After a damaged file was replaced, it says what is off now. It switches nothing on."
+      "description": "A note of Moodle-DL, you never have to write it. After a damaged file was replaced, it says what is off now. It switches nothing on. Normally it is missing."
     },
     "$schema": {
       "type": "string",

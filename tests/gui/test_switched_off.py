@@ -454,6 +454,7 @@ def test_a_new_permission_of_a_course_is_named_with_the_courses(start, monkeypat
 
     main_window = start({'options': ['download_lessons'], 'courses': {'download_submissions': [303, 999]}})
 
+    shot(main_window, 'option-of-courses-switched-off')
     message = main_window.download_page.switched_off_message
     assert 'teachers see it: Lessons, Submissions (My databases, course 999).' in message.text()
     assert message.options_btn.isVisible()

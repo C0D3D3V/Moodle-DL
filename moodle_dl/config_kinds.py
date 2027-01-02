@@ -211,7 +211,7 @@ class MapOf(Kind):
 
 
 class Risk(Enum):
-    "Why an option needs the permission of the user. Messages name the options in this order."
+    "Why an option needs the permission of the user"
 
     SEEN_BY_TEACHERS = auto()
     # Moodle can hand in an attempt.

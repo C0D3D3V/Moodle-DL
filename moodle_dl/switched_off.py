@@ -38,7 +38,8 @@ class SwitchedOff:
 
     @property
     def views(self) -> tuple[str, ...]:
-        return tuple(key for key in self.options if key in keys_of_permissions(CONFIG, Risk.SEEN_BY_TEACHERS))
+        views = keys_of_permissions(CONFIG, Risk.SEEN_BY_TEACHERS)
+        return tuple(key for key in self.options if key in views)
 
     @property
     def views_of_courses(self) -> dict[str, tuple[int, ...]]:
@@ -47,7 +48,8 @@ class SwitchedOff:
 
     @property
     def weaker_checks(self) -> tuple[str, ...]:
-        return tuple(key for key in self.options if key in keys_of_permissions(CONFIG, Risk.WEAKER_CHECK))
+        checks = keys_of_permissions(CONFIG, Risk.WEAKER_CHECK)
+        return tuple(key for key in self.options if key in checks)
 
     @property
     def has_open_attempts_of_all_courses(self) -> bool:
@@ -116,12 +118,15 @@ def note_losses(settings: Mapping[str, Any], known_settings: Mapping[str, Any], 
     """
     noted = read_note(known_settings) or SwitchedOff()
     lost = _find_what_had_an_effect(known_settings)
+    options = tuple(key for key in _switches() if key in (*noted.options, *lost.options))
     joined = SwitchedOff(
-        options=tuple(key for key in _switches() if key in (*noted.options, *lost.options)),
+        options=options,
         courses=_without_empty(
             {
                 key: (*noted.courses.get(key, ()), *lost.courses.get(key, ()))
                 for key in keys_of_permissions(COURSE_OPTIONS)
+                # Off for all courses says enough.
+                if key not in options
             }
         ),
         servers=tuple(dict.fromkeys((*noted.servers, *lost.servers))),
@@ -153,8 +158,8 @@ def name_keys_of(switched_off: SwitchedOff) -> list[str]:
 def note_from(switched_off: SwitchedOff, old_note: Any) -> dict[str, Any]:
     "@param old_note: What a newer version has written into it stays."
     old_note = old_note if isinstance(old_note, dict) else {}
-    known_of_courses = keys_of_permissions(COURSE_OPTIONS)
-    newer_options = [key for key in _list_in(old_note, 'options') if isinstance(key, str) and key not in _switches()]
+    known, known_of_courses = _switches(), keys_of_permissions(COURSE_OPTIONS)
+    newer_options = [key for key in _list_in(old_note, 'options') if isinstance(key, str) and key not in known]
     newer_courses = {key: ids for key, ids in _object_in(old_note, 'courses').items() if key not in known_of_courses}
     return {
         **old_note,
@@ -191,11 +196,7 @@ def _leave_out_what_is_on(switched_off: SwitchedOff, settings: Mapping[str, Any]
 
 
 def _find_what_had_an_effect(settings: Mapping[str, Any]) -> SwitchedOff:
-    options = tuple(
-        key
-        for key in _switches()
-        if _is_on(settings, key) and (not CONFIG[key].only_with or _is_on(settings, CONFIG[key].only_with))
-    )
+    options = tuple(key for key in _switches() if _is_on(settings, key) and _has_an_effect_somewhere(settings, key))
     saved_servers = _list_in(settings, SERVERS)
     servers = _read_servers(saved_servers)
     return SwitchedOff(
@@ -209,6 +210,16 @@ def _find_what_had_an_effect(settings: Mapping[str, Any]) -> SwitchedOff:
         ),
         # One unreadable entry makes the whole list count for nothing.
         servers=tuple(dict.fromkeys(servers)) if len(servers) == len(saved_servers) else (),
+    )
+
+
+def _has_an_effect_somewhere(settings: Mapping[str, Any], key: str) -> bool:
+    only_with = CONFIG[key].only_with
+    if not only_with or _is_on(settings, only_with):
+        return True
+    return only_with in COURSE_OPTIONS and any(
+        isinstance(its_options, dict) and its_options.get(only_with) is True and key not in its_options
+        for its_options in _object_in(settings, 'options_of_courses').values()
     )
 
 

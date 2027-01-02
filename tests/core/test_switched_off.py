@@ -444,6 +444,42 @@ def test_a_switch_of_the_course_counts_for_the_option_that_needs_it(open_program
         assert config.get_switched_off().courses == {OPEN_ATTEMPTS: named}
 
 
+@pytest.mark.parametrize(
+    ('courses', 'is_named'),
+    [
+        ({'5': {'download_quizzes': True}}, True),
+        ({'5': {'download_quizzes': True, OPEN_ATTEMPTS: False}}, False),
+        ({'5': {'download_quizzes': False}, '6': {}}, False),
+    ],
+)
+def test_an_option_for_all_courses_counts_if_one_course_switches_on_what_it_needs(
+    open_program, path, monkeypatch, courses, is_named
+):
+    quizzes = Option('download_quizzes', Switch(), 'A text')
+    monkeypatch.setattr(switched_off, 'COURSE_OPTIONS', Fields((*COURSE_OPTIONS.options, quizzes)))
+    edit(path, download_quizzes=False, download_open_quiz_attempts=True, options_of_courses=courses)
+    config = open_program()
+    path.write_bytes(DAMAGED)
+
+    save_twice(config)
+
+    assert config.get_switched_off().has_open_attempts_of_all_courses is is_named
+
+
+def test_what_is_off_for_all_courses_is_not_named_for_one_too(open_program, path):
+    edit(path, download_open_quiz_attempts=True)
+    config = open_program()
+    path.write_bytes(DAMAGED)
+    save_twice(config)
+    config.update_options_of_course(1, {OPEN_ATTEMPTS: True})
+    path.write_bytes(DAMAGED + b' ')
+
+    save_twice(config)
+
+    assert config.get_switched_off().has_open_attempts_of_all_courses
+    assert config.get_switched_off().courses == {}
+
+
 def test_a_course_without_a_possible_number_is_not_noted(open_program, path):
     options = {'download_open_quiz_attempts': True}
     edit(path, options_of_courses={'0': options, '1': options, '9' * 30: options})
