@@ -407,6 +407,10 @@ msgid "No space left for Moodle-DL"
 msgstr "Kein Platz mehr für Moodle-DL"
 
 #: moodle_dl/notifications/message_builder.py
+msgid "Nobody is logged in any more, so Moodle-DL finds no new files. Your files stay."
+msgstr "Niemand ist mehr angemeldet, daher findet Moodle-DL keine neuen Dateien. Deine Dateien bleiben."
+
+#: moodle_dl/notifications/message_builder.py
 msgid "Not all videos of the activity could be downloaded. Moodle-DL opens it only once, because teachers see each view."
 msgstr ""
 "Nicht alle Videos der Aktivität konnten heruntergeladen werden. Moodle-DL öffnet sie nur einmal, weil Lehrende jeden "
@@ -494,10 +498,6 @@ msgstr "Gesendet von Moodle-DL auf deinem Computer. Moodle-DL ist ein unabhängi
 #: moodle_dl/moodle/event_pages.py
 msgid "September"
 msgstr "September"
-
-#: moodle_dl/notifications/message_builder.py
-msgid "Somebody has logged out on this computer, so Moodle-DL finds no new files. Your files stay."
-msgstr "Jemand hat sich auf diesem Computer abgemeldet, daher findet Moodle-DL keine neuen Dateien. Deine Dateien bleiben."
 
 #: moodle_dl/moodle/event_pages.py
 #, python-brace-format
