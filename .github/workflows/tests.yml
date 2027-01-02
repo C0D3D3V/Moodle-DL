@@ -55,7 +55,7 @@ jobs:
         run: |
           netsh int ipv4 set dynamicport tcp start=10000 num=55536
           "TMPDIR=$env:RUNNER_TEMP" >> $env:GITHUB_ENV
-      - run: uv run pytest -p no:pytest-qt -m "not gui" ${{ env.TEST_WORKERS }} --cov=moodle_dl --cov-report=term --cov-report=xml
+      - run: uv run pytest -p no:pytest-qt -m "not gui" ${{ env.TEST_WORKERS }} --cov=moodle_dl --cov-report=term --cov-report=xml --durations=15
         env:
           # sysmon measures the same with much less overhead, but Python 3.11 lacks it.
           COVERAGE_CORE: ${{ startsWith(matrix.python, '3.11') && 'ctrace' || 'sysmon' }}
