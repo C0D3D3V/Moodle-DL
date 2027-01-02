@@ -4,6 +4,7 @@ import asyncio
 import gc
 import logging
 import re
+import socket
 import socketserver
 import threading
 import warnings
@@ -12,7 +13,7 @@ from pathlib import Path
 
 import pytest
 from pytest_httpserver import HTTPServer
-from werkzeug import Response
+from werkzeug import Request, Response
 from werkzeug.utils import redirect
 
 from moodle_dl.database import StateRecorder
@@ -38,22 +39,27 @@ def add_courses_with_files(site: FakeMoodle, courses: int = 12, files: int = 3) 
         site.add_course(course_id, f'Course {course_id}', [section(course_id * 10, 'Week 1', modules)])
 
 
+def connection_of(request: Request) -> socket.socket:
+    "Do not use the port of the client instead: a new connection can get the port of a closed one."
+    return request.environ['werkzeug.socket']
+
+
 @pytest.fixture
-def ports(monkeypatch) -> dict[str, set[int]]:
-    "The client ports of the connections, by the script that was requested."
-    ports = {'server.php': set(), 'pluginfile.php': set()}
+def connections(monkeypatch) -> dict[str, set[socket.socket]]:
+    "By the script that was requested"
+    connections = {'server.php': set(), 'pluginfile.php': set()}
     handle = FakeMoodle.handle
 
-    def remember_port(site, request):
+    def remember_connection(site, request):
         script = 'pluginfile.php' if 'pluginfile.php' in request.path else 'server.php'
-        ports[script].add(request.environ['REMOTE_PORT'])
+        connections[script].add(connection_of(request))
         return handle(site, request)
 
-    monkeypatch.setattr(FakeMoodle, 'handle', remember_port)
-    return ports
+    monkeypatch.setattr(FakeMoodle, 'handle', remember_connection)
+    return connections
 
 
-def test_a_sync_needs_one_connection_for_each_slot(workdir, fake_moodle, ports):
+def test_a_sync_needs_one_connection_for_each_slot(workdir, fake_moodle, connections):
     add_courses_with_files(fake_moodle)
     config, opts = load_configured(workdir, fake_moodle)
     opts.max_parallel_api_calls = 4
@@ -64,8 +70,8 @@ def test_a_sync_needs_one_connection_for_each_slot(workdir, fake_moodle, ports):
     assert failed == []
     assert len(fake_moodle.downloads) == 36
     blocking_calls = 2
-    assert len(ports['server.php']) <= 4 + blocking_calls
-    assert len(ports['pluginfile.php']) <= 2
+    assert len(connections['server.php']) <= 4 + blocking_calls
+    assert len(connections['pluginfile.php']) <= 2
 
 
 @pytest.fixture
@@ -143,9 +149,9 @@ def answer_with_the_file_before(monkeypatch, contents: dict[str, bytes]) -> list
 
     def answer(request):
         requested.append(request.path)
-        port = request.environ['REMOTE_PORT']
-        path = last_paths.get(port, request.path)
-        last_paths[port] = request.path
+        connection = connection_of(request)
+        path = last_paths.get(connection, request.path)
+        last_paths[connection] = request.path
         return Response(contents[path], content_type='application/pdf')
 
     monkeypatch.setattr(FakeMoodle, '_handle_file', lambda _site, request: answer(request))
@@ -179,9 +185,9 @@ def test_a_redirect_that_belongs_to_another_file_is_noticed(workdir, fake_moodle
 
     def redirect_like_the_request_before(_site, request):
         name = '/' + request.path.rpartition('/')[2]
-        port = request.environ['REMOTE_PORT']
-        redirected_name = last_names.get(port, name)
-        last_names[port] = name
+        connection = connection_of(request)
+        redirected_name = last_names.get(connection, name)
+        last_names[connection] = name
         return redirect(storage.url_for(redirected_name))
 
     monkeypatch.setattr(FakeMoodle, '_handle_file', redirect_like_the_request_before)
@@ -230,10 +236,10 @@ def test_a_file_whose_size_moodle_lists_wrongly_arrives_after_one_more_request(w
 
 
 def test_each_linked_file_is_loaded_on_a_connection_of_its_own(workdir, fake_moodle):
-    ports = []
+    connections = []
 
     def answer(request):
-        ports.append(request.environ['REMOTE_PORT'])
+        connections.append(connection_of(request))
         return Response(PDF, content_type='application/pdf')
 
     with HTTPServer(host='127.0.0.1', port=0) as site:
@@ -249,7 +255,7 @@ def test_each_linked_file_is_loaded_on_a_connection_of_its_own(workdir, fake_moo
 
     assert failed == []
     # HEAD and GET for each
-    assert len(ports) == len(set(ports)) == 16
+    assert len(connections) == len(set(connections)) == 16
 
 
 # The second content would pass for an answer itself.
@@ -439,7 +445,7 @@ def test_two_syncs_in_two_threads_do_not_disturb_each_other(tmp_path, fake_moodl
 
 @pytest.mark.parametrize('other_option', [None, 'allow_insecure_ssl', 'use_all_ciphers'])
 def test_a_self_signed_certificate_is_accepted_on_kept_connections_only_with_the_option(
-    workdir, https_moodle, ports, leaks, other_option
+    workdir, https_moodle, connections, leaks, other_option
 ):
     add_courses_with_files(https_moodle)
     # With these two values, the first call is an asynchronous one.
@@ -455,7 +461,7 @@ def test_a_self_signed_certificate_is_accepted_on_kept_connections_only_with_the
 
     assert failed == []
     assert len(https_moodle.downloads) == 36
-    assert len(ports['pluginfile.php']) <= opts.max_parallel_downloads
+    assert len(connections['pluginfile.php']) <= opts.max_parallel_downloads
     assert leaks() == []
 
 
