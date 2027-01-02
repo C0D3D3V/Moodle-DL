@@ -1297,6 +1297,7 @@ class Task:
         done_tries = 0
         can_continue_on_fail = False
         first_headers = {}
+        is_surely_this_file = False
         file_obj = None
         headers = self.RQ_HEADER.copy()
         with Timer() as watch:
@@ -1346,6 +1347,9 @@ class Task:
                                 )
                             if total_bytes_received == 0:
                                 first_headers = resp.headers
+                                is_surely_this_file = (
+                                    not session.used_kept_connection or content_length == self._listed_size
+                                )
                             elif not self._continues_same_file(first_headers, resp.headers):
                                 raise ContentRangeError(f"[{self.task_id}] Server continued with another file")
 
@@ -1386,6 +1390,14 @@ class Task:
 
                     except (aiohttp.ClientError, OSError, ValueError, ContentRangeError, MoodleErrorAnswer) as err:
                         is_error_answer = isinstance(err, MoodleErrorAnswer)
+                        if (
+                            total_bytes_received > 0
+                            and not is_surely_this_file
+                            and not isinstance(err, (MoodleErrorAnswer, OtherSizeError))
+                        ):
+                            session.needs_new_connection = True
+                            reason = describe_error_with_type(err)
+                            err = OtherSizeError(f'[{self.task_id}] Maybe another file: {reason}')
                         is_final_error = (
                             is_error_answer and (not err.can_pass_in_seconds or self._is_moodle_overloaded())
                         ) or (
