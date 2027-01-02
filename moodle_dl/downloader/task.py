@@ -37,7 +37,15 @@ from moodle_dl.downloader.existing_folders import reuse_folders_cut_longer
 from moodle_dl.downloader.external_program import ExternalProgram, ProgramResult, find_command
 from moodle_dl.downloader.extractors import add_additional_extractors
 from moodle_dl.downloader.guarded_clients import GuardedYoutubeDL, trace_config_of_guard
+from moodle_dl.downloader.shortcuts import (
+    TEXT_EXTENSION,
+    build_shortcut,
+    build_text_of_address,
+    extensions_for,
+    is_shortcut_to,
+)
 from moodle_dl.downloader.skippable_wait import SkippableWait
+from moodle_dl.downloader.storage_folder import OutsideStorageFolderError, check_is_in_storage_folder
 from moodle_dl.downloader.stored_paths import StoredPaths, is_same_folder
 from moodle_dl.error_text import describe_error_with_type, describe_traceback
 from moodle_dl.http_connections import HttpConnections, HttpSession
@@ -69,7 +77,6 @@ from moodle_dl.types import (
     TaskStatus,
 )
 from moodle_dl.utils import (
-    LINK_TEMPLATES,
     MoodleDLCookieJar,
     Timer,
     convert_to_aiohttp_cookie_jar,
@@ -207,25 +214,26 @@ class Task:
         if course.overwrite_name_with is not None:
             course_name = course.overwrite_name_with
 
+        course_path = str(Path(storage_path) / course.naming.folder_of_course(course_name, course.id))
         return reuse_folders_cut_longer(
             storage_path,
-            cls._gen_path_from_names(storage_path, course_name, course, file),
+            cls._gen_path_from_names(course_path, course, file),
             course.naming,
             names_cleaned_twice=[course_name, *file.content_filepath.split('/')],
         )
 
     @staticmethod
-    def _gen_path_from_names(storage_path: str, course_name: str, course: Course, file: File) -> str:
+    def _gen_path_from_names(course_path: str, course: Course, file: File) -> str:
         # TODO: Move this out of the downloader
         # if a flat path is requested
         if not course.create_directory_structure:
-            return course.naming.flat_path_of_file(storage_path, course_name, file.content_filepath)
+            return course.naming.flat_path_of_file(course_path, file.content_filepath)
 
         if has_own_folder(file):
             return course.naming.path_of_file_in_module(
-                storage_path, course_name, file.section_path, file.module_name, file.content_filepath
+                course_path, file.section_path, file.module_name, file.content_filepath
             )
-        return course.naming.path_of_file(storage_path, course_name, file.section_path, file.content_filepath)
+        return course.naming.path_of_file(course_path, file.section_path, file.content_filepath)
 
     def add_token_to_url(self, url: str) -> str:
         """
@@ -244,6 +252,7 @@ class Task:
         Rename target_path if necessary to a unused filename and touch the target_path
         @return: Path to the touched target file
         """
+        check_is_in_storage_folder(target_path, self.opts.download_path)
         target_path = self._find_unused_path(target_path)
         PT.touch_file(target_path)
         self._created_files.add(target_path)
@@ -465,6 +474,12 @@ class Task:
         rel_pos = final_filename.find(self.destination)
         if rel_pos >= 0:
             final_filename = final_filename[rel_pos:]
+        try:
+            check_is_in_storage_folder(os.path.abspath(final_filename), os.path.abspath(self.opts.download_path))
+        except OutsideStorageFolderError:
+            if not self.opts.yt_dlp_options.keys() & {'outtmpl', 'paths'}:
+                raise
+            logging.info('[%d] yt_dlp_options lead out of the download folder, to %r', self.task_id, final_filename)
         self.file.saved_to = final_filename
 
     def is_blocked_for_yt_dlp(self, url: str):
@@ -578,10 +593,10 @@ class Task:
             filename_template = '%(title).180B (%(id).32B).%(ext)s'
         else:
             filename_template = (
-                self.course.naming.truncate(self.filename, is_file=True, max_length=90)
+                self.course.naming.truncate(self.filename, is_file=True, max_length=90).replace('%', '%%')
                 + ' - %(title).90B (%(id).32B).%(ext)s'
             )
-        output_template = str(Path(self.destination) / filename_template)
+        output_template = str(Path(self.destination.replace('%', '%%')) / filename_template)
 
         ydl_opts = {
             'logger': self.YtLogger(self),
@@ -606,6 +621,7 @@ class Task:
             self._page_guard(sends_cookies_to=lambda url: ydl.cookiejar.get_cookie_header(url) is not None),
             check_skip=self._end_skipped_video,
             before_first_request=before_first_request,
+            finished_template=output_template,
         )
         add_additional_extractors(ydl)
 
@@ -754,6 +770,7 @@ class Task:
         "Move the file on disk and store its new path. After an error, the file is still at its old path."
         old_path = self._previous.current_path
         wanted_path = str(Path(self.destination) / self._name_after_move(old_path))
+        check_is_in_storage_folder(wanted_path, self.opts.download_path)
         if self._previous.is_shared or self._is_at_its_place(old_path, wanted_path):
             self.file.saved_to = old_path
             self.report_success()
@@ -835,11 +852,10 @@ class Task:
     def _find_shortcut_beside(self, old_path: str, link_type: str) -> str | None:
         "Another link can have the same name, so the shortcut must lead to the address of this one."
         name = re.compile(re.escape(self._old_name_on_moodle()) + r'(_\d{2,})?\.' + link_type)
-        template_line = next(line for line in LINK_TEMPLATES[link_type].splitlines() if '%(url)s' in line)
-        address_line = template_line % {'url': self.file.content_fileurl}
         for path in sorted(Path(old_path).parent.iterdir()):
             if name.fullmatch(path.name) and path.is_file() and not self._stored_paths.is_stored(str(path)):
-                if address_line in path.read_text(encoding='utf-8', errors='replace').splitlines():
+                text = path.read_text(encoding='utf-8', errors='replace')
+                if is_shortcut_to(text, link_type, self.file.content_fileurl):
                     return str(path)
         return None
 
@@ -905,7 +921,9 @@ class Task:
         logging.debug('[%d] Downloading URL directly', self.task_id)
 
         # Generate file name for external file
-        new_name, new_extension = os.path.splitext(infos.guessed_file_name)
+        new_name, new_extension = os.path.splitext(
+            self.course.naming.to_valid_name_of_linked_file(infos.guessed_file_name)
+        )
         if new_extension == '' or infos.is_html:
             new_extension = '.html'
 
@@ -948,19 +966,23 @@ class Task:
         return not in_whitelist or in_blacklist
 
     async def create_shortcut(self):
-        "Create a Shortcut to a URL"
+        "Create a shortcut of each wanted kind, or a text with the address if it can have none"
         logging.debug('[%d] Creating a shortcut', self.task_id)
         self._remove_created_file(self.file.saved_to)
-        for link_type, should_write in self.opts.write_links.items():
-            if should_write:
-                self.set_path(True, link_type)
-                async with aiofiles.open(
-                    self.file.saved_to, 'w+', encoding='utf-8', newline='\r\n' if link_type == 'url' else '\n'
-                ) as shortcut:
-                    template_vars = {'url': self.file.content_fileurl}
-                    if link_type == 'desktop':
-                        template_vars['filename'] = self.file.saved_to[: -(len(link_type) + 1)]
-                    await shortcut.write(LINK_TEMPLATES[link_type] % template_vars)
+        address = self.file.content_fileurl
+        for extension in extensions_for(address, self.opts.write_links):
+            self.set_path(True, extension)
+            if extension == TEXT_EXTENSION:
+                logging.info(
+                    '[%d] The address of %r is saved as a text, because a double click on it could open nothing'
+                    ' or a program',
+                    self.task_id,
+                    self.filename,
+                )
+                text = build_text_of_address(address)
+            else:
+                text = build_shortcut(extension, address, self.file.saved_to.removesuffix(f'.{extension}'))
+            await self._write_text_unchanged(text.replace('\n', '\r\n') if extension == 'url' else text)
 
     def set_path(self, ignore_attributes: bool = False, force_file_extension=None):
         """Set the path where a file should be created. The file type is used to set the needed file extension.
@@ -1121,6 +1143,7 @@ class Task:
     async def real_run(self) -> None:
         try:
             logging.debug('[%d] Starting Task: %s', self.task_id, self)
+            check_is_in_storage_folder(self.destination, self.opts.download_path)
             if self._previous.has_to_wait:
                 raise FileNotFoundError(
                     f'{self.file.old_file.saved_to} can not be found now, so the file waits. Is its drive connected?'
