@@ -115,6 +115,22 @@ def test_wrong_place_can_be_forgotten(open_options, path_folder, workdir, is_ins
         assert page.window().focusWidget() is hint.guide_btn
 
 
+def test_the_answer_stays_if_this_press_has_replaced_a_damaged_file(open_options, path_folder, workdir):
+    install_ffmpeg(path_folder)
+    page = open_options(
+        download_linked_files=True, download_submissions=True, yt_dlp_options={'ffmpeg_location': str(workdir / 'gone')}
+    )
+    (workdir / 'config.json').write_bytes(b'{"token": "a-token",,}')
+
+    page.ffmpeg_hint.forget_btn.click()
+    page.ffmpeg_hint.forget_btn.click()
+    let_qt_finish()
+
+    assert not page.opt_submissions.isChecked()
+    assert page.ffmpeg_hint.isVisible()
+    assert page.ffmpeg_hint.level == 'success'
+
+
 def test_failed_save_is_shown_in_the_hint(open_options, path_folder, workdir, monkeypatch):
     page = open_options(download_linked_files=True, yt_dlp_options={'ffmpeg_location': str(workdir / 'gone')})
 

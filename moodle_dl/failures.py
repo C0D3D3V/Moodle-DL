@@ -34,6 +34,7 @@ from moodle_dl.moodle.error_answers import (
 )
 from moodle_dl.moodle.login_guard import (
     FileElsewhereError,
+    LoggedOutError,
     LoginNeededError,
     MovedMoodleError,
     UnencryptedFileError,
@@ -178,6 +179,8 @@ _KINDS_OF_REFUSED_LOGINS = {
 
 class RunFailureKind(Enum):
     LOGIN = auto()
+    # config.json has no token.
+    LOGGED_OUT = auto()
     # The Moodle leads to another server, or away from encryption. Both need a new login.
     MOVED = auto()
     # The server says that it is not for good.
@@ -306,6 +309,8 @@ def classify_failed_run(error: BaseException) -> RunFailureKind:
     error = _error_of_database(error)
     if isinstance(error, ExpiredLoginError):
         return kinds.LOGIN
+    if isinstance(error, LoggedOutError):
+        return kinds.LOGGED_OUT
     if isinstance(error, MovedMoodleError):
         return kinds.MOVED_FOR_NOW if error.is_temporary else kinds.MOVED
     if isinstance(error, UnencryptedMoodleError):

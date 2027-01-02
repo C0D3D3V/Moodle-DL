@@ -4,6 +4,7 @@ import logging
 import pytest
 
 from moodle_dl.config import ConfigHelper
+from moodle_dl.switched_off import KEY_OF_THE_NOTE, SwitchedOff, note_from
 from tests.conftest import make_opts
 
 FLAT_TELEGRAM = {'telegram_token': '1:fake', 'telegram_chatid': '42', 'telegram_send_error_reports': False}
@@ -113,7 +114,8 @@ def test_saving_over_an_unreadable_file_keeps_a_copy(workdir):
         config.set_property('token', 'new')
         config.set_property('userid', 7)
 
-    assert saved_config(workdir) == {'token': 'new', 'userid': 7}
+    note = note_from(SwitchedOff(copy='config.json.broken2'), None)
+    assert saved_config(workdir) == {'token': 'new', 'userid': 7, KEY_OF_THE_NOTE: note}
     assert (workdir / 'config.json.broken').read_text(encoding='utf-8') == '{"token": "old",'
     assert (workdir / 'config.json.broken2').read_text(encoding='utf-8') == '{"token": "older",'
 

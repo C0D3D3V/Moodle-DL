@@ -82,9 +82,9 @@ class TokenLogin(QWidget):
         self.status.show_text(text, 'error')
         self._focus(self.token_input if is_token_wrong else self.login_btn)
 
-    def show_failed_save(self, details: str) -> None:
+    def show_failed_save(self, error: OSError) -> None:
         self.show_running(False)
-        self.status.show_failed_save(details)
+        self.status.show_failed_save(error)
         self._focus(self.login_btn)
 
     def _focus(self, control: QWidget) -> None:

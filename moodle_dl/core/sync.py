@@ -21,7 +21,7 @@ from moodle_dl.downloader.task import Task
 from moodle_dl.error_text import describe_error
 from moodle_dl.moodle.always_skip import find_always_skipped_files
 from moodle_dl.moodle.error_answers import REFUSED_ACCESS, UNKNOWN_TOKEN, MoodleErrorAnswer
-from moodle_dl.moodle.login_guard import LoginNeededError, RefusedFileError, RefusedRedirectError
+from moodle_dl.moodle.login_guard import LoggedOutError, LoginNeededError, RefusedFileError, RefusedRedirectError
 from moodle_dl.moodle.moodle_service import MoodleService, ScannedCourses
 from moodle_dl.moodle.request_helper import RequestRejectedError
 from moodle_dl.moodle.saved_placeholders import replace_saved_placeholders
@@ -121,7 +121,11 @@ async def find_needed_login(
     led_away = [task for task in with_token if _is_led_away(task.status.error)]
     if not refused and not led_away:
         return None, failed_downloads
-    if with_token[0].opts.token != session.config.get_token():
+    try:
+        saved_token = session.config.get_token()
+    except LoggedOutError as error:
+        return error, _without(failed_downloads, refused + led_away)
+    if with_token[0].opts.token != saved_token:
         # The user has logged in again during the download, and it went on with the old token.
         return None, _without(failed_downloads, refused + led_away)
     try:

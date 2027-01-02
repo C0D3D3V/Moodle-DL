@@ -133,6 +133,11 @@ _ADVICE = {
 # Title, what happened, what to do
 _RUN_FAILURES = {
     RunFailureKind.LOGIN: (N_('Moodle-DL needs you to log in again'), _LOGIN_IS_REFUSED, _LOG_IN_AGAIN),
+    RunFailureKind.LOGGED_OUT: (
+        N_('Moodle-DL is logged out'),
+        N_('Nobody is logged in any more, so Moodle-DL finds no new files. Your files stay.'),
+        N_('Open Moodle-DL and log in, or run {command}.'),
+    ),
     RunFailureKind.MOVED: (
         N_('Your Moodle has probably moved'),
         N_(

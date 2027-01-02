@@ -2,6 +2,8 @@
 
 import ast
 import hashlib
+import importlib
+import inspect
 import itertools
 import json
 import os
@@ -181,6 +183,37 @@ def test_the_list_has_every_state_of_the_way_through_the_program(all_states):
     assert len(given_to_the_camera) > 30
     assert given_to_the_camera - all_states == set()
     assert all_states - all_texts == set()
+
+
+def calls_by_name(path: Path) -> list[ast.Call]:
+    "Those whose arguments can be counted"
+    return [
+        call
+        for call in ast.walk(ast.parse(path.read_text(encoding='utf-8')))
+        if isinstance(call, ast.Call)
+        and isinstance(call.func, ast.Name)
+        and not any(isinstance(argument, ast.Starred) for argument in call.args)
+        and all(keyword.arg is not None for keyword in call.keywords)
+    ]
+
+
+@pytest.mark.parametrize('name', ['first_use', 'mails'])
+def test_the_way_calls_the_program_with_the_arguments_that_it_needs(make_page_pictures, name):
+    "Nobody runs the whole way in the gate, so a new field without a value in the scripts would be found much later."
+    module = importlib.import_module(f'gui_pictures.{name}')
+    checked, wrong = 0, []
+    for call in calls_by_name(SCRIPTS / 'gui_pictures' / f'{name}.py'):
+        called = getattr(module, call.func.id, None)
+        if not getattr(called, '__module__', '').startswith('moodle_dl'):
+            continue
+        try:
+            inspect.signature(called).bind(*call.args, **{keyword.arg: None for keyword in call.keywords})
+            checked += 1
+        except TypeError as error:
+            wrong.append(f'{name}.py, line {call.lineno}: {call.func.id}(): {error}')
+
+    assert wrong == []
+    assert checked > 5
 
 
 def run_page_pictures(*names: str) -> subprocess.CompletedProcess:

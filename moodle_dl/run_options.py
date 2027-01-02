@@ -84,15 +84,18 @@ def withdraw_saved_connection_options(opts: MoodleDlOpts) -> None:
         setattr(opts, name, opts.command_line_options.get(name, RUN_OPTION_DEFAULTS[name]))
 
 
+def flag_of(option: str) -> str:
+    return f'--{option.replace("_", "-")}'
+
+
 def format_command_line_flags(opts: MoodleDlOpts) -> list[str]:
     "Return the flags in effect as the user would type them."
     flags = []
     for name, value in sorted(opts.command_line_options.items()):
-        flag = name.replace('_', '-')
         if isinstance(value, bool):
-            flags.append(f'--{flag}' if value else f'--no-{flag}')
+            flags.append(flag_of(name if value else f'no_{name}'))
         else:
-            flags.append(f'--{flag} {value}')
+            flags.append(f'{flag_of(name)} {value}')
     return flags + format_flags_for_unencrypted_servers(opts.send_token_unencrypted_to)
 
 

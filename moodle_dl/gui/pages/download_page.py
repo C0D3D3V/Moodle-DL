@@ -9,13 +9,14 @@ from PySide6.QtWidgets import QApplication, QHBoxLayout, QMenu, QPushButton, QSt
 
 from moodle_dl.bundled_tools import is_ffmpeg_missing
 from moodle_dl.config import ConfigHelper
-from moodle_dl.core.errors import LoginNeededError
+from moodle_dl.core.errors import LoggedOutError, LoginNeededError
 from moodle_dl.core.left_out_courses import close_the_hint, find_courses_for_the_hint
 from moodle_dl.core.moved_folder import Move
 from moodle_dl.core.run_lock import RunLockedError, check_that_no_run_is_going_on
 from moodle_dl.core.session import Session
 from moodle_dl.core.skipping import always_skip, identify, skip_this_time, stop_skipping
 from moodle_dl.core.sync import SyncPlan
+from moodle_dl.error_text import describe_error
 from moodle_dl.failures import ArchiveNotMovedError, RunFailureKind, classify_failed_run, describe_failed_run
 from moodle_dl.gui.accessibility import announce, prefers_reduced_motion
 from moodle_dl.gui.dialogs.confirm import confirm, tell
@@ -29,6 +30,7 @@ from moodle_dl.gui.dialogs.go_on_anyway import (
 from moodle_dl.gui.dialogs.moved_folder import MoveAnswer, ask_about_move
 from moodle_dl.gui.i18n import key_text, size_text
 from moodle_dl.gui.icon_loader import set_icon
+from moodle_dl.gui.later import call_later
 from moodle_dl.gui.open_link import open_link
 from moodle_dl.gui.pages.chosen_courses_texts import advise_to_choose_courses, describe_courses_not_listed
 from moodle_dl.gui.pages.download_models import PreviewTableModel, TaskTableModel, usable_size
@@ -41,11 +43,13 @@ from moodle_dl.gui.widgets.file_table import SELECT_ALL_KEY, FileTable
 from moodle_dl.gui.widgets.forms import button, text_label
 from moodle_dl.gui.widgets.left_out_courses_message import LeftOutCoursesMessage
 from moodle_dl.gui.widgets.login_needed import LoginNeededMessage
+from moodle_dl.gui.widgets.long_lists import join_first_names
 from moodle_dl.gui.widgets.message import Message
 from moodle_dl.gui.widgets.page_scroll import bring_into_sight, page_scroll_around
 from moodle_dl.gui.widgets.run_panel import RunPanel
 from moodle_dl.gui.widgets.skip_bar import SkipBar
-from moodle_dl.gui.widgets.unencrypted_message import UnencryptedMessage, name_servers
+from moodle_dl.gui.widgets.switched_off_message import SwitchedOffMessage
+from moodle_dl.gui.widgets.unencrypted_message import UnencryptedMessage
 from moodle_dl.gui.widgets.update_message import UpdateMessage
 from moodle_dl.gui.worker_slot import WorkerSlot
 from moodle_dl.gui.workers import DownloadWorker, FetchWorker, LeftOutCoursesWorker, ReportWorker, WaitWorker
@@ -189,6 +193,8 @@ class DownloadPage(QWidget):
         layout.addWidget(self.login_message)
         self.login_needed_message = LoginNeededMessage()
         layout.addWidget(self.login_needed_message)
+        self.switched_off_message = SwitchedOffMessage()
+        layout.addWidget(self.switched_off_message)
         self.unencrypted_message = UnencryptedMessage()
         self.unencrypted_message.permission_wanted.connect(self._ask_to_allow_servers)
         layout.addWidget(self.unencrypted_message)
@@ -205,6 +211,9 @@ class DownloadPage(QWidget):
         self.skip_bar.skip_this_time.connect(lambda: self._skip_entries(self._preview_model.selected_rows()))
         self.skip_bar.always_skip.connect(lambda: self._always_skip_entries(self._preview_model.selected_rows()))
         layout.addWidget(self.skip_bar)
+        self.skip_message = Message()
+        self.skip_message.setObjectName('skip_message')
+        layout.addWidget(self.skip_message)
 
         self._preview_model = PreviewTableModel()
         self._task_model = TaskTableModel()
@@ -639,6 +648,7 @@ class DownloadPage(QWidget):
         self._is_outdated = False
         self.login_needed_message.clear()
         self.browser_message.clear()
+        self.skip_message.clear()
         self._withdraw(self.unencrypted_message)
         self._withdraw(self.left_out_courses_message)
         self._left_out_courses = []
@@ -821,7 +831,9 @@ class DownloadPage(QWidget):
             self._phase = Phase.IDLE
             self._show_scan_without_login()
             self.login_needed_message.show_before_a_scan(reason)
-            self._report(reason)
+            if not isinstance(reason, LoggedOutError):
+                # Somebody has logged out on purpose.
+                self._report(reason)
         else:
             self.login_needed_message.show_after_a_download(reason)
             # Its worker sends it after the news.
@@ -946,6 +958,7 @@ class DownloadPage(QWidget):
         self._phase = Phase.DOWNLOADING
         self._withdraw(self.left_out_courses_message)
         self.browser_message.clear()
+        self.skip_message.clear()
         self._is_cancelled = False
         self._is_scan_wanted_after_download = False
         self.setCursor(QCursor(Qt.CursorShape.BusyCursor))
@@ -1069,7 +1082,7 @@ class DownloadPage(QWidget):
                 'This also holds for runs in the background, wherever your computer is then, until you remove the'
                 ' servers in the settings. Other servers stay refused.'
             )
-        named_servers = name_servers(servers)
+        named_servers = join_first_names(servers, follows_a_preposition=True)
         if not confirm(
             self,
             self.tr('Send the key to your account without encryption?'),
@@ -1160,19 +1173,32 @@ class DownloadPage(QWidget):
     def _entries_of(self, rows) -> list[tuple[Course, File]]:
         return [self._preview_model.get_entry(row) for row in rows]
 
-    def _show_that_nothing_is_skipped(self, error: sqlite3.Error) -> None:
-        logging.error('The files could not be skipped: %s', error)
+    def _show_that_nothing_is_skipped(self, error: sqlite3.Error | OSError, number_of_files: int) -> None:
         if self._phase == Phase.WAITING_TO_DOWNLOAD:
             # Otherwise they would be downloaded by themselves.
             self._end_waiting(Phase.PREVIEW)
             self._show_preview()
-        self.panel.show_state(
-            'triangle-alert',
-            'warning',
-            self.tr('The files are not skipped'),
-            self.tr('The database could not be written: {}. Try it once more in a moment.').format(error),
+        self._show_failed_skip(
+            error,
+            self._count(number_of_files, self.tr('The file is not skipped.'), self.tr('The {} files are not skipped.')),
         )
-        self._report_state(self.panel.details.text())
+
+    def _show_failed_skip(self, error: sqlite3.Error | OSError, consequence: str) -> None:
+        "Below the buttons, and not in the panel, because the run is still the same."
+        logging.error('What is skipped could not be changed: %s', describe_error(error))
+        if isinstance(error, OSError):
+            self.skip_message.show_failed_save(error, consequence)
+        else:
+            advice = self.tr('The database could not be written: {}. Try it once more in a moment.').format(error)
+            self.skip_message.show_text(f'{consequence} {advice}', 'error')
+        focused = self.window().focusWidget()
+        bring_into_sight(self.skip_message, focused if focused is not None and self.isAncestorOf(focused) else None)
+        # The list has less room as soon as the message has its place.
+        call_later(self.table_view, self._keep_current_row_in_sight)
+
+    def _keep_current_row_in_sight(self) -> None:
+        if self.table_view.currentIndex().isValid():
+            self.table_view.scrollTo(self.table_view.currentIndex())
 
     def _skip_entries(self, rows) -> None:
         """Remove given rows from preview (one-time skip)."""
@@ -1180,8 +1206,9 @@ class DownloadPage(QWidget):
         try:
             skip_this_time(self._plan, entries)
         except sqlite3.Error as error:
-            self._show_that_nothing_is_skipped(error)
+            self._show_that_nothing_is_skipped(error, len(entries))
             return
+        self.skip_message.clear()
         self._has_skipped_files = True
         self._skipped_this_time.update(identify(course, file) for course, file in entries)
         self._preview_model.remove_rows(rows)
@@ -1194,9 +1221,10 @@ class DownloadPage(QWidget):
             return
         try:
             always_skip(Session(self.opts, self.config), self._plan, self._entries_of(rows))
-        except sqlite3.Error as error:
-            self._show_that_nothing_is_skipped(error)
+        except (sqlite3.Error, OSError) as error:
+            self._show_that_nothing_is_skipped(error, len(rows))
             return
+        self.skip_message.clear()
         self._preview_model.mark_always_skipped(rows)
         self._show_preview()
 
@@ -1205,7 +1233,19 @@ class DownloadPage(QWidget):
         rows = {r for r in rows if self._preview_model.is_always_skipped(r)}
         if not rows:
             return
-        stop_skipping(Session(self.opts, self.config), self._entries_of(rows))
+        try:
+            stop_skipping(Session(self.opts, self.config), self._entries_of(rows))
+        except OSError as error:
+            self._show_failed_skip(
+                error,
+                self._count(
+                    len(rows),
+                    self.tr('The file is still always skipped.'),
+                    self.tr('The {} files are still always skipped.'),
+                ),
+            )
+            return
+        self.skip_message.clear()
         self._preview_model.unmark_always_skipped(rows)
         self._show_preview()
 
@@ -1317,6 +1357,7 @@ class DownloadPage(QWidget):
         self.login_message.clear()
         self.login_needed_message.clear()
         self.browser_message.clear()
+        self.skip_message.clear()
         self._withdraw(self.unencrypted_message)
         self._withdraw(self.left_out_courses_message)
         self._left_out_courses = []
