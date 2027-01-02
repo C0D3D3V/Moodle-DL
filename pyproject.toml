@@ -24,7 +24,6 @@ classifiers = [
 ]
 dependencies = [
     "aiodns>=3.6.1",
-    "aiofiles>=22.1.0",
     "aiohttp>=3.14.4",
     "certifi>=2026.10.18",
     "colorama>=0.4.6",

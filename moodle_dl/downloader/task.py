@@ -1,7 +1,6 @@
 import asyncio
 import contextlib
 import errno
-import functools
 import logging
 import os
 import posixpath
@@ -19,7 +18,6 @@ from io import StringIO
 from pathlib import Path
 from urllib.error import ContentTooShortError
 
-import aiofiles
 import aiohttp
 import html2text
 from yarl import URL
@@ -36,6 +34,7 @@ from moodle_dl.downloader.errors import (
 from moodle_dl.downloader.existing_folders import reuse_folders_cut_longer
 from moodle_dl.downloader.external_program import ExternalProgram, ProgramResult, find_command
 from moodle_dl.downloader.extractors import add_additional_extractors
+from moodle_dl.downloader.file_work import finish_in_thread, open_in_thread
 from moodle_dl.downloader.guarded_clients import GuardedYoutubeDL, trace_config_of_guard
 from moodle_dl.downloader.skippable_wait import SkippableWait
 from moodle_dl.downloader.stored_paths import StoredPaths, is_same_folder
@@ -144,6 +143,7 @@ class Task:
         self._created_folders: list[str] = []
 
         self._path_before_rename = ''
+        self._is_new_name_stored = False
 
         self._stored_paths = stored_paths
         # Asked before any task runs, because later another file can be at the old path.
@@ -299,6 +299,8 @@ class Task:
         try:
             shutil.move(self.file.old_file.saved_to, self._path_before_rename)
             self.file.old_file.saved_to = self._path_before_rename
+            if self._is_new_name_stored:
+                self._report_after_failure(DlEvent.OLD_FILE_RENAMED)
         except OSError as err:
             logging.warning('[%d] %r could not get its name back: %s', self.task_id, self._path_before_rename, err)
             self._report_after_failure(DlEvent.OLD_FILE_RENAMED)
@@ -620,8 +622,10 @@ class Task:
         self.status.yt_dlp_was_skipped = False
         ydl._download_retcode = 0  # pylint: disable=protected-access
         try:
-            loop = asyncio.get_running_loop()
-            is_successful = await loop.run_in_executor(self.thread_pool, functools.partial(ydl.download, dl_url)) == 0
+            return_code = await finish_in_thread(
+                ydl.download, dl_url, executor=self.thread_pool, request_end=self._request_end_of_yt_dlp
+            )
+            is_successful = return_code == 0
         except DownloadCancelled:
             raise DownloadSkippedError() from None
         except Exception as yt_err:
@@ -632,6 +636,16 @@ class Task:
         if self.status.yt_dlp_was_skipped:
             raise DownloadSkippedError()
         return is_successful
+
+    def _request_end_of_yt_dlp(self) -> None:
+        """
+        yt-dlp can still need a while, for example for ffmpeg, and the window ends the process after two seconds. So the
+        database has to know where the old file is until it gets its name back.
+        """
+        self.request_skip()
+        if self._path_before_rename != '':
+            self._is_new_name_stored = True
+            self._report_after_failure(DlEvent.OLD_FILE_RENAMED)
 
     async def download_using_yt_dlp(self, dl_url: str, infos: HeadInfo):
         """
@@ -772,17 +786,7 @@ class Task:
     async def _move_old_file_to_another_drive(self, old_path: str, wanted_path: str):
         self.file.saved_to = self.create_target_file(wanted_path)
         should_stop = threading.Event()
-        # No task, because asyncio.run() cancels all tasks at its end, and the thread would go on alone.
-        copying = asyncio.get_running_loop().run_in_executor(
-            None, _copy_to_disk, old_path, self.file.saved_to, should_stop
-        )
-        try:
-            await asyncio.shield(copying)
-        except asyncio.CancelledError:
-            should_stop.set()
-            # A copy that is still open can not be deleted on Windows, and elsewhere it could be created again.
-            await asyncio.gather(copying, return_exceptions=True)
-            raise
+        await finish_in_thread(_copy_to_disk, old_path, self.file.saved_to, should_stop, request_end=should_stop.set)
         self.report_success()
         self._created_files.discard(self.file.saved_to)
         try:
@@ -943,13 +947,13 @@ class Task:
         for link_type, should_write in self.opts.write_links.items():
             if should_write:
                 self.set_path(True, link_type)
-                async with aiofiles.open(
-                    self.file.saved_to, 'w+', encoding='utf-8', newline='\r\n' if link_type == 'url' else '\n'
+                async with open_in_thread(
+                    self.file.saved_to, 'w', encoding='utf-8', newline='\r\n' if link_type == 'url' else '\n'
                 ) as shortcut:
                     template_vars = {'url': self.file.content_fileurl}
                     if link_type == 'desktop':
                         template_vars['filename'] = self.file.saved_to[: -(len(link_type) + 1)]
-                    await shortcut.write(LINK_TEMPLATES[link_type] % template_vars)
+                    await finish_in_thread(shortcut.write, LINK_TEMPLATES[link_type] % template_vars)
 
     def set_path(self, ignore_attributes: bool = False, force_file_extension=None):
         """Set the path where a file should be created. The file type is used to set the needed file extension.
@@ -1004,8 +1008,8 @@ class Task:
 
     async def _write_text_unchanged(self, text: str) -> None:
         # Without newline='' Windows writes every \r\n as \r\r\n.
-        async with aiofiles.open(self.file.saved_to, 'w', encoding='utf-8', newline='') as text_file:
-            await text_file.write(text)
+        async with open_in_thread(self.file.saved_to, 'w', encoding='utf-8', newline='') as text_file:
+            await finish_in_thread(text_file.write, text)
 
     async def create_data_url_file(self):
         url_to_download = self.file.content_fileurl
@@ -1015,8 +1019,8 @@ class Task:
         with urllib.request.urlopen(url_to_download) as response:
             data = response.read()
 
-        async with aiofiles.open(self.file.saved_to, "wb") as target_file:
-            await target_file.write(data)
+        async with open_in_thread(self.file.saved_to, 'wb') as target_file:
+            await finish_in_thread(target_file.write, data)
 
     async def _download_page_with_token(self) -> None:
         await self.external_download_url(add_token=True, delete_if_successful=True, needs_moodle_cookies=False)
@@ -1329,7 +1333,7 @@ class Task:
                                 raise ContentRangeError(f"[{self.task_id}] Server continued with another file")
 
                             if file_obj is None:
-                                file_obj = await open_files.enter_async_context(aiofiles.open(dest_path, "wb"))
+                                file_obj = await open_files.enter_async_context(open_in_thread(dest_path, 'wb'))
                             chunks = resp.content.iter_chunked(self.opts.global_opts.download_chunk_size)
                             while (chunk := await self._skippable.wait_for(anext(chunks, None))) is not None:
                                 if self.status.skip_requested:
@@ -1340,10 +1344,10 @@ class Task:
                                 if 0 < max_size <= total_bytes_received:
                                     self.report_received_bytes(-total_bytes_received)
                                     raise FileNotAvailableError('it is larger than max_file_size allows')
-                                await file_obj.write(chunk)
+                                await finish_in_thread(file_obj.write, chunk)
 
                         if file_obj is not None and not file_obj.closed:
-                            await file_obj.close()
+                            await finish_in_thread(file_obj.close)
 
                         if content_length >= 0 and total_bytes_received < content_length:
                             raise ContentTooShortError(
@@ -1390,7 +1394,7 @@ class Task:
                             can_continue_on_fail = False
                             # Clean up failed file because we can not recover
                             if file_obj is not None and not file_obj.closed:
-                                await file_obj.close()
+                                await finish_in_thread(file_obj.close)
                             file_obj = None
 
                             # TODO: If download can be continued and size > 0,

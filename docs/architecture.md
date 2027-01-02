@@ -83,6 +83,7 @@ moodle_dl/
                               guarded_clients.py (aiohttp and yt-dlp ask page_guard.py before each request and
                               redirect), existing_folders.py (reuses folders whose long names older versions cut later),
                               external_program.py (runs a program of external_file_downloaders),
+                              file_work.py (work with files in threads, a stopped task waits for it),
                               skippable_wait.py (ends the wait for a server when the user skips the file),
                               stored_paths.py (finds the file of an earlier sync before it is moved or renamed),
                               local_links.py (points addresses in saved pages to the downloaded files,
@@ -326,6 +327,9 @@ An error that ends a scan starts no more requests either, see `gather_or_cancel(
 A file ends at once while it waits for a server. yt-dlp waits in a thread that nobody can interrupt, so it looks at the wish with each
 request and each piece of data, after 20 seconds without data at the latest, unless `socket_timeout` in `yt_dlp_options` says otherwise.
 ffmpeg, which joins, converts or loads a video for yt-dlp, and the move of a file to another drive are not interrupted.
+Ctrl+C and the end of the window cancel the task of each file. Before it removes its files and gives the old version its name back, it waits for its thread
+(`file_work.py`), because a late thread would empty or replace the old version. As the window ends the process two seconds later, the database first gets
+the `_old` path if yt-dlp still works. Every write into the archive from a coroutine goes through `file_work.py`.
 An activity whose page logs a view counts as opened directly before the first request, so a skip before it does not use up the only try.
 Ctrl+C is different: it ends the process, during a scan after up to three seconds for the answer to a request that logs a view, and the next run sends the news. The numbers of a download change too often for
 events, so who shows them reads `RunControl.download.status` at an interval of his own.
