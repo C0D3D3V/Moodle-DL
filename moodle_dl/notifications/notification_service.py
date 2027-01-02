@@ -4,6 +4,7 @@ from collections.abc import Callable
 from typing import Any
 
 from moodle_dl.config import ConfigHelper
+from moodle_dl.config_schema import CHANNELS
 from moodle_dl.downloader.task import Task
 from moodle_dl.error_text import describe_error, describe_traceback
 from moodle_dl.left_out_courses import LeftOutCourse
@@ -15,9 +16,6 @@ class NotificationService(metaclass=ABCMeta):
 
     # The key of the channel in config.json, empty for a service that needs no configuration.
     CHANNEL: str = ''
-    REQUIRED_KEYS: tuple[str, ...] = ()
-    # What a channel without send_error_msg does
-    SENDS_ERROR_REPORTS_BY_DEFAULT: bool = True
 
     def __init__(self, config: ConfigHelper, channel_config: dict | None = None):
         "@param channel_config: Settings that are not saved yet, for a test message"
@@ -44,7 +42,8 @@ class NotificationService(metaclass=ABCMeta):
 
     @classmethod
     def _missing_keys(cls, channel_config: dict) -> list[str]:
-        return [key for key in cls.REQUIRED_KEYS if not channel_config.get(key)]
+        options = CHANNELS[cls.CHANNEL].options
+        return [option.key for option in options if option.is_required and not channel_config.get(option.key)]
 
     @classmethod
     def can_use(cls, channel_config: dict) -> bool:
@@ -56,7 +55,7 @@ class NotificationService(metaclass=ABCMeta):
 
     @classmethod
     def wants_error_reports(cls, channel_config: dict) -> bool:
-        return bool(channel_config.get('send_error_msg', cls.SENDS_ERROR_REPORTS_BY_DEFAULT))
+        return bool(channel_config.get('send_error_msg', CHANNELS[cls.CHANNEL].default_of('send_error_msg')))
 
     def sends_error_reports(self) -> bool:
         return self.is_configured() and self.wants_error_reports(self.channel_config)

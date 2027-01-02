@@ -1,0 +1,50 @@
+{
+    "token": "0123456789abcdef0123456789abcdef",
+    "privatetoken": "PrivateTokenOfAnInventedStudent",
+    "moodle_domain": "moodle.example.org",
+    "moodle_path": "/",
+    "filename_character_map": {
+        "/": "|"
+    },
+    "download_course_ids": [
+        101,
+        102
+    ],
+    "options_of_courses": {
+        "101": {
+            "original_name": "Linear Algebra",
+            "overwrite_name_with": "LA",
+            "create_directory_structure": true
+        },
+        "102": {
+            "original_name": "Databases",
+            "overwrite_name_with": null,
+            "create_directory_structure": false
+        }
+    },
+    "download_submissions": true,
+    "download_databases": false,
+    "download_descriptions": true,
+    "download_links_in_descriptions": false,
+    "download_linked_files": true,
+    "mail": {
+        "sender": "student@example.org",
+        "server_host": "smtp.example.org",
+        "server_port": "587",
+        "username": "student",
+        "password": "invented",
+        "target": "student@example.org",
+        "send_error_msg": true
+    },
+    "telegram": {
+        "token": "1:invented",
+        "chat_id": "42",
+        "send_error_msg": true
+    },
+    "key_of_another_program": {
+        "a": [
+            1,
+            null
+        ]
+    }
+}

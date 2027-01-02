@@ -10,9 +10,11 @@ There are also two settings which can be specified in the config.json `download_
 - `misc_files_path`:  specifies the path for metadata files of moodle-dl 
 
 ```
-    "download_path": "C:\PATH\TO\DOWNLOAD\LOCATION",
-    "misc_files_path": "C:\PATH\TO\FILES_LIKE_moodle_state.db_and_Cookies.txt",
+    "download_path": "C:\\PATH\\TO\\DOWNLOAD\\LOCATION",
+    "misc_files_path": "C:\\PATH\\TO\\FILES_LIKE_moodle_state.db_and_Cookies.txt",
 ```
+
+In `config.json`, write each backslash twice.
 
 So you could use the `--path` option to specify in which folder the `config.json` is located and then specify within the `config.json` in which folder the files should be downloaded (`download_path`) and where the local database and other metadata should be stored (`misc_files_path`).
 

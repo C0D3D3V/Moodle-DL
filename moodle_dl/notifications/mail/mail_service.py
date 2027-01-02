@@ -8,7 +8,6 @@ from moodle_dl.notifications.remote_service import RemoteNotificationService
 
 class MailService(RemoteNotificationService):
     CHANNEL = 'mail'
-    REQUIRED_KEYS = ('sender', 'server_host', 'server_port', 'target')
     ROOM = Room(
         entries_in_few_courses=25, entries_in_many_courses=10, groups=99, files_per_problem=25, text_length=1500
     )

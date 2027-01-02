@@ -10,6 +10,7 @@ from urllib.parse import unquote, urlparse, urlsplit
 from moodle_dl.answer_store import AnswerStore
 from moodle_dl.blocking_call import wait_for_blocking_call
 from moodle_dl.config import ConfigHelper
+from moodle_dl.config_schema import COURSE_OPTIONS
 from moodle_dl.database import StateRecorder
 from moodle_dl.error_text import describe_error
 from moodle_dl.failures import ExpiredLoginError, is_fault_of_one_function
@@ -470,7 +471,9 @@ class MoodleService:
             options = options_of_courses.get(str(course.id), None)
             if options is not None:
                 course.overwrite_name_with = options.get('overwrite_name_with', None)
-                course.create_directory_structure = options.get('create_directory_structure', True)
+                course.create_directory_structure = options.get(
+                    'create_directory_structure', COURSE_OPTIONS.default_of('create_directory_structure')
+                )
                 course.excluded_sections = self.config.get_excluded_sections(course.id)
 
         return courses
