@@ -12,6 +12,7 @@ from moodle_dl.moodle.offline_page import PageSite
 from moodle_dl.moodle.remembered_answers import RememberedAnswers
 from moodle_dl.moodle.request_helper import RequestHelper, RequestRejectedError
 from moodle_dl.moodle.saved_posts import SavedPosts
+from moodle_dl.moodle.wanted_activities import WantedActivities
 from moodle_dl.types import Course, File
 from moodle_dl.utils import get_nested, run_with_final_message
 
@@ -48,6 +49,7 @@ class MoodleMod(metaclass=ABCMeta):
         saved_posts: SavedPosts,
         naming: FileNaming,
         former_addresses: FormerAddresses,
+        wanted_activities: WantedActivities,
         is_full_sync: bool = False,
     ):
         """
@@ -67,6 +69,7 @@ class MoodleMod(metaclass=ABCMeta):
         self.saved_posts = saved_posts
         self.naming = naming
         self.page_site = PageSite(request_helper.moodle_url, former_addresses)
+        self.wanted_activities = wanted_activities
         self.is_full_sync = is_full_sync
 
     def is_switched_on(self) -> bool:
@@ -134,6 +137,17 @@ class MoodleMod(metaclass=ABCMeta):
             for module in modules
             if isinstance(module, dict)
         ]
+
+    def select_wanted(self, modules_of_courses: dict[int, dict[int, dict]]) -> dict[int, dict[int, dict]]:
+        """
+        Ask Moodle for details only of these activities.
+        @param modules_of_courses: Indexed by course id, then course module id
+        """
+        is_wanted = self.wanted_activities.is_wanted
+        return {
+            course_id: {id_: module for id_, module in modules.items() if is_wanted(course_id, id_)}
+            for course_id, modules in modules_of_courses.items()
+        }
 
     def get_indexed_ids_of_mod_instances(self, mod_instances: dict[int, dict[int, dict]]):
         """
