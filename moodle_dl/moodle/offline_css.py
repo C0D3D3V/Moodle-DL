@@ -30,11 +30,13 @@ _CSS_BLOCK = re.compile(r'\{([^{}]*)\}')
 
 # Around a whole style sheet, from Word and from programs for drawings. Browsers skip them.
 _WRAPPERS = re.compile(r'<!--|-->|<!\[CDATA\[|\]\]>')
+_COMMENT = re.compile(r'/\*.*?(?:\*/|\Z)', re.DOTALL)
 
 
 def select_rules(css: str) -> tuple[str, list[str]]:
     "@return: The part of a style sheet that loads nothing, and the addresses in the declarations that are left out"
-    css = _WRAPPERS.sub('', css)
+    # Words in a comment would count as rules. An empty one stays, because it can separate two values.
+    css = _COMMENT.sub('/**/', _WRAPPERS.sub('', css))
     if _loads_nothing(css):
         return css, []
     left_out_addresses = []

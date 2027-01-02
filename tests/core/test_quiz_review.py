@@ -5,7 +5,6 @@ import copy
 import html
 import json
 import re
-import time
 from urllib.parse import unquote
 
 import pytest
@@ -18,6 +17,7 @@ from moodle_dl.types import MoodleURL, hash_text
 from tests.conftest import changed_files, load_configured, sync
 from tests.fake_moodle import moodle_error, section
 from tests.fake_quiz import REVIEW, add_quiz, answered_question, attempt
+from tests.run_time import UNFINISHED_MARKUP, check_that_work_grows_with_length
 from tests.saved_pages import assert_shows_everything_offline, load_recorded
 
 MOODLE_URL = MoodleURL(use_http=False, domain='moodle.invalid', path='/')
@@ -356,13 +356,23 @@ def test_pages_are_built_beside_the_requests(configured, monkeypatch):
     assert not any(is_in_event_loop)
 
 
-def test_many_digits_in_an_answer_cost_no_time():
-    answer = f'<input class="choices choice1" name="c" value="{"5" * 20_000}"><div class="dropzones"></div>'
-    start = time.process_time()
+@pytest.mark.parametrize('part', ['5', *map(html.escape, UNFINISHED_MARKUP)])
+def test_time_grows_with_the_length_of_an_answer(part):
+    def build(length):
+        value = part * (length // len(part))
+        answer = f'<input class="choices choice1" name="c" value="{value}"><div class="dropzones"></div>'
+        build_question({'html': answer}, MOODLE)
 
-    build_question({'html': answer}, MOODLE)
+    check_that_work_grows_with_length(build)
 
-    assert time.process_time() - start < 5
+
+@pytest.mark.parametrize('part', UNFINISHED_MARKUP)
+def test_time_grows_with_the_length_of_an_unfinished_question(part):
+    question = '<input class="choices choice1" name="c" value="1"><a class="feedbacktrigger" data-content="x">i</a>'
+
+    check_that_work_grows_with_length(
+        lambda length: build_question({'html': question + part * (length // len(part))}, MOODLE)
+    )
 
 
 @pytest.mark.parametrize(

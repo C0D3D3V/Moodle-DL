@@ -11,6 +11,7 @@ from itertools import combinations
 
 from moodle_dl.moodle.answer_fields import get_objects, get_text
 from moodle_dl.moodle.offline_page import VOID_TAGS, OfflineHtml, PageSite, build_page, make_offline
+from moodle_dl.moodle.unfinished_html import end_unfinished_markup
 from moodle_dl.types import hash_text
 
 # The places in the picture of qtype_ddimageortext. Moodle 5 has them in an attribute, older versions in a script:
@@ -88,7 +89,7 @@ def _is_part_of_quiz(component: str) -> bool:
 
 
 def build_question(question: dict, site: PageSite) -> SavedQuestion:
-    source = get_text(question, 'html') or ''
+    source = end_unfinished_markup(get_text(question, 'html') or '')
     shown = make_offline(_show_feedback_of_gaps(_show_dragged_answers(source)), site, _is_part_of_quiz)
     return SavedQuestion(number=_get_shown_number(question), content=shown)
 

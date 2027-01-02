@@ -18,6 +18,7 @@ from moodle_dl.language import load_translations
 from moodle_dl.moodle.answer_fields import get_number, get_object, get_text
 from moodle_dl.moodle.offline_page import OfflineHtml, PageSite, build_page, make_offline
 from moodle_dl.moodle.pluginfile import PluginFile
+from moodle_dl.moodle.unfinished_html import end_unfinished_markup
 
 _SHORT_ANSWER, _TRUE_FALSE, _MULTIPLE_CHOICE, _MATCHING, _NUMERICAL, _ESSAY = 1, 2, 3, 5, 8, 10
 _QUESTION_TYPES = (_SHORT_ANSWER, _TRUE_FALSE, _MULTIPLE_CHOICE, _MATCHING, _NUMERICAL, _ESSAY)
@@ -194,7 +195,7 @@ def _cut_chosen_answer(row: str) -> str:
 def _read_fields(row: str) -> str:
     "The typed text, or the two parts of a pair"
     reader = _FieldReader()
-    reader.feed(row)
+    reader.feed(end_unfinished_markup(row))
     reader.close()
     return ' -> '.join(text for text in (' '.join(''.join(part).split()) for part in reader.parts) if text)
 

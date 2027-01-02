@@ -1,12 +1,13 @@
 """A saved page contacts no server by itself, whatever a teacher or Moodle put into it."""
 
-import time
+import html
 
 import pytest
 
 from moodle_dl.moodle.former_addresses import FormerAddresses
 from moodle_dl.moodle.offline_page import PageSite, build_page, make_offline
 from moodle_dl.types import MoodleURL
+from tests.run_time import UNFINISHED_MARKUP, check_that_work_grows_with_length
 from tests.saved_pages import assert_every_browser_finds_the_same_tags, find_loaded_addresses
 
 MOODLE = MoodleURL(use_http=False, domain='moodle.invalid', path='/')
@@ -188,12 +189,29 @@ def test_styles_that_load_nothing_stay(css):
 def test_rules_of_a_style_sheet_stay_without_those_that_load_something():
     word = '/* Fonts */ @font-face {font-family:a; src:url(a.woff)} td {border:1px solid} @page W {size:1cm}'
 
-    assert convert(f'<style><!-- {word} --></style>').html == '<style> /* Fonts */  td {border:1px solid}  </style>'
+    assert convert(f'<style><!-- {word} --></style>').html == '<style> /**/  td {border:1px solid}  </style>'
     groups = '@layer a{p{color:red}} @container (width>1px){p{top:0}} @media print{p{left:0}}'
     assert convert(f'<style>@page{{size:1cm}}{groups}</style>').html == f'<style>{groups}</style>'
     assert convert(f'<style>td {{color:red; background:url({PICTURE})}} p {{top:0}}</style>').html.startswith(
         f'<style>td {{color:red}} p {{top:0}}</style><a href="{PICTURE}">'
     )
+
+
+@pytest.mark.parametrize(
+    'comment',
+    [
+        '/* made by me@uni.invalid */',
+        '/*! @license MIT */',
+        '/* @import old */',
+        '/* see url(x) */',
+        '/* a & b, 1 < 2 */',
+        '/* } */',
+    ],
+)
+def test_comment_in_a_style_sheet_costs_no_rule(comment):
+    rules = '.a{fill:#fff} .b{fill:red}'
+
+    assert convert(f'<svg><style>{comment}{rules}</style></svg>').html == f'<svg><style>/**/{rules}</style></svg>'
 
 
 def test_label_in_a_drawing_does_not_end_it():
@@ -211,7 +229,23 @@ def test_drawing_keeps_its_styles_also_if_a_program_has_wrapped_them():
     for start, end in (('<![CDATA[', ']]>'), ('/*<![CDATA[*/', '/*]]>*/')):
         result = convert(drawing.format(f'{start}.a{{fill:#fff;stroke:red}}{end}'))
         assert result.html.replace('/**/', '') == drawing.format('.a{fill:#fff;stroke:red}')
-    assert convert('<svg><text><![CDATA[a & b]]></text></svg>').html == '<svg><text>a &amp; b</text></svg>'
+
+
+@pytest.mark.parametrize('text', ['a & b', 'a>b and c', 'a]b > <c> &amp;'])
+def test_text_in_cdata_stays_as_it_is(text):
+    result = convert(f'<svg><text><![CDATA[{text}]]></text><g/></svg><script>//<![CDATA[\n1\n//]]></script>x')
+
+    assert result.html == f'<svg><text>{html.escape(text)}</text><g></g></svg>x'
+
+
+def test_text_behind_a_section_that_never_ends_stays():
+    assert convert('<p>a</p><![CDATA[x><p>b</p>').html.endswith('<p>b</p>')
+
+
+def test_title_of_a_part_of_a_drawing_is_no_part_of_its_label():
+    result = convert('<svg><title/><text><title>tip</title>Label</text></svg>')
+
+    assert result.html == '<svg><text>Label</text></svg>'
 
 
 def test_picture_in_a_drawing_is_downloaded():
@@ -292,27 +326,30 @@ def test_playlist_in_the_page_is_left_out():
     "It names addresses on other servers."
     for media_type in ('audio/mpegurl', 'video/vnd.apple.mpegurl', 'video/x-mpegurl;base64', 'video/dash+xml'):
         assert convert(f'<video controls src="data:{media_type},AA"></video>').html == '<video controls=""></video>'
+    for sign in ('&#9;', '&#10;', '&#13;', '\n'):
+        assert 'src=' not in convert(f'<video src="da{sign}ta:video/vnd.apple.mpe{sign}gurl,AA"></video>').html
     assert 'src=' in convert('<video src="data:video/mp4;base64,AA"></video>').html
 
 
 @pytest.mark.parametrize(
-    'text',
+    ('start', 'part', 'end'),
     [
-        f'<style>url(x)@{"a" * 100_000}</style>',
-        f'<style>url(x){"@a " * 100_000}</style>',
-        f'<p style="{"url(" * 100_000}">x</p>',
-        '<object data="https://other.invalid/a">' * 20_000,
-        f'<iframe srcdoc="{"<b>" * 50_000}{"</i>" * 50_000}"></iframe>',
-        '<svg>' * 50_000 + '<image href="https://other.invalid/a">' * 20_000,
+        ('<style>url(x)@', 'a', '</style>'),
+        ('<style>url(x)', '@a ', '</style>'),
+        ('<style>url(x)', '/*', '</style>'),
+        ('<p style="', 'url(', '">x</p>'),
+        ('', '<object data="https://other.invalid/a">', ''),
+        ('<iframe srcdoc="', '<b></i>', '"></iframe>'),
+        ('', '<svg><image href="https://other.invalid/a">', ''),
+        ('', '<svg><title>', ''),
+        ('', '<![CDATA[', ''),
+        ('', '<![CDATA[', ']]>'),
+        *(('', part, '') for part in UNFINISHED_MARKUP),
+        *(('<iframe srcdoc="', html.escape(part), '"></iframe>') for part in UNFINISHED_MARKUP),
     ],
-    ids=['at', 'many at', 'url', 'objects', 'window', 'drawings'],
 )
-def test_long_text_costs_little_time(text):
-    start = time.process_time()
-
-    convert(text)
-
-    assert time.process_time() - start < 15
+def test_time_grows_with_the_length_of_a_text(start, part, end):
+    check_that_work_grows_with_length(lambda length: convert(start + part * (length // len(part)) + end))
 
 
 def test_many_windows_in_windows_cost_no_error():
@@ -413,6 +450,15 @@ def test_object_with_a_link_to_its_file_has_only_this_link():
 
     assert convert(f'<object data="{PICTURE}">{link}</object>').html == link
     assert convert(f'<object data="{PICTURE}" title="a.pdf">too old</object>').html == f'{link}too old'
+
+
+def test_object_in_a_drawing_does_not_end_the_one_around_it():
+    link = '<a href="https://other.invalid/a">A</a>'
+    drawing = '<svg><object data="https://other.invalid/b"></object></svg>'
+
+    result = convert(f'<object data="https://other.invalid/a">{drawing}{link}</object>').html
+
+    assert result == f'<svg></svg><a href="https://other.invalid/b">other.invalid/b</a>{link}'
 
 
 def test_picture_that_has_only_a_set_of_sources_is_shown():

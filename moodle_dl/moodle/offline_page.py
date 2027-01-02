@@ -13,6 +13,7 @@ from moodle_dl.moodle.former_addresses import FormerAddresses
 from moodle_dl.moodle.offline_css import select_declarations, select_rules
 from moodle_dl.moodle.page_guard import find_path_on_moodle
 from moodle_dl.moodle.pluginfile import PluginFile, build_download_url, parse_pluginfile_url
+from moodle_dl.moodle.unfinished_html import end_unfinished_markup
 from moodle_dl.types import MoodleURL
 
 VOID_TAGS = frozenset(
@@ -51,7 +52,7 @@ _ALLOWED_TAGS = (
 
 # A browser does so only in pictures of SVG and formulas. The others would hide everything that follows.
 _TAGS_THAT_A_SLASH_ENDS = (
-    _SVG_TAGS | _MATHML_TAGS | _HIDDEN_TAGS | _MEDIA_TAGS | {'style', 'iframe', 'object', 'textarea'}
+    _SVG_TAGS | _MATHML_TAGS | _HIDDEN_TAGS | _MEDIA_TAGS | {'style', 'iframe', 'object', 'textarea', 'title'}
 )
 
 # No browser reads an address in them.
@@ -88,9 +89,13 @@ _ATTRIBUTES_WITH_A_SHOWN_FILE = frozenset({'src', 'poster'})
 
 _ADDRESSES_OF_LINKS = re.compile(r'(?:https?:|mailto:|tel:|#)', re.IGNORECASE)
 # A playlist names addresses on other servers.
-_MEDIA_IN_THE_PAGE = re.compile(r'\s*data:(?:image|audio|video)/(?![^,;]*(?:mpegurl|dash))', re.IGNORECASE)
-_PICTURE_IN_THE_PAGE = re.compile(r'\s*data:image/', re.IGNORECASE)
+_MEDIA_IN_THE_PAGE = re.compile(r'data:(?:image|audio|video)/(?![^,;]*(?:mpegurl|dash))', re.IGNORECASE)
+_PICTURE_IN_THE_PAGE = re.compile(r'data:image/', re.IGNORECASE)
 _TEXTAREA = re.compile(r'<textarea\b[^<>]*>.*?(?:</textarea|\Z)', re.IGNORECASE | re.DOTALL)
+# In a style or a script CDATA does not hold text.
+_STYLE_SCRIPT_OR_CDATA = re.compile(
+    r'<(style|script)\b[^<>]*(?<!/)>.*?(?:</\1|\Z)|<!\[CDATA\[(?P<text>.*?)\]\]>', re.IGNORECASE | re.DOTALL
+)
 
 # For example `sesskey`, `wstoken` and the `key` of a login without a password
 _NAME_OF_A_SECRET = re.compile(r'\w*(?:token|key|password)', re.IGNORECASE)
@@ -203,7 +208,8 @@ def make_offline(
     link to it. Everything is written anew from what the parser understood, and "<" is encoded everywhere else, so a
     browser that reads the source in another way than the parser finds no other tags.
     Links in place of parts of a drawing or a formula stand after it, because most tags of HTML end it for a browser. A
-    style sheet that is still unsafe without its unsafe rules, or that has "<" or "&", is left out as a whole.
+    style sheet that is still unsafe without its unsafe rules, or that has "<" or "&", is left out as a whole. If a
+    drawing is never closed, the links in place of its parts, and of everything behind it, stand at the end of the text.
     @param is_own_component: Whether linked files of this component of Moodle belong to the page, like `mod_lesson`.
         Files that are shown always do.
     @param copies: The address of an equal file that the page shows in place of this one
@@ -239,8 +245,9 @@ class _Addresses:
 
     def find_shown_file(self, address: str) -> _Target | None:
         "@return: None for everything that is neither a file of the Moodle nor in the page itself"
+        address = _as_browsers_read(address)
         if _MEDIA_IN_THE_PAGE.match(address):
-            return _Target(address.strip())
+            return _Target(address)
         address = self._to_absolute(address)
         file_url = self._find_file(address)
         if file_url is None:
@@ -268,7 +275,7 @@ class _Addresses:
         return f'{site}pluginfile.php{path}{number_sign if fragment else ""}{fragment}'
 
     def _to_absolute(self, address: str) -> str:
-        address = address.strip()
+        address = _as_browsers_read(address)
         if address == '' or address.startswith('#'):
             return address
         try:
@@ -315,7 +322,8 @@ class _OfflineParser(HTMLParser):
         self._count_of_open: Counter[str] = Counter()
 
     def read(self, text: str) -> None:
-        text = _TEXTAREA.sub(lambda field: field[0].replace('<![', '&lt;!['), text)
+        text = _TEXTAREA.sub(lambda field: field[0].replace('<!', '&lt;!'), text)
+        text = end_unfinished_markup(_encode_text_in_cdata(text))
         # A browser ends this at the next ">", the parser hides everything after it or raises an error.
         self.feed(text.replace('<![', '<!x'))
         self.close()
@@ -344,7 +352,7 @@ class _OfflineParser(HTMLParser):
             # Older versions of Python find tags in it, a browser shows their source.
             self._add_text(self.get_starttag_text() or '')
             return
-        if tag in _HIDDEN_TAGS:
+        if tag in _HIDDEN_TAGS or (tag == 'title' and self._depth_of_drawing):
             self._hidden_tag, self._hidden_depth = tag, 1
             return
         if tag == 'style':
@@ -397,11 +405,6 @@ class _OfflineParser(HTMLParser):
         elif self._hidden_tag is None and not self._is_in_window:
             self._add_text(data)
 
-    def handle_comment(self, data):
-        # In a drawing it is text. read() has changed its beginning.
-        if self._depth_of_drawing and data.startswith('xCDATA['):
-            self.handle_data(data.removeprefix('xCDATA[').removesuffix(']]'))
-
     def _add_text(self, text: str) -> None:
         self.result.append(html.escape(text, quote=False))
 
@@ -433,7 +436,7 @@ class _OfflineParser(HTMLParser):
         # In SVG a browser finds entities and tags in it. The styles of a window would change the page around it.
         if css and not re.search('[<&]', css) and not self._is_page_of_window:
             self.result.append(f'<style>{css}</style>')
-        self._add_outside_of_drawing([self._build_replacement(address) for address in left_out_addresses])
+        self._add_outside_of_drawing([self._list_and_link(address) for address in left_out_addresses])
 
     def _end_textarea(self) -> None:
         if self._is_in_textarea:
@@ -457,7 +460,7 @@ class _OfflineParser(HTMLParser):
         if tag in _MEDIA_TAGS:
             self._end_media()
             self._media_tag = tag
-        links = [self._build_replacement(address) for address in left_out_addresses]
+        links = [self._list_and_link(address) for address in left_out_addresses]
         if tag not in _CELLS:
             self._add_outside_of_drawing(links)
         has_no_file = 'src' not in kept and (attributes.get('src') or tag in ('source', 'track'))
@@ -475,9 +478,9 @@ class _OfflineParser(HTMLParser):
         "Of a picture, a button with a picture, a video or a sound"
         address = attributes.get('src', '')
         if tag in ('source', 'track') or tag in _MEDIA_TAGS:
-            self._links_after_media.append(self._build_replacement(address))
+            self._links_after_media.append(self._list_and_link(address))
         else:
-            self._add_outside_of_drawing([self._build_replacement(address, attributes.get('alt', ''))])
+            self._add_outside_of_drawing([self._list_and_link(address, attributes.get('alt', ''))])
 
     def _select_attributes(self, tag: str, attributes: dict[str, str]) -> tuple[dict[str, str], list[str]]:
         """
@@ -530,19 +533,24 @@ class _OfflineParser(HTMLParser):
             self.file_urls += page.file_urls
             return
         address = attributes.get(_TAGS_WITH_A_WINDOW[tag], '')
-        replacement = self._build_replacement(address, attributes.get('title', ''))
-        if tag == 'object' and not self._depth_of_drawing:
+        replacement = self._list_and_link(address, attributes.get('title', ''))
+        if tag == 'object':
             target = self._addresses.find_shown_file(address) or self._addresses.find_link_target(address)
-            self._objects.append((len(self.result), target.address if target is not None else '', replacement))
+            link = '' if self._depth_of_drawing else replacement
+            self._objects.append((len(self.result), target.address if target is not None else '', link))
             self.result.append('')
-        else:
+        if tag != 'object' or self._depth_of_drawing:
             self._add_outside_of_drawing([replacement])
 
-    def _build_replacement(self, address: str, name: str = '') -> str:
-        "@return: In place of something that the page does not show: a link, or the picture if the page itself has it"
+    def _list_and_link(self, address: str, name: str = '') -> str:
+        """
+        List the file, if it belongs to the page, and note that its address is written at this place.
+        @return: In place of something that the page does not show: a link, or the picture if the page itself has it
+        """
+        address = _as_browsers_read(address)
         if _PICTURE_IN_THE_PAGE.match(address):
-            self._last_place_of[address.strip()] = len(self.result)
-            return f'<img src={_quote(address.strip())} alt={_quote(name)}>'
+            self._last_place_of[address] = len(self.result)
+            return f'<img src={_quote(address)} alt={_quote(name)}>'
         shown_file = self._addresses.find_shown_file(address)
         if shown_file is not None:
             self._list_file_of(shown_file)
@@ -554,6 +562,21 @@ class _OfflineParser(HTMLParser):
         self._list_file_of(target)
         self._last_place_of[target.address] = len(self.result)
         return f'<a href={_quote(target.address)}>{html.escape(name or _name_of_target(target.address))}</a>'
+
+
+def _encode_text_in_cdata(text: str) -> str:
+    "So that a tag or a `>` in it does not count as one"
+
+    def encode(found: re.Match) -> str:
+        return found[0] if found['text'] is None else html.escape(found['text'], quote=False)
+
+    # Behind the last end, the search for the end of each start would take long.
+    before, end, after = text.rpartition(']]>')
+    return _STYLE_SCRIPT_OR_CDATA.sub(encode, before + end) + after
+
+
+def _as_browsers_read(address: str) -> str:
+    return re.sub(r'[\t\r\n]', '', address).strip()
 
 
 def _is_secret_field(tag: str, attributes: dict[str, str]) -> bool:

@@ -9,16 +9,25 @@ from contextlib import closing
 
 import pytest
 
-from moodle_dl.moodle.lesson_feedback import select_answered_page
+from moodle_dl.moodle.former_addresses import FormerAddresses
+from moodle_dl.moodle.lesson_feedback import (
+    AnsweredAttempt,
+    LessonSettings,
+    build_feedback_page,
+    select_answered_page,
+)
 from moodle_dl.moodle.mods.lesson import LessonMod
+from moodle_dl.moodle.offline_page import PageSite
 from moodle_dl.moodle.remembered_answers import RememberedAnswers
+from moodle_dl.types import MoodleURL
 from tests.conftest import changed_files, load_configured, sync
 from tests.fake_moodle import moodle_error, section
+from tests.run_time import UNFINISHED_MARKUP, check_that_work_grows_with_length
 from tests.saved_pages import assert_shows_everything_offline, load_recorded
 
 USER_ATTEMPT, ANSWERS = 'mod_lesson_get_user_attempt', 'mod_lesson_get_questions_attempts'
 PAGE_DATA = 'mod_lesson_get_page_data'
-ESSAY = 10
+SHORT_ANSWER, ESSAY = 1, 10
 
 
 @pytest.fixture
@@ -336,3 +345,17 @@ def test_selecting_twice_changes_nothing(attempts):
         assert select_answered_page(json.loads(json.dumps(selection))) == {
             key: value for key, value in selection.items() if key != 'page'
         }
+
+
+@pytest.mark.parametrize('part', UNFINISHED_MARKUP)
+def test_time_grows_with_the_length_of_an_unfinished_answer(part):
+    moodle_url = MoodleURL(use_http=False, domain='moodle.invalid', path='/')
+    site = PageSite(moodle_url, FormerAddresses(moodle_url))
+
+    def build(length):
+        row = part * (length // len(part))
+        page = {'page': {'id': 1, 'qtype': SHORT_ANSWER}, 'grayout': 0, 'answerdata': {'answers': [[row]]}}
+        attempt = AnsweredAttempt(number=0, pages=[{**page, **select_answered_page(page)}])
+        build_feedback_page('Vectors', LessonSettings(True, True), [attempt], site, 'en', copies={})
+
+    check_that_work_grows_with_length(build)
