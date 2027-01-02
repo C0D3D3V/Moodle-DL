@@ -44,6 +44,7 @@ def view_logging_option(mod: str) -> str:
 
 _COURSE_IDS = ListOf(Identifier(), 'course ids')
 _SERVERS = 'server names'
+_SEE_LISTS_OF_WEBSITES = 'see [linked files](linked-files.md#whitelist-and-blacklist)'
 _PASSWORDS = OneOf((Text(), ListOf(Text(), 'passwords')))
 
 LOGIN = OptionGroup(
@@ -102,7 +103,7 @@ COURSE_OPTIONS = Fields(
             Switch(),
             'With `false`, the folder of the course has no subfolders.',
             True,
-            since='1.9.1',
+            since='1.6',
         ),
         Option(
             'excluded_sections',
@@ -115,7 +116,8 @@ COURSE_OPTIONS = Fields(
         Option(
             'download_open_quiz_attempts',
             Switch(),
-            'For this course, it takes the place of the option with the same name for all courses.'
+            'For this course, it takes the place of the option with the same name for all courses. Only has an effect'
+            ' if `download_quizzes` is `true`.'
             f' **{_RISK_OF_OPEN_ATTEMPTS}** The option for all courses has the details.',
             default_in_words='as for all courses',
             since='2.4.0',
@@ -294,14 +296,16 @@ LINKS = OptionGroup(
         Option(
             'download_domains_whitelist',
             ListOf(Text(), _SERVERS),
-            'If it is not empty, only linked files of these websites are downloaded. Needs `download_linked_files`.',
+            'If it is not empty, only linked files of these websites and their subdomains are downloaded. Needs'
+            f' `download_linked_files`, {_SEE_LISTS_OF_WEBSITES}.',
             [],
             since='1.9',
         ),
         Option(
             'download_domains_blacklist',
             ListOf(Text(), _SERVERS),
-            'Linked files of these websites are not downloaded. Needs `download_linked_files`.',
+            'Linked files of these websites and their subdomains are not downloaded. Needs `download_linked_files`,'
+            f' {_SEE_LISTS_OF_WEBSITES}.',
             [],
             since='1.9',
         ),
@@ -426,80 +430,76 @@ PLACES = OptionGroup(
     ),
 )
 
-RUN_OPTIONS = (
-    Option(
-        'max_parallel_api_calls',
-        WholeNumber(1, 50),
-        'How many questions Moodle gets at the same time.',
-        10,
-        has_flag=True,
-        since='2.4.0',
-    ),
-    Option(
-        'max_parallel_downloads',
-        WholeNumber(1, 50),
-        'How many files are downloaded at the same time.',
-        10,
-        has_flag=True,
-        since='2.4.0',
-    ),
-    Option(
-        'max_parallel_yt_dlp',
-        WholeNumber(1, 32),
-        'How many videos are downloaded at the same time, never more than `max_parallel_downloads`. Also limits'
-        ' [external programs](external-downloaders.md).',
-        5,
-        has_flag=True,
-        since='2.4.0',
-    ),
-    Option(
-        'download_chunk_size',
-        WholeNumber(1, 10 * 1024 * 1024),
-        'How many bytes of a file are read at once.',
-        102400,
-        has_flag=True,
-        since='2.4.0',
-    ),
-    Option(
-        'allow_insecure_ssl',
-        Switch(),
-        'Allows connections to servers that were not updated for a long time. They are less safe.',
-        False,
-        has_flag=True,
-        since='2.4.0',
-    ),
-    Option(
-        'use_all_ciphers',
-        Switch(),
-        'Allows all encryption methods, also insecure ones. Only needed if the connection fails with an error about'
-        ' ciphers.',
-        False,
-        has_flag=True,
-        since='2.4.0',
-    ),
-    Option(
-        'skip_cert_verify',
-        Switch(),
-        'Does not check the certificate of a server. Dangerous: somebody in the same network can pretend to be your'
-        ' Moodle and get your login.',
-        False,
-        has_flag=True,
-        since='2.4.0',
-    ),
-    Option(
-        'verbose',
-        Switch(),
-        'Writes more details into the log. `--quiet` wins over it.',
-        False,
-        has_flag=True,
-        since='2.4.0',
-    ),
-)
-
 CONNECTION = OptionGroup(
     'Connection and speed',
     options=(
-        *RUN_OPTIONS,
+        Option(
+            'max_parallel_api_calls',
+            WholeNumber(1, 50),
+            'How many questions Moodle gets at the same time.',
+            10,
+            has_flag=True,
+            since='2.4.0',
+        ),
+        Option(
+            'max_parallel_downloads',
+            WholeNumber(1, 50),
+            'How many files are downloaded at the same time.',
+            10,
+            has_flag=True,
+            since='2.4.0',
+        ),
+        Option(
+            'max_parallel_yt_dlp',
+            WholeNumber(1, 32),
+            'How many videos are downloaded at the same time, never more than `max_parallel_downloads`. Also limits'
+            ' [external programs](external-downloaders.md).',
+            5,
+            has_flag=True,
+            since='2.4.0',
+        ),
+        Option(
+            'download_chunk_size',
+            WholeNumber(1, 10 * 1024 * 1024),
+            'How many bytes of a file are read at once.',
+            102400,
+            has_flag=True,
+            since='2.4.0',
+        ),
+        Option(
+            'allow_insecure_ssl',
+            Switch(),
+            'Allows connections to servers that were not updated for a long time. They are less safe.',
+            False,
+            has_flag=True,
+            since='2.4.0',
+        ),
+        Option(
+            'use_all_ciphers',
+            Switch(),
+            'Allows all encryption methods, also insecure ones. Only needed if the connection fails with an error about'
+            ' ciphers.',
+            False,
+            has_flag=True,
+            since='2.4.0',
+        ),
+        Option(
+            'skip_cert_verify',
+            Switch(),
+            'Does not check the certificate of a server. Dangerous: somebody in the same network can pretend to be your'
+            ' Moodle and get your login.',
+            False,
+            has_flag=True,
+            since='2.4.0',
+        ),
+        Option(
+            'verbose',
+            Switch(),
+            'Writes more details into the log. `--quiet` wins over it.',
+            False,
+            has_flag=True,
+            since='2.4.0',
+        ),
         Option(
             'send_token_unencrypted_to',
             ListOf(Text(), _SERVERS),
@@ -574,7 +574,7 @@ CHANNELS: dict[str, Fields] = {
                 'server',
                 OneOf((Text(), Nothing())),
                 'The address of the ntfy server. Empty for the default one.',
-                default_in_words='`"https://ntfy.sh/"`',
+                'https://ntfy.sh/',
             ),
             _send_error_msg(False),
         )
@@ -655,7 +655,8 @@ OTHERS = OptionGroup(
         Option(
             'sentry_dsn',
             Text(),
-            'The address (DSN) of your own Sentry project that receives error reports.',
+            'The address (DSN) of your own Sentry project that receives error reports. It looks like'
+            ' `"https://PUBLIC_KEY@SENTRY_HOST/PROJECT_ID"`.',
             more=(
                 'A report holds the error, the log lines before it and the name of your computer. The tokens and'
                 ' cookies that Moodle-DL knows are censored.'
@@ -686,6 +687,7 @@ GROUPS = (
 )
 
 CONFIG = Fields(tuple(option for group in GROUPS for option in group.options))
+RUN_OPTIONS = tuple(option for option in CONFIG.options if option.has_flag)
 
 # Older versions read them. The value is the name of today, None if there is no such option any more.
 FORMER_KEYS: Mapping[str, str | None] = {

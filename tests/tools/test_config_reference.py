@@ -5,7 +5,8 @@ import re
 
 import pytest
 
-from moodle_dl.config_schema import CHANNELS, CONFIG, COURSE_OPTIONS
+from moodle_dl.config_kinds import Fields, ListOf, MapOf, Nothing, OneOf, Option, Text, WholeNumber
+from moodle_dl.config_schema import CHANNELS, CONFIG, COURSE_OPTIONS, OptionGroup, to_json_schema
 from scripts import config_reference
 
 
@@ -55,6 +56,37 @@ def test_each_option_stands_in_the_reference():
         assert f'| `{option.key}` |' in reference
         assert option.text in reference
         assert option.more in reference
+    for key in find_keys(to_json_schema()):
+        assert f'| `{key}` |' in reference
+
+
+def find_keys(schema) -> set[str]:
+    if isinstance(schema, list):
+        return {key for part in schema for key in find_keys(part)}
+    if not isinstance(schema, dict):
+        return set()
+    return set(schema.get('properties', ())) | {key for part in schema.values() for key in find_keys(part)}
+
+
+def test_options_inside_of_lists_and_choices_stand_in_the_reference(monkeypatch):
+    size = Option('max_size', WholeNumber(1), 'In bytes.')
+    rule = Fields(
+        (Option('action', Text(), 'What happens.'), Option('limits', OneOf((Nothing(), Fields((size,)))), ''))
+    )
+    course = Fields((Option('rules', ListOf(rule), 'For this course.'),))
+    group = OptionGroup('Invented', (Option('courses', MapOf(course), 'Each course.'),))
+    monkeypatch.setattr(config_reference, 'GROUPS', (group,))
+
+    blocks = list(config_reference.write_reference())
+
+    assert [block for block in blocks if block.startswith('#')] == [
+        '### Invented',
+        '#### Options in each entry of `courses`',
+        '#### Options in each entry of `courses.rules`',
+        '#### Options in `courses.rules.limits`',
+    ]
+    assert '| `action` | a text |  | What happens. |' in blocks[5]
+    assert '| `max_size` | a whole number above 0 |  | In bytes. |' in blocks[7]
 
 
 def test_no_cell_of_a_table_breaks_it():

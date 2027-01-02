@@ -87,7 +87,8 @@ downloads it. This also holds for posts of forums and calendar events, which Moo
 
 ## Example
 
-A `config.json` can look like this. An option that is missing has its default. Write each backslash twice.
+A `config.json` can look like this. An option that is missing has its default. Write each backslash twice. Comments are not
+allowed, and there is no comma after the last entry of a list or of an object. Each of these mistakes makes the whole file unreadable.
 
 ```json
 {
@@ -155,7 +156,8 @@ beginning of the file, after the first `{`:
     "$schema": "https://raw.githubusercontent.com/C0D3D3V/Moodle-DL/main/docs/config.schema.json",
 ```
 
-The editor then loads this list of options from GitHub. Your `config.json` stays on your computer.
+The editor then loads this list of options from GitHub. Your `config.json` stays on your computer. The editor also marks some values that
+Moodle-DL still understands, for example a number above its limit.
 
 ## Options of older versions
 
@@ -198,15 +200,15 @@ Moodle-DL writes these options when you log in. A log out removes `token`, `priv
 | `download_public_course_ids` | a list of course ids | `[]` | 2.1.1.3 | Courses that you can open without being enrolled, see [public courses](public-courses.md). |
 | `options_of_courses` | an object | `{}` | 1.6 | Further options for single courses. Each key is the id of a course, for example `"27288"`. |
 
-#### Options for each course in `options_of_courses`
+#### Options in each entry of `options_of_courses`
 
 | Key | Value | Default | Since | What it does |
 | --- | --- | --- | --- | --- |
 | `original_name` | a text |  | 1.6 | The name of the course in Moodle when its options were saved first. It is not needed. |
 | `overwrite_name_with` | a text or null | the name in Moodle | 1.6 | Your own name for the course. Its folder gets this name too. |
-| `create_directory_structure` | `true`, `false` | `true` | 1.9.1 | With `false`, the folder of the course has no subfolders. |
+| `create_directory_structure` | `true`, `false` | `true` | 1.6 | With `false`, the folder of the course has no subfolders. |
 | `excluded_sections` | a list of section ids | `[]` | 2.2.1.3 | These sections of the course are not downloaded. The window and the wizard show the sections with their ids. |
-| `download_open_quiz_attempts` | `true`, `false` | as for all courses | 2.4.0 | For this course, it takes the place of the option with the same name for all courses. **Risk: if the time of an attempt is over, Moodle can hand it in because Moodle-DL reads it.** The option for all courses has the details. |
+| `download_open_quiz_attempts` | `true`, `false` | as for all courses | 2.4.0 | For this course, it takes the place of the option with the same name for all courses. Only has an effect if `download_quizzes` is `true`. **Risk: if the time of an attempt is over, Moodle can hand it in because Moodle-DL reads it.** The option for all courses has the details. |
 
 ### What is downloaded
 
@@ -247,8 +249,8 @@ Moodle-DL writes these options when you log in. A log out removes `token`, `priv
 | Key | Value | Default | Since | What it does |
 | --- | --- | --- | --- | --- |
 | `download_linked_files` | `true`, `false` | `false` | 1.9 | Files and videos on other websites that a course links to, see [linked files](linked-files.md). |
-| `download_domains_whitelist` | a list of server names | `[]` | 1.9 | If it is not empty, only linked files of these websites are downloaded. Needs `download_linked_files`. |
-| `download_domains_blacklist` | a list of server names | `[]` | 1.9 | Linked files of these websites are not downloaded. Needs `download_linked_files`. |
+| `download_domains_whitelist` | a list of server names | `[]` | 1.9 | If it is not empty, only linked files of these websites and their subdomains are downloaded. Needs `download_linked_files`, see [linked files](linked-files.md#whitelist-and-blacklist). |
+| `download_domains_blacklist` | a list of server names | `[]` | 1.9 | Linked files of these websites and their subdomains are not downloaded. Needs `download_linked_files`, see [linked files](linked-files.md#whitelist-and-blacklist). |
 | `download_also_with_cookie` | `true`, `false` | `false` | 2.0.9.8 | Files behind links in descriptions that open only in a logged in browser. Links to Moodle pages are never opened. |
 | `yt_dlp_options` | an object | `{}` | 2.2.2.0 | Further options for yt-dlp, which downloads the videos, see [yt-dlp options](yt-dlp-options.md). |
 | `video_passwords` | an object | `{}` | 2.3.0.0 | For each website a password or a list of passwords, see [links with a password](password-protected-links.md). Secret: never show it to anybody. |
@@ -365,7 +367,7 @@ In the window they are under **Settings** (language) and under **Notifications**
 
 | Key | Value | Default | Since | What it does |
 | --- | --- | --- | --- | --- |
-| `sentry_dsn` | a text |  | 1.0 | The address (DSN) of your own Sentry project that receives error reports. |
+| `sentry_dsn` | a text |  | 1.0 | The address (DSN) of your own Sentry project that receives error reports. It looks like `"https://PUBLIC_KEY@SENTRY_HOST/PROJECT_ID"`. |
 | `$schema` | a text |  | 2.4.0 | Lets an editor check the file, see [Check the file in an editor](#check-the-file-in-an-editor). Moodle-DL ignores it. |
 
 **`sentry_dsn`:** A report holds the error, the log lines before it and the name of your computer. The tokens and cookies that Moodle-DL knows are censored.

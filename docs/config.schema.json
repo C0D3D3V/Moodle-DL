@@ -127,7 +127,7 @@
           },
           "download_open_quiz_attempts": {
             "type": "boolean",
-            "description": "For this course, it takes the place of the option with the same name for all courses. Risk: if the time of an attempt is over, Moodle can hand it in because Moodle-DL reads it. The option for all courses has the details."
+            "description": "For this course, it takes the place of the option with the same name for all courses. Only has an effect if `download_quizzes` is `true`. Risk: if the time of an attempt is over, Moodle can hand it in because Moodle-DL reads it. The option for all courses has the details."
           }
         }
       },
@@ -224,7 +224,7 @@
       "items": {
         "type": "string"
       },
-      "description": "If it is not empty, only linked files of these websites are downloaded. Needs `download_linked_files`.",
+      "description": "If it is not empty, only linked files of these websites and their subdomains are downloaded. Needs `download_linked_files`, see linked files.",
       "default": []
     },
     "download_domains_blacklist": {
@@ -232,7 +232,7 @@
       "items": {
         "type": "string"
       },
-      "description": "Linked files of these websites are not downloaded. Needs `download_linked_files`.",
+      "description": "Linked files of these websites and their subdomains are not downloaded. Needs `download_linked_files`, see linked files.",
       "default": []
     },
     "download_also_with_cookie": {
@@ -553,7 +553,8 @@
               "type": "null"
             }
           ],
-          "description": "The address of the ntfy server. Empty for the default one."
+          "description": "The address of the ntfy server. Empty for the default one.",
+          "default": "https://ntfy.sh/"
         },
         "send_error_msg": {
           "type": "boolean",
@@ -720,7 +721,8 @@
                   "type": "null"
                 }
               ],
-              "description": "The address of the ntfy server. Empty for the default one."
+              "description": "The address of the ntfy server. Empty for the default one.",
+              "default": "https://ntfy.sh/"
             },
             "send_error_msg": {
               "type": "boolean",
@@ -768,7 +770,7 @@
     },
     "sentry_dsn": {
       "type": "string",
-      "description": "The address (DSN) of your own Sentry project that receives error reports. A report holds the error, the log lines before it and the name of your computer. The tokens and cookies that Moodle-DL knows are censored."
+      "description": "The address (DSN) of your own Sentry project that receives error reports. It looks like `\"https://PUBLIC_KEY@SENTRY_HOST/PROJECT_ID\"`. A report holds the error, the log lines before it and the name of your computer. The tokens and cookies that Moodle-DL knows are censored."
     },
     "$schema": {
       "type": "string",

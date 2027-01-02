@@ -14,7 +14,7 @@ from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
 
-from moodle_dl.config_kinds import Fields, MapOf, Option, Switch, WholeNumber
+from moodle_dl.config_kinds import Fields, Kind, ListOf, MapOf, OneOf, Option, Switch, WholeNumber
 from moodle_dl.config_schema import GROUPS, to_json_schema
 
 DOCS = Path(__file__).resolve().parent.parent / 'docs'
@@ -33,22 +33,33 @@ def write_reference() -> Iterator[str]:
         yield f'### {group.title}'
         if group.intro:
             yield group.intro
-        yield from _describe(group.options)
-        described.update(map(id, group.options))
-        for option in group.options:
-            inner = _inner_options(option)
-            # A paused channel has the same options as an active one.
-            if all(id(inner_option) in described for inner_option in inner):
-                continue
-            place = 'for each course in' if isinstance(option.kind, MapOf) else 'in'
-            yield f'#### Options {place} `{option.key}`'
-            yield from _describe(inner)
-            described.update(map(id, inner))
+        yield from _describe_with_inner_options(group.options, described)
 
 
-def _inner_options(option: Option) -> tuple[Option, ...]:
-    kind = option.kind.kind if isinstance(option.kind, MapOf) else option.kind
-    return kind.options if isinstance(kind, Fields) else ()
+def _describe_with_inner_options(
+    options: tuple[Option, ...], described: set[int], path: tuple[str, ...] = ()
+) -> Iterator[str]:
+    yield from _describe(options)
+    described.update(map(id, options))
+    for option in options:
+        inner = _inner_options(option.kind)
+        # A paused channel has the same options as an active one.
+        if all(id(inner_option) in described for inner_option in inner):
+            continue
+        inner_path = (*path, option.key)
+        place = 'in each entry of' if isinstance(option.kind, (ListOf, MapOf)) else 'in'
+        yield f'#### Options {place} `{".".join(inner_path)}`'
+        yield from _describe_with_inner_options(inner, described, inner_path)
+
+
+def _inner_options(kind: Kind) -> tuple[Option, ...]:
+    if isinstance(kind, Fields):
+        return kind.options
+    if isinstance(kind, (ListOf, MapOf)):
+        return _inner_options(kind.kind)
+    if isinstance(kind, OneOf):
+        return tuple(option for part in kind.kinds for option in _inner_options(part))
+    return ()
 
 
 def _describe(options: tuple[Option, ...]) -> Iterator[str]:

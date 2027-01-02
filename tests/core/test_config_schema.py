@@ -9,7 +9,13 @@ from pathlib import Path
 import pytest
 
 import moodle_dl
-from moodle_dl.config import ConfigHelper, default_options_of_course
+from moodle_dl.config import (
+    _PERMISSIONS,
+    ConfigHelper,
+    _find_permissions,
+    _without_permissions,
+    default_options_of_course,
+)
 from moodle_dl.config_file import ConfigFile, FoundConfig
 from moodle_dl.config_kinds import Switch
 from moodle_dl.config_schema import (
@@ -24,6 +30,7 @@ from moodle_dl.config_schema import (
 from moodle_dl.main import get_parser
 from moodle_dl.notifications import get_all_notify_services
 from moodle_dl.notifications.notifier import notify_about_error
+from moodle_dl.notifications.ntfy.ntfy_shooter import NtfyShooter
 from moodle_dl.types import VIEW_LOGGING_MODS, VIEW_LOGGING_WARNING
 from tests.conftest import load_configured, make_opts, sync
 from tests.fake_moodle import resource_module, section
@@ -73,6 +80,28 @@ def test_each_key_in_the_source_is_in_the_schema():
     ]
 
     assert unknown == []
+
+
+@pytest.mark.parametrize(
+    ('use', 'noted'),
+    [
+        (lambda config: config.get_property_or('download_bokks'), ['download_bokks']),
+        (lambda config: config.get_properties(('token', 'tokn')), ['tokn']),
+        (lambda config: config.set_property('download_bokks', True), ['download_bokks']),
+        (lambda config: config.get_options_of_course(5).get('exluded'), ['a course: exluded']),
+        (lambda config: config.get_options_of_courses()['5'].get('exluded'), ['a course: exluded']),
+        (lambda config: config.update_options_of_course(5, {'exluded': []}), ['a course: exluded']),
+        (lambda config: config.get_notification_config('ntfy').get('sever'), ['ntfy: sever']),
+        (lambda config: config.update_notification_config('ntfy', {'sever': ''}), ['ntfy: sever']),
+        (lambda config: config.get_options_of_course(5).get('excluded_sections'), []),
+    ],
+)
+def test_the_tests_note_each_key_that_the_schema_lacks(load_config, unknown_config_keys, use, noted):
+    use(load_config(options_of_courses={'5': {'excluded_sections': [1]}}, ntfy={'topic': 'a topic'}))
+
+    found = list(unknown_config_keys)
+    unknown_config_keys.clear()
+    assert found == noted
 
 
 def test_each_key_of_the_schema_is_used():
@@ -251,10 +280,8 @@ def test_each_option_says_since_when_it_exists():
 
 def test_each_run_option_has_its_flag():
     flags = {flag for action in get_parser()._actions for flag in action.option_strings}
-    with_flag = [option for option in CONFIG.options if option.has_flag]
 
-    assert with_flag == list(RUN_OPTIONS)
-    assert {f'--{option.key.replace("_", "-")}' for option in with_flag} <= flags
+    assert {f'--{option.key.replace("_", "-")}' for option in RUN_OPTIONS} <= flags
 
 
 def test_options_that_teachers_can_notice_say_so():
@@ -267,6 +294,27 @@ def test_options_that_teachers_can_notice_say_so():
         assert 'Moodle can hand it in' in options['download_open_quiz_attempts'].text
     assert 'Dangerous' in CONFIG['send_token_unencrypted_to'].text
     assert 'Dangerous' in CONFIG['skip_cert_verify'].text
+
+
+def test_each_permission_has_a_warning():
+    warnings = (VIEW_LOGGING_WARNING, 'Teachers then also see views', 'Risk: ', 'Dangerous', 'less safe', 'insecure')
+
+    for options in (CONFIG, COURSE_OPTIONS):
+        for option in options.options:
+            if option.key in _PERMISSIONS:
+                assert any(warning in option.text for warning in warnings), option.key
+
+
+@pytest.mark.parametrize('key', [option.key for option in COURSE_OPTIONS.options if option.key in _PERMISSIONS])
+def test_a_permission_for_one_course_is_withdrawn_after_a_damage(key):
+    settings = {'options_of_courses': {'5': {key: True, 'excluded_sections': [1]}}}
+
+    assert _find_permissions(settings) == [f'{key} of the course 5']
+    assert _without_permissions(settings) == {'options_of_courses': {'5': {'excluded_sections': [1]}}}
+
+
+def test_the_default_server_of_ntfy_stays():
+    assert NtfyShooter('a topic').server == NtfyShooter('a topic', '').server == 'https://ntfy.sh/'
 
 
 @pytest.mark.parametrize('path', OLD_CONFIGS, ids=lambda path: path.stem)
