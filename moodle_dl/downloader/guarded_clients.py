@@ -35,12 +35,6 @@ def trace_config_of_guard(guard: MoodlePageGuard) -> aiohttp.TraceConfig:
     return trace_config
 
 
-def as_text_of_template(text: str) -> str:
-    "@return: For the output template of yt-dlp, which would fill in fields and environment variables in the text."
-    # No doubled $ stands for one, but the default of an unknown field is used as it is.
-    return text.replace('%', '%%').replace('$', '%(no_such_field|$)s')
-
-
 class GuardedYoutubeDL(YoutubeDL):
     "Checks every request of yt-dlp and its extractors, including each redirect, before it is sent."
 
@@ -50,17 +44,21 @@ class GuardedYoutubeDL(YoutubeDL):
         guard: MoodlePageGuard,
         check_skip: Callable[[], None] = lambda: None,
         before_first_request: Callable[[], None] = lambda: None,
+        finished_template: str | None = None,
     ):
         """
         @param check_skip: Raises DownloadCancelled if the user has skipped the video. Called before each request and
         after each piece of an answer, because yt-dlp itself looks at a wish to stop only after a whole block of a file
         @param before_first_request: If it raises an error, the request is not sent
+        @param finished_template: An `outtmpl` in which yt-dlp fills in the fields, but no environment variable or `~`
         """
         # The constructor of YoutubeDL can already use the cookie jar.
         self._guard = guard
         self._check_skip = check_skip
         self._before_first_request = before_first_request
         self._has_sent_request = False
+        expand = YoutubeDL._outtmpl_expandpath
+        self._outtmpl_expandpath = lambda template: template if template == finished_template else expand(template)
         super().__init__(params)
 
     def download(self, url_list):

@@ -18,7 +18,10 @@ _NAME_FOR_THE_APP = re.compile(r'<span class="course-[a-z0-9_]+">(?P<name>.*)</s
 _DEVICE_OF_WINDOWS = re.compile(
     r'(?:con|prn|aux|nul|conin\$|conout\$|(?:com|lpt)[0-9\xb9\xb2\xb3]) *(?:\.|$)', re.IGNORECASE
 )
-_INVALID_ON_WINDOWS = re.compile(r'[<>:"|?*\0-\x1f]|[. ]$')
+_INVALID_ON_WINDOWS = re.compile(r'[<>:"|?*]|[. ]$')
+_CONTROL_SIGN = re.compile(r'[\0-\x1f\x7f]')
+# File systems allow 255 units, and the file can still get the extension `.html`.
+_LONGEST_NAME_OF_LINKED_FILE = 250
 
 
 def _is_device_of_windows(name: str) -> bool:
@@ -43,7 +46,8 @@ class FileNaming:
         @param is_file: If true, it is tried to keep the extension of the file name
         @param max_length: In the units of length_in_file_system
         @return: The filtered string, that can be used as a filename. It is one name and never leads to another folder.
-            Empty if nothing is left of the name of a folder.
+            Empty if nothing is left of the name of a folder. The files of such a section or activity lie one level
+            higher, in the folder of the course.
         """
 
         if name is None:
@@ -66,7 +70,6 @@ class FileNaming:
         name = name.strip('. ')
         name = name.strip()
         if name.startswith('.'):
-            # strip() also removes white space that is no space, and the dots behind it come to the front.
             name = re.sub(r'^[\s.]+', '', name)
         if is_file and name == '':
             name = '_'
@@ -82,8 +85,10 @@ class FileNaming:
         @return: The last part. Only a name that the system can not store is changed.
         """
         name = os.path.basename(name)
-        is_invalid = '\0' in name or (
-            sys.platform == 'win32' and (_INVALID_ON_WINDOWS.search(name) or _is_device_of_windows(name))
+        is_invalid = (
+            _CONTROL_SIGN.search(name)
+            or PT.length_in_file_system(name) > _LONGEST_NAME_OF_LINKED_FILE
+            or (sys.platform == 'win32' and (_INVALID_ON_WINDOWS.search(name) or _is_device_of_windows(name)))
         )
         return self.to_valid_name(name, is_file=True) if is_invalid else name
 
@@ -119,21 +124,24 @@ class FileNaming:
         parts = os.path.normpath(path).split(os.sep)
         return os.path.join('', *(self.to_valid_name(part, is_file=False) for part in parts if part not in ('.', '..')))
 
+    def folder_of_course(self, name: str, course_id: int) -> str:
+        "@return: The name of the folder. If nothing is left of that of the course, one that no other course can get."
+        # Without restricted names it is the full width sign, because to_valid_name() replaces that by the ordinary one.
+        number_sign = '#' if self.restricted else '\N{FULLWIDTH NUMBER SIGN}'
+        return self.to_valid_name(name, is_file=False) or f'Course{number_sign}{course_id}'
+
     def _folder_of_sections(self, section_names: Iterable[str]) -> Path:
         return Path(*(self.to_valid_name(name, is_file=False) for name in section_names))
 
     def path_of_file_in_module(
         self,
-        storage_path: str,
-        course_fullname: str,
+        course_path: str,
         section_names: Iterable[str],
         file_module_name: str,
         file_path: str,
     ):
         """
-        @param storage_path: The path where all files should be stored.
-        @param course_fullname: The name of the course where the file is
-                                located.
+        @param course_path: The folder of the course where the file is located.
         @param section_names: The names of the sections where the file
                               is located, the outer one first.
         @param file_module_name: The name of the module where the file
@@ -142,45 +150,33 @@ class FileNaming:
         @return: A path where the file should be saved.
         """
         path = str(
-            Path(storage_path)
-            / self.to_valid_name(course_fullname, is_file=False)
+            Path(course_path)
             / self._folder_of_sections(section_names)
             / self.to_valid_name(file_module_name, is_file=False)
             / self.sanitize_path(file_path).strip('/')
         )
         return path
 
-    def path_of_file(self, storage_path: str, course_fullname: str, section_names: Iterable[str], file_path: str):
+    def path_of_file(self, course_path: str, section_names: Iterable[str], file_path: str):
         """
-        @param storage_path: The path where all files should be stored.
-        @param course_fullname: The name of the course where the file is
-                                located.
+        @param course_path: The folder of the course where the file is located.
         @param section_names: The names of the sections where the file
                               is located, the outer one first.
         @param file_path: The additional path of a file (subdirectory).
         @return: A path where the file should be saved.
         """
         path = str(
-            Path(storage_path)
-            / self.to_valid_name(course_fullname, is_file=False)
-            / self._folder_of_sections(section_names)
-            / self.sanitize_path(file_path).strip('/')
+            Path(course_path) / self._folder_of_sections(section_names) / self.sanitize_path(file_path).strip('/')
         )
         return path
 
-    def flat_path_of_file(self, storage_path: str, course_fullname: str, file_path: str):
+    def flat_path_of_file(self, course_path: str, file_path: str):
         """
-        @param storage_path: The path where all files should be stored.
-        @param course_fullname: The name of the course where the file is
-                                located.
+        @param course_path: The folder of the course where the file is located.
         @param file_path: The additional path of a file (subdirectory).
         @return: A path where the file should be saved.
         """
-        path = str(
-            Path(storage_path)
-            / self.to_valid_name(course_fullname, is_file=False)
-            / self.sanitize_path(file_path).strip('/')
-        )
+        path = str(Path(course_path) / self.sanitize_path(file_path).strip('/'))
         return path
 
 
@@ -193,6 +189,7 @@ def join_below(folder: str, path: str) -> str:
     # With the dot, Windows takes a drive at the beginning for a name.
     relative_path = f'./{path.strip("/")}'
     parts = os.path.normpath(relative_path).split(os.sep)
+    # Every other path stays as it is, because the database has it in this form.
     if parts[0] == os.pardir:
         relative_path = './' + '/'.join(part for part in parts if part != os.pardir)
     return str(Path(folder) / relative_path)

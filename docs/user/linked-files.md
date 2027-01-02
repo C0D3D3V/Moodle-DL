@@ -17,10 +17,8 @@ succeeds.
 
 ## Links without a shortcut
 
-Links to web pages, to files of FTP servers, to mail addresses and to phone numbers get a shortcut. The address of any other link, for example
-`smb://server/folder` or `#chapter`, is saved as it is in a small text file with the name of the link (`.txt`). Shortcuts that
-are already in your folder stay as they are. To get one again, delete it, remove its entry with
-`moodle-dl --manage-database` and start a full sync.
+Links to web pages, FTP servers, mail addresses, phone numbers and network drives (`\\server\share`) get a shortcut, and the address of any other link, for
+example `#chapter` or a program on a network drive, is saved in a text file with the name of the link (`.txt`).
 
 ## Whitelist and Blacklist
 

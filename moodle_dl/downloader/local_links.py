@@ -233,7 +233,7 @@ def _relative_target(scheme: str, host: str, path: str, folder: str) -> str | No
         return None
     path = unquote(path)
     if os.path.splitdrive(path)[0] or path.startswith(('/', os.sep)):
-        # Browsers take it for a name, but here it would lead to another drive or computer.
+        # Only a path that starts at the folder of the page is relative.
         return None
     return os.path.normpath(os.path.join(folder, path))
 

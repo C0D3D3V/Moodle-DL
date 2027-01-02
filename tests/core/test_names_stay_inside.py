@@ -11,14 +11,16 @@ import pytest
 from pytest_httpserver import HTTPServer
 
 from moodle_dl import file_naming
+from moodle_dl.database import StateRecorder
 from moodle_dl.downloader import storage_folder
-from moodle_dl.downloader.guarded_clients import as_text_of_template
+from moodle_dl.downloader.guarded_clients import GuardedYoutubeDL
 from moodle_dl.downloader.local_links import _relative_target
 from moodle_dl.downloader.storage_folder import OutsideStorageFolderError, check_is_in_storage_folder
 from moodle_dl.downloader.task import Task
 from moodle_dl.failures import DownloadFailureKind, classify_failed_download
 from moodle_dl.file_naming import FileNaming, join_below
-from tests.conftest import load_configured, sync
+from tests.conftest import changed_files, load_configured, sync
+from tests.core.test_moved_files import url_activity
 from tests.fake_moodle import resource_module, section
 
 ODD_NAMES = [
@@ -122,11 +124,11 @@ def test_random_names_are_one_name(system, naming):
 
 @pytest.mark.parametrize('path', ODD_PATHS)
 def test_a_path_stays_below_the_folder_of_the_activity(system, naming, path):
-    module = naming.path_of_file_in_module('storage', 'Course', ['Week 1'], 'Folder', '/')
+    module = naming.path_of_file_in_module('storage/Course', ['Week 1'], 'Folder', '/')
 
-    below_module = naming.path_of_file_in_module('storage', 'Course', ['Week 1'], 'Folder', path)
+    below_module = naming.path_of_file_in_module('storage/Course', ['Week 1'], 'Folder', path)
     below_part = naming.path_of_file_in_module(
-        'storage', 'Course', ['Week 1'], 'Folder', join_below('/submissions 1', path)
+        'storage/Course', ['Week 1'], 'Folder', join_below('/submissions 1', path)
     )
 
     check_is_in_storage_folder(below_module, module)
@@ -135,10 +137,13 @@ def test_a_path_stays_below_the_folder_of_the_activity(system, naming, path):
 
 @pytest.mark.parametrize('name', ODD_NAMES)
 def test_odd_names_of_all_folders_stay_in_the_storage_folder(system, naming, name):
+    folder = naming.folder_of_course(name, 101)
+    course = f'storage/{folder}'
+    assert is_one_name(folder)
     for path in (
-        naming.path_of_file_in_module('storage', name, [name, name], name, name),
-        naming.path_of_file('storage', name, [name, name], name),
-        naming.flat_path_of_file('storage', name, name),
+        naming.path_of_file_in_module(course, [name, name], name, name),
+        naming.path_of_file(course, [name, name], name),
+        naming.flat_path_of_file(course, name),
     ):
         check_is_in_storage_folder(path, 'storage')
 
@@ -173,7 +178,14 @@ def test_names_of_devices_change_only_on_windows(monkeypatch, name, name_on_wind
 
 @pytest.mark.parametrize(
     ('sent', 'saved'),
-    [('a  b.pdf', 'a  b.pdf'), ('../../a.pdf', 'a.pdf'), ('/tmp/a.pdf', 'a.pdf'), ('a\x00.pdf', 'a.pdf'), ('', '')],
+    [
+        ('a  b.pdf', 'a  b.pdf'),
+        ('../../a.pdf', 'a.pdf'),
+        ('/tmp/a.pdf', 'a.pdf'),
+        ('a\x00.pdf', 'a.pdf'),
+        ('a\x1b\nb.pdf', 'a b.pdf'),
+        ('', ''),
+    ],
 )
 def test_name_of_a_linked_file_is_the_last_part(system, sent, saved):
     assert FileNaming(restricted=False).to_valid_name_of_linked_file(sent) == saved
@@ -269,6 +281,80 @@ def test_sync_with_odd_names_writes_only_into_the_folder_of_each_course(tmp_path
     assert all(path.is_relative_to(workdir / 'Linear Algebra') for path in pdfs)
 
 
+@pytest.mark.parametrize('restricted', [False, True])
+def test_course_without_a_usable_name_has_a_folder_of_its_own(workdir, fake_moodle, restricted):
+    names = {101: '..', 102: '...', 103: 'Course#101', 104: 'Course\uff03101', 105: 'Course 101'}
+    for number, (course_id, name) in enumerate(names.items()):
+        url = fake_moodle.add_file(f'{number}/mod_resource/content/1/Cookies.txt', b'text')
+        module = resource_module(600 + number, '..', url, 'Cookies.txt', 4, 1)
+        fake_moodle.add_course(course_id, name, [section(20 + number, '..', [module])])
+    config, opts = load_configured(
+        workdir, fake_moodle, restricted_filenames=restricted, download_course_ids=list(names)
+    )
+
+    _, failed = sync(config, opts)
+    changes, _ = sync(config, opts)
+
+    assert failed == []
+    assert changes == []
+    assert not (workdir / 'Cookies.txt').exists()
+    files = list(workdir.rglob('Cookies*.txt'))
+    assert len(files) == len(names)
+    sign = '#' if restricted else '\uff03'
+    for course_id in (101, 102):
+        assert [path.name for path in (workdir / f'Course{sign}{course_id}').iterdir()] == ['Cookies.txt']
+
+
+def test_files_of_a_course_without_a_usable_name_stay_where_they_are(workdir, fake_moodle, monkeypatch):
+    def set_files(*contents):
+        modules = []
+        for number, content in enumerate(contents):
+            url = fake_moodle.add_file(f'{number}/mod_resource/content/1/{number}.pdf', content)
+            modules.append(resource_module(500 + number, 'File', url, f'{number}.pdf', len(content), len(content)))
+        fake_moodle.add_course(101, '..', [section(11, '..', modules)])
+
+    set_files(b'old', b'same')
+    config, opts = load_configured(workdir, fake_moodle)
+    with monkeypatch.context() as patch:
+        patch.setattr(FileNaming, 'folder_of_course', lambda *_: '')
+        sync(config, opts)
+    downloads = len(fake_moodle.downloads)
+
+    changes, failed = sync(config, opts)
+    assert (changes, failed, len(fake_moodle.downloads)) == ([], [], downloads)
+
+    set_files(b'newer', b'same', b'another')
+    sync(config, opts)
+
+    folder = 'Course\uff03101'
+    files = {path.relative_to(workdir).as_posix(): path.read_bytes() for path in workdir.rglob('*.pdf')}
+    assert files == {
+        '0_old.pdf': b'old',
+        '1.pdf': b'same',
+        f'{folder}/0.pdf': b'newer',
+        f'{folder}/2.pdf': b'another',
+    }
+
+
+@pytest.mark.skipif(sys.platform == 'win32', reason='the whole path can be too long there')
+def test_linked_file_with_a_long_name_is_saved(workdir, fake_moodle, website):
+    names = ['a' * 300 + '.pdf', 'b' * 253]
+    for number, name in enumerate(names):
+        website.expect_request(f'/{number}').respond_with_data(
+            b'%PDF', content_type='application/pdf', headers={'Content-Disposition': f'attachment; filename={name}'}
+        )
+    links = ''.join(f'<a href="{website.url_for(f"/{number}")}">x</a>' for number in range(len(names)))
+    label = {'id': 501, 'name': 'Label', 'modname': 'label', 'description': links}
+    fake_moodle.add_course(101, 'Linear Algebra', [section(11, 'Week 1', [label])])
+    options = dict.fromkeys(['download_linked_files', 'download_descriptions', 'download_links_in_descriptions'], True)
+
+    _, failed = sync(*load_configured(workdir, fake_moodle, write_link=False, **options))
+
+    assert failed == []
+    saved = [path.name for path in workdir.rglob('*') if path.is_file() and path.read_bytes() == b'%PDF']
+    assert len(saved) == len(names)
+
+
 def test_name_that_a_website_sends_for_a_linked_file_stays_in_the_folder(tmp_path, workdir, fake_moodle):
     with HTTPServer(host='127.0.0.1') as website:
         website.expect_request('/get').respond_with_data(
@@ -352,17 +438,77 @@ def test_relative_download_folder(tmp_path, workdir, fake_moodle, monkeypatch):
     assert (workdir / 'Linear Algebra' / 'Week 1' / '1.pdf').is_file()
 
 
-@pytest.mark.parametrize('name', ['100% $HOME', '%(title)s', '$$ ${HOME} %%', '%HOME%'])
-def test_yt_dlp_takes_the_name_of_a_folder_as_it_is(tmp_path, monkeypatch, name):
-    from yt_dlp import YoutubeDL
+ODD_FOR_YT_DLP = ['100% $HOME', '%(title)s', '$$ ${HOME} %%', '%HOME%', '$%HOME%', '~', '~root', 'c$', '{title} {}']
 
-    monkeypatch.setenv('HOME', str(tmp_path / 'home'))
-    template = f'folder/{as_text_of_template(name)}/%(title)s.%(ext)s'
 
-    with YoutubeDL({'outtmpl': template, 'quiet': True}) as ydl:
-        path = ydl.prepare_filename({'id': '1', 'title': 'Lecture', 'ext': 'mp4'})
+def add_link_to_video(site, website, name_of_section, name_of_link):
+    website.expect_request('/page').respond_with_data(
+        '<html><title>Lecture</title><video src="/lecture.mp4"></video></html>', content_type='text/html'
+    )
+    website.expect_request('/lecture.mp4').respond_with_data(
+        b'\x00\x00\x00\x18ftypmp42' + b'v' * 5000, content_type='video/mp4'
+    )
+    link = url_activity(501, name_of_link, website.url_for('/page'))
+    site.add_course(101, 'Linear Algebra', [section(11, name_of_section, [link])])
 
-    assert Path(path) == Path('folder', name, 'Lecture.mp4')
+
+@pytest.fixture
+def website():
+    with HTTPServer(host='127.0.0.1') as server:
+        yield server
+
+
+@pytest.mark.parametrize('restricted', [False, True])
+@pytest.mark.parametrize('name', ODD_FOR_YT_DLP)
+def test_yt_dlp_saves_a_video_in_exactly_the_folder_of_the_section(tmp_path, fake_moodle, website, name, restricted):
+    workdir = tmp_path / name / 'moodle'
+    workdir.mkdir(parents=True)
+    add_link_to_video(fake_moodle, website, name, name)
+    config, opts = load_configured(
+        workdir, fake_moodle, download_linked_files=True, restricted_filenames=restricted, write_link=False
+    )
+    naming = FileNaming(restricted)
+
+    _, failed = sync(config, opts)
+
+    assert failed == []
+    (video,) = tmp_path.rglob('*.mp4')
+    assert video.parent == workdir / naming.to_valid_name('Linear Algebra', is_file=False) / naming.to_valid_name(
+        name, is_file=False
+    )
+    assert video.name.startswith(f'{naming.to_valid_name(name, is_file=True)} - Lecture')
+    (stored,) = changed_files(StateRecorder(config, opts).get_stored_files())
+    assert Path(stored.saved_to).parent == video.parent
+
+
+@pytest.mark.parametrize('is_wanted', [False, True])
+def test_video_outside_the_download_folder_is_stored_only_if_the_user_wants_it(
+    tmp_path, workdir, fake_moodle, website, monkeypatch, is_wanted
+):
+    add_link_to_video(fake_moodle, website, 'Week 1', 'Link')
+    # Otherwise the page of the video is saved too, and the database knows that one.
+    monkeypatch.setattr(Task.YtLogger, 'warning', lambda *_: None)
+    elsewhere = str(tmp_path / 'videos' / '%(id)s.%(ext)s')
+    options = {'yt_dlp_options': {'outtmpl': elsewhere}} if is_wanted else {}
+    if not is_wanted:
+        monkeypatch.setattr(GuardedYoutubeDL, '_prepare_filename', lambda *_, **__: elsewhere % {'id': 1, 'ext': 'mp4'})
+    config, opts = load_configured(workdir, fake_moodle, download_linked_files=True, write_link=False, **options)
+
+    _, failed = sync(config, opts)
+
+    assert (failed == []) == is_wanted
+    stored = [Path(file.saved_to) for file in changed_files(StateRecorder(config, opts).get_stored_files())]
+    assert any(path.parent == tmp_path / 'videos' for path in stored) == is_wanted
+
+
+def test_template_of_the_user_can_name_the_home_folder(tmp_path, workdir, fake_moodle, website, monkeypatch):
+    monkeypatch.setenv('VIDEOS', str(tmp_path / 'videos'))
+    add_link_to_video(fake_moodle, website, 'Week 1', 'Link')
+    options = {'outtmpl': '$VIDEOS/%(title)s.%(ext)s'}
+
+    sync(*load_configured(workdir, fake_moodle, download_linked_files=True, yt_dlp_options=options))
+
+    assert [path.parent for path in tmp_path.rglob('*.mp4')] == [tmp_path / 'videos']
 
 
 @pytest.mark.parametrize('address', ['%2Fetc%2Fx.png', '/x.png'])

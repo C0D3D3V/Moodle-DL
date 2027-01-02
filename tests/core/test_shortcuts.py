@@ -84,6 +84,13 @@ def test_signs_with_a_meaning_in_a_format_are_read_back(link_type):
     assert read_address(link_type, build_shortcut(link_type, address, 'Link')) == address
 
 
+@pytest.mark.parametrize('link_type', LINK_TYPES)
+def test_line_ends_around_an_address_are_left_out(link_type):
+    text = build_shortcut(link_type, '\n\thttps://example.invalid/a\r\n', 'Link')
+
+    assert read_address(link_type, text) == 'https://example.invalid/a'
+
+
 def test_address_without_a_scheme_gets_the_one_of_a_browser():
     assert read_address('desktop', build_shortcut('desktop', '//example.invalid/a', 'Link')) == (
         'https://example.invalid/a'
@@ -96,11 +103,11 @@ def test_address_without_a_scheme_gets_the_one_of_a_browser():
         'javascript:print()',
         'java\nscript:print()',
         'file:///home/me/a.sh',
-        'smb://example.invalid/a',
+        'smb://example.invalid',
+        'news:example.group',
         'search-ms:query=a',
         'data:text/html,a',
         'C:\\a.exe',
-        '\\\\example.invalid\\a',
         'a.exe',
         '#part',
         'x https://example.invalid/',
@@ -111,6 +118,63 @@ def test_address_without_a_scheme_gets_the_one_of_a_browser():
 def test_other_addresses_have_no_shortcut(address):
     assert not can_have_shortcut(address)
     assert len(build_text_of_address(address).splitlines()) == 1
+
+
+NETWORK_DRIVES = {
+    'smb://nas.example/share/a b.pdf': '//nas.example/share/a%20b.pdf',
+    'SMB://DOMAIN;user:secret@nas/share/': '//nas/share/',
+    'file://nas/share/L\u00f6sung.pdf': '//nas/share/L%C3%B6sung.pdf',
+    'file:////nas/share': '//nas/share',
+    'file://///nas/share': '//nas/share',
+    '\\\\nas\\share\\100% #1': '//nas/share/100%25%20%231',
+    'smb:\\\\nas\\share': '//nas/share',
+    '\\\\192.168.0.7\\c$\\a&b': '//192.168.0.7/c%24/a%26b',
+    '\\\\nas\\share\nURL=x': '//nas/share%0AURL%3Dx',
+    '\\\\nas\\share\\exe files\\list.exe.pdf': '//nas/share/exe%20files/list.exe.pdf',
+}
+
+
+@pytest.mark.parametrize(('link_type', 'scheme'), [('url', 'file:'), ('webloc', 'smb:'), ('desktop', 'smb:')])
+@pytest.mark.parametrize(('address', 'place'), NETWORK_DRIVES.items(), ids=map(ascii, NETWORK_DRIVES))
+def test_network_drive_has_the_address_that_the_system_opens(link_type, scheme, address, place):
+    text = build_shortcut(link_type, address, 'Link')
+
+    assert can_have_shortcut(address)
+    assert read_address(link_type, text) == f'{scheme}{place}'
+    assert len(text.splitlines()) == len(build_shortcut(link_type, 'https://example.invalid/', 'Link').splitlines())
+    assert is_shortcut_to(text, link_type, address)
+
+
+@pytest.mark.parametrize(
+    'address',
+    [
+        'file:///home/me/a.pdf',
+        'file:///C:/a.pdf',
+        'file://C:/a.pdf',
+        'file://c/a.pdf',
+        'file://localhost/share/a.pdf',
+        'file://127.0.0.1/share/a.pdf',
+        'file:a.pdf',
+        'C:\\a.pdf',
+        '\\\\localhost\\c$\\a.pdf',
+        '\\\\.\\pipe\\a',
+        '\\\\?\\C:\\a.pdf',
+        '\\\\nas@SSL\\share\\a.pdf',
+        'smb://nas:445/share/a.pdf',
+        '\\\\nas\\share\\setup.exe',
+        '\\\\nas\\share\\setup.EXE. .',
+        '\\\\nas\\share\\setup.exe:a',
+        'file://nas/share/setup%2Eexe',
+        'file://nas/share/setup.exe?a=b.pdf',
+        'file://nas/share/setup.exe#a.pdf',
+        'file://nas/share/a%5C..%5Cb',
+        'smb://nas/share/start.sh',
+        'smb://nas/share/Installer.app/',
+        'smb://nas/share/a.desktop',
+    ],
+)
+def test_file_of_this_computer_or_program_on_a_network_drive_has_no_shortcut(address):
+    assert not can_have_shortcut(address)
 
 
 @pytest.mark.parametrize('link_type', LINK_TYPES)
@@ -151,26 +215,33 @@ def test_link_in_a_text_has_one_line_in_each_shortcut(workdir, fake_moodle, line
 
 def test_address_that_gets_no_shortcut_is_saved_once_as_a_text(workdir, fake_moodle, caplog):
     config, opts = load_configured(workdir, fake_moodle, **ALL_SHORTCUTS)
-    link = url_activity(501, 'Share', 'smb://example.invalid/a')
+    link = url_activity(501, 'Group', 'news:example.group')
     set_course(fake_moodle, Week_1=[link, resource(fake_moodle, 502)], Week_2=[])
 
     with caplog.at_level(logging.INFO):
         sync(config, opts)
         sync(config, opts)
 
-    assert files_on_disk(workdir) == {'Week 1/Share.txt': b'smb://example.invalid/a\n', 'Week 1/slides.pdf': b'slides'}
+    assert files_on_disk(workdir) == {'Week 1/Group.txt': b'news:example.group\n', 'Week 1/slides.pdf': b'slides'}
     assert sum('is saved as a text' in message for message in caplog.messages) == 1
 
     set_course(fake_moodle, Week_1=[], Week_2=[link])
     sync(config, opts)
 
-    assert files_on_disk(workdir)['Week 2/Share.txt'] == b'smb://example.invalid/a\n'
+    assert files_on_disk(workdir)['Week 2/Group.txt'] == b'news:example.group\n'
 
 
-def test_run_without_downloads_knows_the_name_of_the_text(workdir, fake_moodle):
-    config, opts = load_configured(workdir, fake_moodle)
-    set_course(fake_moodle, Week_1=[url_activity(501, 'Share', 'smb://example.invalid/a')])
+@pytest.mark.parametrize('address', ['https://example.invalid/a', 'news:example.group'])
+@pytest.mark.parametrize('options', [{'write_link': True}, ALL_SHORTCUTS])
+def test_run_without_downloads_stores_the_path_of_a_real_run(tmp_path, fake_moodle, address, options):
+    set_course(fake_moodle, Week_1=[url_activity(501, 'Link', address)])
+    real, without_downloads = tmp_path / 'real', tmp_path / 'without_downloads'
+    real.mkdir()
+    without_downloads.mkdir()
+    real_run = load_configured(real, fake_moodle, **options)
+    config, opts = load_configured(without_downloads, fake_moodle, **options)
 
+    sync(*real_run)
     asyncio.run(FakeDownloadService(fetch_changes(config, opts), config, opts, StateRecorder(config, opts)).run())
 
-    assert stored_paths(config, opts) == ['Week 1/Share.txt']
+    assert stored_paths(config, opts) == stored_paths(*real_run)

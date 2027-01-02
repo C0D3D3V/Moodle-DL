@@ -1,12 +1,11 @@
 import asyncio
 import logging
 import os
-import platform
 from pathlib import Path
 
 from moodle_dl.config import ConfigHelper
 from moodle_dl.database import StateRecorder
-from moodle_dl.downloader.shortcuts import TEXT_EXTENSION, can_have_shortcut
+from moodle_dl.downloader.shortcuts import extensions_for
 from moodle_dl.downloader.task import Task
 from moodle_dl.types import Course, DownloadStatus, MoodleDlOpts
 
@@ -73,11 +72,9 @@ class FakeDownloadService:
                     file.saved_to = str(Path(save_destination) / (filename + '.html'))
 
                 elif file.module_modname.startswith('url'):
-                    file.saved_to = str(Path(save_destination) / (filename + '.desktop'))
-                    if os.name == 'nt' or platform.system() == "Darwin":
-                        file.saved_to = str(Path(save_destination) / (filename + '.URL'))
-                    if not can_have_shortcut(str(file.content_fileurl)):
-                        file.saved_to = str(Path(save_destination) / f'{filename}.{TEXT_EXTENSION}')
+                    extensions = extensions_for(str(file.content_fileurl), self.config.get_write_links())
+                    name = f'{filename}.{extensions[-1]}' if extensions else filename
+                    file.saved_to = str(Path(save_destination) / name)
                 else:
                     file.saved_to = str(Path(save_destination) / filename)
 
