@@ -4,32 +4,20 @@ from collections.abc import Iterable
 from typing import Any
 
 from moodle_dl.config import ConfigHelper
+from moodle_dl.config_kinds import WholeNumber
+from moodle_dl.config_schema import RUN_OPTIONS
 from moodle_dl.types import MoodleDlOpts
 
 # The options that can be given as a command line flag and saved in config.json under the same name.
-RUN_OPTION_DEFAULTS: dict[str, Any] = {
-    'max_parallel_api_calls': 10,
-    'max_parallel_downloads': 10,
-    'max_parallel_yt_dlp': 5,
-    'download_chunk_size': 102400,
-    'allow_insecure_ssl': False,
-    'use_all_ciphers': False,
-    'skip_cert_verify': False,
-    'verbose': False,
-}
+RUN_OPTION_DEFAULTS: dict[str, Any] = {option.key: option.default for option in RUN_OPTIONS}
 
 _WEAKER_CONNECTION_OPTIONS = ('allow_insecure_ssl', 'use_all_ciphers', 'skip_cert_verify')
-
-MAX_YT_DLP_THREADS = 32
 
 FLAG_FOR_UNENCRYPTED_SERVERS = '--send-token-unencrypted-to'
 
 # Moodle servers are shared, so saved values stay within the range the GUI offers.
 SAVED_OPTION_LIMITS: dict[str, int] = {
-    'max_parallel_api_calls': 50,
-    'max_parallel_downloads': 50,
-    'max_parallel_yt_dlp': MAX_YT_DLP_THREADS,
-    'download_chunk_size': 10 * 1024 * 1024,
+    option.key: option.kind.limit for option in RUN_OPTIONS if isinstance(option.kind, WholeNumber)
 }
 
 
@@ -55,19 +43,20 @@ def use_saved_run_options(opts: MoodleDlOpts, config: ConfigHelper) -> None:
 def get_saved_run_options(config: ConfigHelper) -> dict[str, Any]:
     "Return the valid run options of config.json. Invalid ones are reported and left out."
     saved = {}
-    for name, default in RUN_OPTION_DEFAULTS.items():
+    for option in RUN_OPTIONS:
+        name = option.key
         value = config.get_property_or(name)
         if value is None:
             continue
-        # bool is a subclass of int, so isinstance() would accept true as a number.
-        if type(value) is type(default) and (isinstance(value, bool) or value > 0):
+        if option.kind.accepts(value):
             limit = SAVED_OPTION_LIMITS.get(name, value)
             if value > limit:
                 logging.warning('%s in config.json is limited to %d.', name, limit)
             saved[name] = min(value, limit)
         else:
-            expected = 'true or false' if isinstance(default, bool) else 'a whole number above 0'
-            logging.error('%s in config.json must be %s. The default (%s) is used.', name, expected, default)
+            logging.error(
+                '%s in config.json must be %s. The default (%s) is used.', name, option.kind.expected, option.default
+            )
     return saved
 
 
@@ -123,4 +112,6 @@ def leave_out_permissions(arguments: list[str]) -> list[str]:
 def _set_run_options(opts: MoodleDlOpts, saved: dict[str, Any]) -> None:
     for name, value in {**RUN_OPTION_DEFAULTS, **saved, **opts.command_line_options}.items():
         setattr(opts, name, value)
-    opts.max_parallel_yt_dlp = min(opts.max_parallel_downloads, opts.max_parallel_yt_dlp, MAX_YT_DLP_THREADS)
+    opts.max_parallel_yt_dlp = min(
+        opts.max_parallel_downloads, opts.max_parallel_yt_dlp, SAVED_OPTION_LIMITS['max_parallel_yt_dlp']
+    )

@@ -12,6 +12,7 @@ from typing import Any
 
 from moodle_dl.censoring import register_secret, register_webhook
 from moodle_dl.config_file import ConfigFile, DamagedConfigError, FoundConfig, UnreadableConfigError
+from moodle_dl.config_schema import CONFIG, COURSE_OPTIONS, describe_former_keys, view_logging_option
 from moodle_dl.file_naming import NAMING_IN_LISTS, FileNaming
 from moodle_dl.language import (
     DEFAULT_LANGUAGE,
@@ -26,16 +27,11 @@ from moodle_dl.utils import MoodleDLCookieJar
 from moodle_dl.utils import PathTools as PT
 
 _LIST_OF_MODE = {'whitelist': 'download_course_ids', 'blacklist': 'dont_download_course_ids'}
-_ALLOWED_MODES = 'must be "whitelist" or "blacklist"'
+_ALLOWED_MODES = f'must be {CONFIG["course_filter_mode"].kind.expected}'
 _REMOVED = object()
 # Somebody who changes the file again and again must not keep a save from its end.
 _MAX_MERGES = 10
 _OPEN_ATTEMPTS = 'download_open_quiz_attempts'
-
-
-def view_logging_option(mod: str) -> str:
-    "The key in config.json that allows downloads of this activity type to log a view."
-    return f'download_{mod}_and_log_view'
 
 
 # What the user is warned about before he allows it. All are off by default.
@@ -97,9 +93,10 @@ class UnreadableChoiceError(ValueError):
 def default_options_of_course(fullname: str) -> dict:
     return {
         'original_name': fullname,
-        'overwrite_name_with': None,
-        'create_directory_structure': True,
-        'excluded_sections': [],
+        **{
+            key: COURSE_OPTIONS.default_of(key)
+            for key in ('overwrite_name_with', 'create_directory_structure', 'excluded_sections')
+        },
     }
 
 
@@ -116,10 +113,6 @@ def own_name_from(typed_name: str, fullname: str) -> str | None:
     if not name_of_folder:
         raise ValueError('This name can not be used for a folder.')
     return name
-
-
-def _is_course_id(value: Any) -> bool:
-    return type(value) is int or (isinstance(value, str) and value.strip().isdecimal())
 
 
 def _key_of_course_list(course_filter_mode: str) -> str:
@@ -177,7 +170,6 @@ class ConfigHelper:
 
     def load(self) -> bool:
         "@return: Whether another program or somebody by hand has changed the options since the last call"
-        # TODO: Load config into dataclass, so we can access that class instead of using getters
         with self._lock:
             try:
                 found = self._file.read()
@@ -189,6 +181,8 @@ class ConfigHelper:
                 ) from error
             for problem in found.problems:
                 self._report_once(problem)
+            for note in describe_former_keys(found.settings):
+                self._report_once(note, logging.WARNING)
             self._register_secrets(found.settings)
             has_changed = self._has_taken_over_changes or found.settings != self._whole_config
             self._whole_config = found.settings
@@ -269,7 +263,6 @@ class ConfigHelper:
         The options only change if they could be written, so that the program never shows what the file does not have.
         @param found: What the file had before the changes
         """
-        # TODO: Use dataclass and write that back to file, so that all options are always present
         if found.is_unreadable and not changes.values:
             # The damaged file stays, so no permission is withdrawn.
             return
@@ -338,6 +331,10 @@ class ConfigHelper:
         except KeyError:
             return default
 
+    def get_option(self, key: str) -> Any:
+        "@return: The value as it is in the file, also a wrong one. The default of the schema if the key is missing"
+        return self.get_property_or(key, CONFIG.default_of(key))
+
     def get_properties(self, keys: Iterable[str]) -> dict[str, Any]:
         "Without those that are missing"
         # Another thread can replace it between two looks.
@@ -385,57 +382,46 @@ class ConfigHelper:
 
     # ---------------------------- GETTERS ------------------------------------
 
-    def get_download_submissions(self) -> str:
-        # return a stored boolean if submissions should be downloaded
-        return self.get_property_or('download_submissions', False)
+    def get_download_submissions(self) -> bool:
+        return self.get_option('download_submissions')
 
     def get_download_descriptions(self) -> bool:
-        # return a stored boolean if descriptions should be downloaded
-        return self.get_property_or('download_descriptions', False)
+        return self.get_option('download_descriptions')
 
     def get_download_links_in_descriptions(self) -> bool:
-        # return a stored boolean if links in descriptions should be downloaded
-        return self.get_property_or('download_links_in_descriptions', False)
+        return self.get_option('download_links_in_descriptions')
 
     def get_download_databases(self) -> bool:
-        # return a stored boolean if databases should be downloaded
-        return self.get_property_or('download_databases', False)
+        return self.get_option('download_databases')
 
     def get_download_forums(self) -> bool:
-        # return a stored boolean if forums should be downloaded
-        return self.get_property_or('download_forums', False)
+        return self.get_option('download_forums')
 
     def get_download_quizzes(self) -> bool:
-        # return a stored boolean if quizzes should be downloaded
-        return self.get_property_or('download_quizzes', False)
+        return self.get_option('download_quizzes')
 
     def get_download_open_quiz_attempts(self) -> bool:
         # Moodle can change such an attempt, so only true may switch it on.
-        return self.get_property_or('download_open_quiz_attempts', False) is True
+        return self.get_option('download_open_quiz_attempts') is True
 
     def get_download_lessons(self) -> bool:
-        # return a stored boolean if lessons should be downloaded
-        return self.get_property_or('download_lessons', False)
+        return self.get_option('download_lessons')
 
     def get_download_all_lesson_pages(self) -> bool:
         # return whether pages of started lessons are read that the user has not reached yet, which logs a view of them
-        return self.get_property_or('download_all_lesson_pages', False) is True
+        return self.get_option('download_all_lesson_pages') is True
 
     def get_download_workshops(self) -> bool:
-        # return a stored boolean if workshops should be downloaded
-        return self.get_property_or('download_workshops', False)
+        return self.get_option('download_workshops')
 
-    def get_download_books(self) -> str:
-        # return a stored boolean if books should be downloaded
-        return self.get_property_or('download_books', False)
+    def get_download_books(self) -> bool:
+        return self.get_option('download_books')
 
     def get_download_ims_packages(self) -> bool:
-        # return a stored boolean if IMS content packages should be downloaded, on by default because they need no call
-        return self.get_property_or('download_ims_packages', True)
+        return self.get_option('download_ims_packages')
 
-    def get_download_calendars(self) -> str:
-        # return a stored boolean if calendars should be downloaded
-        return self.get_property_or('download_calendars', False)
+    def get_download_calendars(self) -> bool:
+        return self.get_option('download_calendars')
 
     def get_userid_and_version(self) -> tuple[str, int]:
         # return the userid and a version
@@ -451,17 +437,15 @@ class ConfigHelper:
         with self._lock:
             return self.get_userid_and_version() if self.get_property_or('token') == token else (None, None)
 
-    def get_do_not_ask_to_save_userid_and_version(self) -> bool:
-        return self.get_property_or('do_not_ask_to_save_userid_and_version', False)
-
     def get_course_filter_mode(self) -> str:
         # return the course filter mode ("whitelist" or "blacklist")
         mode = self.get_property_or('course_filter_mode')
+        default = CONFIG.default_of('course_filter_mode')
         if mode is None:
-            return 'blacklist'
-        if not isinstance(mode, str) or mode not in _LIST_OF_MODE:
-            self._report_once(f'course_filter_mode in config.json {_ALLOWED_MODES}. "blacklist" is used.')
-            return 'blacklist'
+            return default
+        if not CONFIG['course_filter_mode'].kind.accepts(mode):
+            self._report_once(f'course_filter_mode in config.json {_ALLOWED_MODES}. "{default}" is used.')
+            return default
         return mode
 
     def get_download_course_ids(self) -> list[int]:
@@ -619,7 +603,7 @@ class ConfigHelper:
     def _read_course_ids(self, key: str) -> list[int] | None:
         "@return: None if one entry or the whole value can not be read"
         values = self.get_property_or(key) or []
-        if not isinstance(values, list) or not all(_is_course_id(value) for value in values):
+        if not CONFIG[key].kind.accepts(values):
             return None
         return [int(value) for value in values]
 
@@ -679,7 +663,7 @@ class ConfigHelper:
 
     def get_options_of_courses(self) -> dict:
         # return a stored dictionary of options for courses
-        options_of_courses = self.get_property_or('options_of_courses', {})
+        options_of_courses = self.get_option('options_of_courses')
         if not isinstance(options_of_courses, dict):
             self._report_once('options_of_courses in config.json must be an object. It is ignored.')
             return {}
@@ -689,6 +673,10 @@ class ConfigHelper:
         # return a copy of the options of one course, empty if the course has none
         options = self.get_options_of_courses().get(str(course_id))
         return dict(options) if isinstance(options, dict) else {}
+
+    def get_option_of_course(self, course_id: int, key: str) -> Any:
+        "@return: Like get_option(), for a key of options_of_courses"
+        return self.get_options_of_course(course_id).get(key, COURSE_OPTIONS.default_of(key))
 
     def update_options_of_course(self, course_id: int, changes: dict, removed_keys: Collection[str] = ()):
         # keeps the options of the course that are in neither of them, and the options of all other courses
@@ -736,16 +724,15 @@ class ConfigHelper:
         return self._get_course_ids('dont_download_course_ids')
 
     def get_download_linked_files(self) -> bool:
-        # return if linked files should be downloaded
-        return self.get_property_or('download_linked_files', False)
+        return self.get_option('download_linked_files')
 
     def get_download_domains_whitelist(self) -> list:
         # return a list of white listed domains that should be downloaded
-        return self.get_property_or('download_domains_whitelist', [])
+        return self.get_option('download_domains_whitelist')
 
     def get_download_domains_blacklist(self) -> list:
         # return a list of black listed domains that should not be downloaded
-        return self.get_property_or('download_domains_blacklist', [])
+        return self.get_option('download_domains_blacklist')
 
     def get_servers_allowed_without_encryption(self) -> list[str]:
         # return the servers that get the token without encryption, none if one of them is unreadable
@@ -768,7 +755,7 @@ class ConfigHelper:
 
     def _read_unencrypted_servers(self) -> tuple[list[str], bool]:
         "@return: The readable entries, and whether anything else is there"
-        saved = self.get_property_or('send_token_unencrypted_to', [])
+        saved = self.get_option('send_token_unencrypted_to')
         is_damaged = not isinstance(saved, list)
         servers = []
         for entry in [saved] if is_damaged else saved:
@@ -815,27 +802,24 @@ class ConfigHelper:
 
     def get_video_passwords(self) -> dict:
         # return dict with passwords that get passed to yt-dlp
-        return self.get_property_or('video_passwords', {})
+        return self.get_option('video_passwords')
 
     def get_external_file_downloaders(self) -> Any:
         # A wrong value is reported for each link it concerns, so that no link counts as downloaded.
-        return self.get_property_or('external_file_downloaders', {})
+        return self.get_option('external_file_downloaders')
 
     def get_exclude_file_extensions(self) -> list[str]:
         # return a list of lower case file extensions without a dot that should not be downloaded
-        try:
-            exclude_file_extensions = self.get_property('exclude_file_extensions')
-            if not isinstance(exclude_file_extensions, list):
-                exclude_file_extensions = [exclude_file_extensions]
-            extensions = [str(extension).strip().lstrip('.').lower() for extension in exclude_file_extensions]
-            return [extension for extension in extensions if extension]
-        except ValueError:
-            return []
+        exclude_file_extensions = self.get_option('exclude_file_extensions')
+        if not isinstance(exclude_file_extensions, list):
+            exclude_file_extensions = [exclude_file_extensions]
+        extensions = [str(extension).strip().lstrip('.').lower() for extension in exclude_file_extensions]
+        return [extension for extension in extensions if extension]
 
     def get_always_skip_files(self) -> list[str]:
         # return the keys (see always_skip_key) of the files that should never be downloaded
-        always_skip_files = self.get_property_or('always_skip_files', [])
-        if not isinstance(always_skip_files, list) or not all(isinstance(key, str) for key in always_skip_files):
+        always_skip_files = self.get_option('always_skip_files')
+        if not CONFIG['always_skip_files'].kind.accepts(always_skip_files):
             logging.error('always_skip_files in config.json must be a list of strings. It is ignored.')
             return []
         return always_skip_files
@@ -910,17 +894,18 @@ class ConfigHelper:
             return {}
         return self.get_property_or('paused_notifications') or {}
 
-    def _report_once(self, problem: str):
+    def _report_once(self, problem: str, level: int = logging.ERROR):
         # Every channel asks for the same options.
         if problem not in self._reported_problems:
             self._reported_problems.add(problem)
-            logging.error(problem)
+            logging.log(level, problem)
 
     def _is_switched_on(self, key: str) -> bool:
         # return whether an option that is off by default is true, and report every other value than true and false
-        value = self.get_property_or(key, False)
-        if not isinstance(value, bool):
-            self._report_once(f'{key} in config.json must be true or false. It is ignored.')
+        value = self.get_option(key)
+        kind = CONFIG[key].kind
+        if not kind.accepts(value):
+            self._report_once(f'{key} in config.json must be {kind.expected}. It is ignored.')
         return value is True
 
     def has_complete_lists_in_notifications(self) -> bool:
@@ -933,7 +918,7 @@ class ConfigHelper:
 
     def get_language_choice(self) -> str:
         # return the language the user chose, or SYSTEM_LANGUAGE
-        choice = self.get_property_or('language', SYSTEM_LANGUAGE)
+        choice = self.get_option('language')
         if choice == SYSTEM_LANGUAGE:
             return SYSTEM_LANGUAGE
         language = find_supported_language([str(choice)])
@@ -961,30 +946,29 @@ class ConfigHelper:
 
     def get_max_file_size(self) -> int:
         # return the max size in bytes of files that should not be downloaded
-        # default: 0 -> all file sizes
-        return self.get_property_or('max_file_size', 0)
+        return self.get_option('max_file_size')
 
-    def get_download_also_with_cookie(self) -> dict:
-        # return if files for which a cookie is required should be downloaded
-        return self.get_property_or('download_also_with_cookie', False)
+    def get_download_also_with_cookie(self) -> bool:
+        return self.get_option('download_also_with_cookie')
 
     def report_invalid_view_logging_options(self):
         for option in map(view_logging_option, VIEW_LOGGING_MODS):
-            if not isinstance(self.get_property_or(option, False), bool):
-                logging.error('%s in config.json must be true or false. It is ignored.', option)
+            kind = CONFIG[option].kind
+            if not kind.accepts(self.get_option(option)):
+                logging.error('%s in config.json must be %s. It is ignored.', option, kind.expected)
 
     def get_view_logging_mods(self) -> list[str]:
         # return the activity types the user allowed to be downloaded although that logs a view
-        return [mod for mod in VIEW_LOGGING_MODS if self.get_property_or(view_logging_option(mod), False) is True]
+        return [mod for mod in VIEW_LOGGING_MODS if self.get_option(view_logging_option(mod)) is True]
 
     def get_write_links(self) -> dict:
         # returns what kind of shortcuts should be created
         write_links = {
-            'url': self.get_property_or('write_url_link', False),
-            'webloc': self.get_property_or('write_webloc_link', False),
-            'desktop': self.get_property_or('write_desktop_link', False),
+            'url': self.get_option('write_url_link'),
+            'webloc': self.get_option('write_webloc_link'),
+            'desktop': self.get_option('write_desktop_link'),
         }
-        if self.get_property_or('write_link', True):
+        if self.get_option('write_link'):
             link_type = (
                 'webloc' if sys.platform == 'darwin' else 'desktop' if sys.platform.startswith('linux') else 'url'
             )
@@ -1015,16 +999,14 @@ class ConfigHelper:
             ),
         )
 
-    def get_restricted_filenames(self) -> dict:
-        # return the filenames should be restricted
-        return self.get_property_or('restricted_filenames', False)
+    def get_restricted_filenames(self) -> bool:
+        return self.get_option('restricted_filenames')
 
     def get_file_naming(self) -> FileNaming:
         return FileNaming(self.get_restricted_filenames())
 
     def get_use_http(self) -> bool:
-        # return a stored boolean if http should be used instead of https
-        return self.get_property_or('use_http', False)
+        return self.get_option('use_http')
 
     def get_download_path(self) -> str:
         # return path of download location
