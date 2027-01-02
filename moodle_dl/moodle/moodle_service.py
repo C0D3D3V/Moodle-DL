@@ -9,6 +9,7 @@ from urllib.parse import unquote, urlparse, urlsplit
 from moodle_dl.answer_store import AnswerStore
 from moodle_dl.blocking_call import wait_for_blocking_call
 from moodle_dl.config import ConfigHelper
+from moodle_dl.config_schema import COURSE_OPTIONS
 from moodle_dl.database import StateRecorder
 from moodle_dl.error_text import describe_error
 from moodle_dl.failures import ExpiredLoginError, is_fault_of_one_function
@@ -361,6 +362,7 @@ class MoodleService:
             self.scanned_courses.public_ids, self.scanned_courses.listed_ids
         )
 
+        former_addresses = FormerAddresses(moodle_url, load_former_addresses(database.db_file))
         async with request_helper.connections:
             core_contents, errors = await core_handler.async_load_core_contents(
                 courses, ids_missed_last_time=left_out_courses.load_ids_with_a_fault()
@@ -382,6 +384,7 @@ class MoodleService:
                     database.get_all_saved_texts_of_forums(), [pending.file for pending in database.get_pending_files()]
                 ),
                 naming,
+                former_addresses,
                 self.opts.full_sync,
             )
             if self.opts.full_sync:
@@ -395,7 +398,6 @@ class MoodleService:
 
         await _let_a_stop_take_effect()
         logging.debug('Combine API results...')
-        former_addresses = FormerAddresses(moodle_url, load_former_addresses(database.db_file))
         ResultBuilder(moodle_url, version, get_mod_plurals(), former_addresses).add_files_to_courses(
             courses, core_contents, fetched_mods_files
         )
@@ -447,7 +449,9 @@ class MoodleService:
             options = options_of_courses.get(str(course.id), None)
             if options is not None:
                 course.overwrite_name_with = options.get('overwrite_name_with', None)
-                course.create_directory_structure = options.get('create_directory_structure', True)
+                course.create_directory_structure = options.get(
+                    'create_directory_structure', COURSE_OPTIONS.default_of('create_directory_structure')
+                )
                 course.excluded_sections = self.config.get_excluded_sections(course.id)
 
         return courses

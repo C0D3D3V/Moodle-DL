@@ -282,7 +282,7 @@ def test_book_chapter_shows_a_picture_whose_local_name_differs(fake_moodle, work
     assert addresses_in(chapter_file)[1] == 'same.png'
 
 
-def test_skipped_picture_of_a_lesson_page_keeps_its_address(fake_moodle, workdir):
+def test_same_picture_of_two_lesson_pages_is_downloaded_once_and_shown_on_both(fake_moodle, workdir):
     def page_data(form):
         path = f'80/mod_lesson/page_contents/{form["pageid"]}/a.png'
         picture = stored_file(fake_moodle, path, b'picture')
@@ -300,8 +300,8 @@ def test_skipped_picture_of_a_lesson_page_keeps_its_address(fake_moodle, workdir
     sync(config, opts)
 
     lesson_file = workdir / 'Linear Algebra' / 'Week 1' / 'Lesson' / 'Lesson.html'
-    second_address = f'{fake_moodle.base_url}webservice/pluginfile.php/80/mod_lesson/page_contents/2/a.png'
-    assert addresses_in(lesson_file) == ['a.png', second_address]
+    assert addresses_in(lesson_file) == ['a.png', 'a.png']
+    assert len(fake_moodle.downloads) == 1
 
 
 def test_long_address_in_a_description_is_not_broken_over_two_lines(config_and_opts, fake_moodle, workdir):

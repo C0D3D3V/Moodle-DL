@@ -17,8 +17,8 @@ use from their phone.
 
 | | Value | Kind |
 |---|---|---|
-| Content breadth | ~43 % (20 of 61 kinds done, 13 partial; the list grew by 16 kinds in T-000) | measured: [coverage.md](docs/coverage.md) |
-| Verified by tests | 4 of 61 kinds | measured: fake Moodle tests |
+| Content breadth | ~45 % (22 of 61 kinds done, 11 partial; the list grew by 16 kinds in T-000) | measured: [coverage.md](docs/coverage.md) |
+| Verified by tests | 6 of 61 kinds | measured: fake Moodle tests |
 | Sync speed | 50 courses, 2000 files: first sync 44.5 s, repeated sync 1.2 s with 50 ms latency (a full rescan, 161 calls) | measured: `scripts/bench_sync.py`, 2026-10-23 |
 | Front ends | CLI (interactive setup), GUI (login, courses, download, settings, notifications), MCP planned | |
 | Remaining to the goal | ~430 to 730 agent hours | estimated: [roadmap.md](docs/roadmap.md) |
@@ -27,7 +27,7 @@ use from their phone.
 
 | Area | State | Next |
 |---|---|---|
-| Core architecture | one core for the command line and the GUI; the config is untyped | T-002 |
+| Core architecture | one core for the command line and the GUI; wrong values in the config are not checked yet | T-002 |
 | Robustness | one failing item can abort a part of the run, but no broken forum discussion (#240); no request logs a view on Moodle without an opt in, and submissions and lessons (off by default) only after a change | T-005, T-006 |
 | Content coverage | files, folders, pages, books, assignments, forums, quizzes, lessons, workshops, databases, calendar, external media | glossary, wiki, H5P, SCORM, grades, blocks (T-014 to T-017) |
 | Configuration | per activity type switches, course filters, domain lists | granular options per content kind and course (T-010) |

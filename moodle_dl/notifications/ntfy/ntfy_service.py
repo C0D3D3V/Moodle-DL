@@ -8,8 +8,6 @@ from moodle_dl.notifications.remote_service import RemoteNotificationService
 
 class NtfyService(RemoteNotificationService):
     CHANNEL = 'ntfy'
-    REQUIRED_KEYS = ('topic',)
-    SENDS_ERROR_REPORTS_BY_DEFAULT = False
     ROOM = Room(
         entries_in_few_courses=5,
         entries_in_many_courses=5,

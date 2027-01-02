@@ -45,6 +45,9 @@ QT_QPA_PLATFORM=offscreen MOODLE_DL_UI_SHOTS=/tmp/shots uv run pytest tests/gui 
 | Read only page requests | `tests/core/test_page_guard.py`, `tests/core/test_view_logging.py` | no request of a sync opens a Moodle page that logs a view, also not through a redirect; the opt in opens a page once |
 | Refused calls | `tests/core/test_refused_calls.py` | maintenance, a closed function or a server error at a single call for a quiz or a workshop deletes nothing; what a teacher hides counts as deleted |
 | Quiz attempts | `tests/core/test_quiz_attempts.py` | files of answers arrive once; an open attempt is never read, and what an older version saved of it stays until it is finished; an unknown state deletes nothing |
+| Saved pages without a server | `tests/core/test_offline_page.py` | nothing that a teacher or Moodle puts into a page is loaded from outside when it is opened; what another server would show becomes a link, after the drawing if it was in one; long hostile texts cost little time |
+| Review of a quiz | `tests/core/test_quiz_review.py` | all pictures, feedback and dragged answers are there offline; what the teacher hides is not, also not the grade that Moodle sends anyway; a page is replaced if the teacher shows more later, and stays with its pictures if the teacher shows less; an older archive gets only the pictures |
+| Feedback of a lesson | `tests/core/test_lesson_feedback.py` | answers and feedback of all attempts; nothing of the report for teachers that the lesson does not show |
 | Functions of the site | `tests/core/test_offered_functions.py` | a function that the site does not offer is named once in the log, a missing type of activity is normal |
 | Unusable numbers | `tests/core/test_unusable_numbers.py` | a file whose size or time is null, a text or far too big is downloaded once and costs no other file |
 | List of quizzes | `tests/core/test_quiz_list.py` | a course with an exam is asked only if a quiz is new, changed or gone and in a full sync, all others in every sync; introductions still arrive; a refused list deletes nothing |
@@ -83,6 +86,7 @@ QT_QPA_PLATFORM=offscreen MOODLE_DL_UI_SHOTS=/tmp/shots uv run pytest tests/gui 
 | Paused channels | `tests/core/test_paused_channels.py`, `tests/gui/test_notifications_page.py` | a paused channel keeps its settings and gets nothing, also not from a run on the command line; what the wizard asks; damaged settings |
 | Errors of a login | `tests/core/test_login_errors.py` | an error of a mail or chat server says what happened and never what the server answered, because the answer can hold the password |
 | Writing config.json | `tests/core/test_config_file.py` | after a failed write at any point, the file and the program have the old options and nothing is left over; the file keeps its rights, its group and a link to it; copies of damaged files are private, and there is one for each content; changes that belong together are written once |
+| Options of config.json | `tests/core/test_config_schema.py`, `tests/core/test_config_kinds.py`, `tests/tools/test_config_reference.py` | every key that the code reads or the window saves is in the schema, the defaults and the results for odd values stay, files of older versions lose nothing, former names are named in the log without their value, warnings stand at their options, the example in the guide is valid |
 | Two programs with one config.json | `tests/core/test_config_of_two_programs.py`, `tests/gui/test_two_programs.py` | a logout, a login, a withdrawn permission and every other change of another program survive the next save, also of each page that was open meanwhile; no save of three programs or of threads gets lost; a file that was damaged meanwhile stays as it is, and only a login or a logout replaces it, without old permissions; a file that is missing for a moment brings nothing old back; a channel never joins two logins; a killed program, a drive without locks and a write protected folder stop no save |
 | Info icon | `tests/gui/test_info.py` | keyboard, Escape in a dialog, what a screen reader hears |
 | Look of the GUI | `tests/gui/test_theme.py` | colours reach the contrast of WCAG 2.2 AA in the light, dark and high contrast theme, computed for the colours of the theme and read from enlarged pictures of buttons, controls, lists, messages and pages; the focus of every kind of control can be seen; only `gui/theme.py` has colours, icons and fonts follow the system |
@@ -178,6 +182,10 @@ def test_something(configured, fake_moodle, workdir):
 
 Fixtures (`tests/conftest.py`): `fake_moodle`, `workdir` (a fresh `--path`), `configured` (loaded
 `ConfigHelper` and opts), and the helpers `make_opts()` and `write_config()`.
+
+Each test fails if the program asks for or saves a key of `config.json` that `config_schema.py` lacks, also a key of a course or a channel
+(`tests/known_config_keys.py`). A test that needs invented keys compares them with the fixture `unknown_config_keys` and clears it. Not seen are keys
+inside an object that is given to `set_property()`, and programs that a test starts as a process of their own.
 
 ### Adding a scenario from a real site
 

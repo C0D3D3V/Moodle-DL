@@ -3,6 +3,7 @@ import json
 import requests
 from requests.exceptions import RequestException
 
+from moodle_dl.config_schema import CHANNELS
 from moodle_dl.error_text import describe_answer
 from moodle_dl.notifications.message import Link
 from moodle_dl.notifications.patient_request import PatientSender
@@ -12,7 +13,7 @@ class NtfyShooter:
     def __init__(self, topic: str, server: str | None = None):
         self.topic = topic
         self._patient_sender = PatientSender()
-        self.server = server or "https://ntfy.sh/"
+        self.server = server or CHANNELS['ntfy'].default_of('server')
 
     def send(self, title: str, message: str, link: Link | None = None, is_problem: bool = False):
         data = {"topic": self.topic, "title": title, "message": message}

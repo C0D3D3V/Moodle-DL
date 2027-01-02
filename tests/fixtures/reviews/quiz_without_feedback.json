@@ -1,0 +1,29 @@
+{
+ "grade": 2.803027272727273,
+ "additionaldata": [],
+ "questions": [
+  {
+   "slot": 1,
+   "type": "multichoice",
+   "page": 0,
+   "questionnumber": "1",
+   "number": 1,
+   "html": "<div id=\"question-5-1\" class=\"que multichoice deferredfeedback complete\"><div class=\"info\"><h3 class=\"no\">Question <span class=\"qno\">1</span></h3><div class=\"state\">Complete</div><div class=\"grade\">Marked out of 1.00</div><div class=\"questionflag editable\"><input type=\"hidden\" name=\"q5:1_:flagged\" value=\"0\" /><input type=\"hidden\" value=\"qaid=17&amp;qubaid=5&amp;qid=17&amp;slot=1&amp;checksum=CHECKSUM&amp;sesskey=SESSKEY&amp;newstate=\" class=\"questionflagpostdata\" /><input type=\"checkbox\" id=\"q5:1_:flaggedcheckbox\" name=\"q5:1_:flagged\" value=\"1\" /><label id=\"q5:1_:flaggedlabel\" for=\"q5:1_:flaggedcheckbox\"><img src=\"http://moodle.invalid/theme/image.php/boost/core/1798830596/i/unflagged\" alt=\"\" class=\"questionflagimage\" id=\"q5:1_:flaggedimg\" /><span>Flag question</span></label>\n</div></div><div class=\"content\"><div class=\"formulation clearfix\"><h4 class=\"accesshide\">Question text</h4><input type=\"hidden\" name=\"q5:1_:sequencecheck\" value=\"3\" /><div class=\"qtext\" id=\"q5:1_qtext\"><div class=\"clearfix\"><p>Question with a picture. <img src=\"http://moodle.invalid/pluginfile.php/58/question/questiontext/5/1/17/picture.png\" alt=\"picture.png\"></p></div></div><fieldset class=\"ablock no-overflow visual-scroll-x\" aria-describedby=\"q5:1_qtext\"><legend class=\"prompt h6 font-weight-normal sr-only\"><span class=\"sr-only\">Question 1</span> Answer</legend><div class=\"answer\"><div class=\"r0\"><input type=\"radio\" name=\"q5:1_answer\" disabled=\"disabled\" value=\"0\" id=\"q5:1_answer0\" aria-labelledby=\"q5:1_answer0_label\" /><div class=\"d-flex w-auto\" id=\"q5:1_answer0_label\" data-region=\"answer-label\"><span class=\"answernumber\">a. </span><div class=\"flex-fill ms-1\"><p>Answer A. <img src=\"http://moodle.invalid/pluginfile.php/58/question/answer/5/1/36/picture.png\" alt=\"picture.png\"></p></div></div> </div>\n<div class=\"r1\"><input type=\"radio\" name=\"q5:1_answer\" disabled=\"disabled\" value=\"1\" id=\"q5:1_answer1\" aria-labelledby=\"q5:1_answer1_label\" checked=\"checked\" /><div class=\"d-flex w-auto\" id=\"q5:1_answer1_label\" data-region=\"answer-label\"><span class=\"answernumber\">b. </span><div class=\"flex-fill ms-1\"><p>Answer B. <img src=\"http://moodle.invalid/pluginfile.php/58/question/answer/5/1/37/picture.png\" alt=\"picture.png\"></p></div></div> </div>\n<div class=\"r0\"><input type=\"radio\" name=\"q5:1_answer\" disabled=\"disabled\" value=\"2\" id=\"q5:1_answer2\" aria-labelledby=\"q5:1_answer2_label\" /><div class=\"d-flex w-auto\" id=\"q5:1_answer2_label\" data-region=\"answer-label\"><span class=\"answernumber\">c. </span><div class=\"flex-fill ms-1\"><p>Answer C. <img src=\"http://moodle.invalid/pluginfile.php/58/question/answer/5/1/38/picture.png\" alt=\"picture.png\"></p></div></div> </div>\n</div></fieldset></div></div></div><script>\n//<![CDATA[\nM.cfg = {\"wwwroot\":\"http://moodle.invalid\",\"sesskey\":\"SESSKEY\"};\n\n//]]>\n</script><script src=\"http://moodle.invalid/lib/javascript.php/1/lib/javascript-static.js\"></script>\n",
+   "responsefileareas": [],
+   "status": "Complete",
+   "maxmark": 1
+  },
+  {
+   "slot": 5,
+   "type": "multianswer",
+   "page": 0,
+   "questionnumber": "5",
+   "number": 5,
+   "html": "<div id=\"question-5-5\" class=\"que multianswer deferredfeedback complete\"><div class=\"info\"><h3 class=\"no\">Question <span class=\"qno\">5</span></h3><div class=\"state\">Complete</div><div class=\"grade\">Marked out of 2.00</div><div class=\"questionflag editable\"><input type=\"hidden\" name=\"q5:5_:flagged\" value=\"0\" /><input type=\"hidden\" value=\"qaid=21&amp;qubaid=5&amp;qid=21&amp;slot=5&amp;checksum=CHECKSUM&amp;sesskey=SESSKEY&amp;newstate=\" class=\"questionflagpostdata\" /><input type=\"checkbox\" id=\"q5:5_:flaggedcheckbox\" name=\"q5:5_:flagged\" value=\"1\" /><label id=\"q5:5_:flaggedlabel\" for=\"q5:5_:flaggedcheckbox\"><img src=\"http://moodle.invalid/theme/image.php/boost/core/1798830596/i/unflagged\" alt=\"\" class=\"questionflagimage\" id=\"q5:5_:flaggedimg\" /><span>Flag question</span></label>\n</div></div><div class=\"content\"><div class=\"formulation clearfix\"><h4 class=\"accesshide\">Question text</h4><input type=\"hidden\" name=\"q5:5_:sequencecheck\" value=\"3\" />Complete this opening line of verse: \"The <span class=\"subquestion\"><label class=\"subq accesshide\" for=\"q5:5_sub1_answer\">Answer 1 Question 5</label><input type=\"text\" name=\"q5:5_sub1_answer\" value=\"Dog\" id=\"q5:5_sub1_answer\" size=\"4\" class=\"form-control d-inline mb-1\" readonly=\"readonly\" /></span> and the <span class=\"subquestion\"><label class=\"subq accesshide\" for=\"q5:5_sub2_answer\">Answer 2 Question 5</label><select id=\"q5:5_sub2_answer\" disabled=\"disabled\" class=\"select custom-select menuq5:5_sub2_answer\" name=\"q5:5_sub2_answer\"><option value=\"\">&nbsp;</option><option value=\"0\">Bow-wow</option><option selected=\"selected\" value=\"1\">Wiggly worm</option><option value=\"2\">Pussy-cat</option></select></span> went to sea\".</div></div></div><script>\n//<![CDATA[\nM.cfg = {\"wwwroot\":\"http://moodle.invalid\",\"sesskey\":\"SESSKEY\"};\n\n//]]>\n</script><script src=\"http://moodle.invalid/lib/javascript.php/1/lib/javascript-static.js\"></script>\n",
+   "responsefileareas": [],
+   "status": "Complete",
+   "maxmark": 2
+  }
+ ],
+ "warnings": []
+}
