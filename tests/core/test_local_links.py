@@ -606,8 +606,8 @@ def test_link_whose_text_is_its_address_leads_to_the_file(config_and_opts, fake_
 def test_long_paths_get_the_windows_prefix(monkeypatch):
     monkeypatch.setattr(local_links.sys, 'platform', 'win32')
 
-    assert local_links._path_for_access('C:\\a\\b.html') == '\\\\?\\C:\\a\\b.html'
-    assert local_links._path_for_access('\\\\server\\share') == '\\\\server\\share'
+    assert local_links.path_for_access('C:\\a\\b.html') == '\\\\?\\C:\\a\\b.html'
+    assert local_links.path_for_access('\\\\server\\share') == '\\\\server\\share'
 
 
 def test_every_file_type_of_the_content_providers_counts_as_a_local_copy():

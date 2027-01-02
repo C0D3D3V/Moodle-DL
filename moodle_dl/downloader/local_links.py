@@ -116,7 +116,7 @@ class LocalLinks:
         return list(documents.values())
 
     def _update(self, document: _Document) -> bool:
-        with open(_path_for_access(document.path), 'rb') as file:
+        with open(path_for_access(document.path), 'rb') as file:
             # Keeps the bytes of files that were saved with another encoding.
             text = file.read().decode('utf-8', errors='surrogateescape')
 
@@ -129,10 +129,10 @@ class LocalLinks:
         new_text = replace_addresses(text, lambda address: self._new_address(address, document))
         if new_text == text:
             return False
-        if not os.access(_path_for_access(document.path), os.W_OK):
+        if not os.access(path_for_access(document.path), os.W_OK):
             raise _WriteProtectedError(document.path)
         with self._storing_that_links_are_current(document):
-            _replace_content(_path_for_access(document.path), new_text.encode('utf-8', errors='surrogateescape'))
+            replace_content(path_for_access(document.path), new_text.encode('utf-8', errors='surrogateescape'))
         return True
 
     def _storing_that_links_are_current(self, document: _Document) -> AbstractContextManager:
@@ -162,7 +162,7 @@ class LocalLinks:
         target = self._find_copy(moodle_file)
         if target is None and old_target is not None:
             target = document.moves.new_paths.get(old_target, old_target)
-        if target is None or not os.path.isfile(_path_for_access(target)):
+        if target is None or not os.path.isfile(path_for_access(target)):
             return None
 
         folder = os.path.dirname(document.path)
@@ -179,7 +179,7 @@ class LocalLinks:
             if copy.is_at_least_as_new_as(moodle_file)
         ]
         copies.sort(key=lambda copy_and_path: copy_and_path[0] != moodle_file)
-        return next((path for _, path in copies if os.path.isfile(_path_for_access(path))), None)
+        return next((path for _, path in copies if os.path.isfile(path_for_access(path))), None)
 
     def _get_copies(self) -> dict[PluginFile, list[tuple[PluginFile, str]]]:
         if self._copies is None:
@@ -246,14 +246,14 @@ def _encoded_relative_address(target: str, folder: str, fragment: str) -> str | 
     return address
 
 
-def _path_for_access(absolute_path: str) -> str:
+def path_for_access(absolute_path: str) -> str:
     "Without the prefix, Windows does not find files with a long path."
     if sys.platform == 'win32' and not absolute_path.startswith('\\\\'):
         return PT.LONG_PATH_PREFIX + absolute_path
     return absolute_path
 
 
-def _replace_content(path: str, content: bytes) -> None:
+def replace_content(path: str, content: bytes) -> None:
     "Replace the content atomically. Permissions and modification time stay, and a symbolic link stays a link."
     path = os.path.realpath(path)
     old = os.stat(path)

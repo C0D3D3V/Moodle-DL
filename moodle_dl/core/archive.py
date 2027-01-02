@@ -42,10 +42,14 @@ def load_missing_files(session: Session) -> list[Course]:
     return [course for course in courses if course.files]
 
 
-def _are_paths_settled(session: Session) -> bool:
+def are_paths_settled(session: Session) -> bool:
     "Otherwise the paths, or even the database, can belong to another folder. See moved_folder.py"
     move = find_move(session)
-    if move is None or move.can_wait:
+    return move is None or move.can_wait
+
+
+def _are_paths_settled(session: Session) -> bool:
+    if are_paths_settled(session):
         return True
     logging.warning('Nothing was changed, because the paths can lead to files of another folder. Scan first.')
     return False

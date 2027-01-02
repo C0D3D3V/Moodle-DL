@@ -29,6 +29,7 @@ from moodle_dl.cli import (
     NotificationsWizard,
     init_config,
 )
+from moodle_dl.cli.improving_pages import clean_quizzes_and_lessons
 from moodle_dl.cli.moved_folder import UnclearFolderError, follow_moved_folder
 from moodle_dl.cli.public_courses import add_public_courses, remove_public_courses
 from moodle_dl.cli.switched_off import tell_once_what_is_off
@@ -80,8 +81,12 @@ _STOPPED_AFTER_SAVED_STEPS = 'Stopped. Completed settings are saved.'
 def choose_task(config: ConfigHelper, opts: MoodleDlOpts):
     with _ending_if_stopped(_STOPPED_AFTER_SAVED_STEPS if opts.config else 'Stopped.'):
         was_wizard_chosen = _run_chosen_wizard(config, opts)
-    if not was_wizard_chosen:
+    if was_wizard_chosen:
+        return
+    if opts.full_sync or not opts.clean_quizzes_and_lessons:
         run_main(config, opts)
+    if opts.clean_quizzes_and_lessons:
+        clean_quizzes_and_lessons(config, opts)
 
 
 @contextmanager
@@ -365,6 +370,18 @@ def get_parser():
         help=(
             'Delete old copies of files. It allows you to delete entries from the database'
             + ' and from local file system.'
+        ),
+    )
+
+    group.add_argument(
+        '--clean-quizzes-and-lessons',
+        dest='clean_quizzes_and_lessons',
+        default=False,
+        action='store_true',
+        help=(
+            'Clean the quizzes and lessons that versions up to 2.3.13 saved, because these pages load scripts from'
+            ' other servers each time you open them. Your answers stay as they are, only the look of the pages changes.'
+            ' This can not be undone. It needs no Moodle. Together with --full-sync, the sync comes first.'
         ),
     )
 
@@ -735,6 +752,8 @@ def _run_program(args, asks_for_folder: bool):
     opts = post_process_opts(MoodleDlOpts(**vars(parser.parse_args(args))))
     if opts.moodle_moved_from is not None and (opts.gui or opts.path is None):
         parser.error('--moodle-moved-from does not work with the window. Run it once without --gui.')
+    if opts.clean_quizzes_and_lessons and (opts.gui or opts.path is None):
+        parser.error('--clean-quizzes-and-lessons does not work with the window. There, "Full scan..." offers it.')
     # The folder of the user can be missing, new or switched later, so its log never lies there.
     if is_output_lost(opts.gui) or opts.path is None:
         log_to_file_instead(opts)
