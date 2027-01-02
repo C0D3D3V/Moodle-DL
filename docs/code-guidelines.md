@@ -106,7 +106,8 @@ and for dashes used as punctuation. String literals (user facing text, test data
   iterating. Build file system paths only through `FileNaming` and `PathTools` so names are sanitised and stay inside the
   download folder.
 - Async code never blocks: no `requests`, `time.sleep` or large synchronous file work inside `async def`
-  (use aiohttp, `asyncio.sleep`, `asyncio.to_thread`).
+  (use aiohttp, `asyncio.sleep`, `asyncio.to_thread`). In the downloader, work with files goes through `finish_in_thread()`, because
+  a stopped task does not wait for `asyncio.to_thread`.
 
 ## 7. Tests
 

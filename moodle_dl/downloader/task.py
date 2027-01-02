@@ -6,6 +6,7 @@ import os
 import posixpath
 import re
 import shutil
+import sys
 import threading
 import time
 import urllib
@@ -143,7 +144,6 @@ class Task:
         self._created_folders: list[str] = []
 
         self._path_before_rename = ''
-        self._is_new_name_stored = False
 
         self._stored_paths = stored_paths
         # Asked before any task runs, because later another file can be at the old path.
@@ -288,22 +288,48 @@ class Task:
         self._report_after_failure(DlEvent.ERROR_ANSWER_STAYS)
 
     def _restore_renamed_file(self) -> None:
-        "The new version did not arrive, and the database still has the old path."
+        "The new version did not arrive."
         if self._path_before_rename == '':
             return
         if os.path.exists(self._path_before_rename):
             # Another task took the name.
             logging.info('[%d] The old file is now %r', self.task_id, self.file.old_file.saved_to)
+        else:
+            try:
+                self._rename_old_version(self._path_before_rename)
+                return
+            except Exception as err:
+                logging.warning('[%d] %r could not get its name back: %s', self.task_id, self._path_before_rename, err)
+        if self.file.replaces_error_answer:
             self._report_after_failure(DlEvent.OLD_FILE_RENAMED)
-            return
+
+    def _rename_old_version(self, new_path: str) -> None:
+        """
+        The process can end at any moment, so the file has both names until the database knows the new one.
+        @raise Exception: The file keeps its name, on disk and in the database
+        """
+        old_file = self.file.old_file
+        path = old_file.saved_to
+        has_both_names = _add_name(path, new_path)
+        if not has_both_names:
+            shutil.move(path, new_path)
+        old_file.saved_to = new_path
         try:
-            shutil.move(self.file.old_file.saved_to, self._path_before_rename)
-            self.file.old_file.saved_to = self._path_before_rename
-            if self._is_new_name_stored:
-                self._report_after_failure(DlEvent.OLD_FILE_RENAMED)
-        except OSError as err:
-            logging.warning('[%d] %r could not get its name back: %s', self.task_id, self._path_before_rename, err)
-            self._report_after_failure(DlEvent.OLD_FILE_RENAMED)
+            # The repair of a saved error message starts again from its first path.
+            if not self.file.replaces_error_answer:
+                self.callback(DlEvent.OLD_FILE_RENAMED, self)
+        except Exception:
+            if has_both_names:
+                os.remove(new_path)
+            else:
+                shutil.move(new_path, path)
+            old_file.saved_to = path
+            raise
+        if has_both_names:
+            try:
+                os.remove(path)
+            except OSError as err:
+                logging.warning('[%d] %r is now also %r: %s', self.task_id, path, new_path, err)
 
     def _report_after_failure(self, event: DlEvent) -> None:
         try:
@@ -323,11 +349,10 @@ class Task:
         new_path = PT.get_unused_path_of_old_version(old_path)
 
         try:
-            shutil.move(old_path, new_path)
-            self.file.old_file.saved_to = new_path
+            self._rename_old_version(new_path)
             self._path_before_rename = old_path
-        except OSError:
-            logging.warning('[%d] Failed to renaming old file %r to %r', self.task_id, old_path, new_path)
+        except Exception as err:
+            logging.warning('[%d] Failed to rename old file %r to %r: %s', self.task_id, old_path, new_path, err)
 
     class YtLogger:
         "logger for yt-dlp"
@@ -457,6 +482,7 @@ class Task:
         rel_pos = final_filename.find(self.destination)
         if rel_pos >= 0:
             final_filename = final_filename[rel_pos:]
+        _flush_to_disk(final_filename)
         self.file.saved_to = final_filename
 
     def is_blocked_for_yt_dlp(self, url: str):
@@ -623,7 +649,7 @@ class Task:
         ydl._download_retcode = 0  # pylint: disable=protected-access
         try:
             return_code = await finish_in_thread(
-                ydl.download, dl_url, executor=self.thread_pool, request_end=self._request_end_of_yt_dlp
+                ydl.download, dl_url, executor=self.thread_pool, request_end=self.request_skip
             )
             is_successful = return_code == 0
         except DownloadCancelled:
@@ -636,16 +662,6 @@ class Task:
         if self.status.yt_dlp_was_skipped:
             raise DownloadSkippedError()
         return is_successful
-
-    def _request_end_of_yt_dlp(self) -> None:
-        """
-        yt-dlp can still need a while, for example for ffmpeg, and the window ends the process after two seconds. So the
-        database has to know where the old file is until it gets its name back.
-        """
-        self.request_skip()
-        if self._path_before_rename != '':
-            self._is_new_name_stored = True
-            self._report_after_failure(DlEvent.OLD_FILE_RENAMED)
 
     async def download_using_yt_dlp(self, dl_url: str, infos: HeadInfo):
         """
@@ -1144,6 +1160,7 @@ class Task:
             await self._get_download_method()()
 
             logging.debug('[%d] Download finished', self.task_id)
+            await finish_in_thread(_flush_to_disk, self.file.saved_to)
             self.set_utime()
             self.report_success()
         except FileNotAvailableError as reason:
@@ -1451,11 +1468,40 @@ def _is_same_file(path: str, other_path: str) -> bool:
         return False
 
 
+def _add_name(path: str, new_path: str) -> bool:
+    "@return: False if the file can only be renamed. Not every drive knows files with two names."
+    # Windows refuses it if another program has the file open. Then the first name could not be removed later.
+    os.rename(path, path)
+    # Windows can not remove one name of a write-protected file.
+    if os.path.islink(path) or not os.access(path, os.W_OK):
+        return False
+    try:
+        os.link(path, new_path)
+    except FileExistsError:
+        raise
+    except OSError:
+        return False
+    return True
+
+
+def _flush_to_disk(path: str) -> None:
+    "Otherwise the database can name a file that is empty after a power failure."
+    try:
+        # Windows flushes only a file that is open for writing.
+        file = open(path, 'r+b' if sys.platform == 'win32' else 'rb')
+    except OSError:
+        return
+    with file:
+        PT.flush_to_disk(file)
+
+
 def _copy_to_disk(source: str, target: str, should_stop: threading.Event) -> None:
     "The copy is safe from a power failure, so source can be removed afterwards."
     with open(source, 'rb') as source_file, open(target, 'wb') as target_file:
         while not should_stop.is_set() and (chunk := source_file.read(1024 * 1024)):
             target_file.write(chunk)
+        if should_stop.is_set():
+            return
         PT.flush_to_disk(target_file)
     shutil.copystat(source, target)
 

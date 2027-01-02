@@ -2,6 +2,7 @@
 
 import asyncio
 import json
+import os
 import re
 import shutil
 import sqlite3
@@ -661,12 +662,16 @@ def test_old_link_that_can_not_get_its_name_back_stays_known(config_and_opts, fa
             raise PermissionError('opened by another program')
         return move(source, target)
 
+    def no_second_name(*_):
+        raise PermissionError('not supported by this drive')
+
     async def fail(_task, *_args, **_kwargs):
         raise OSError('disk full')
 
     with monkeypatch.context() as patch:
         patch.setattr(Task, 'download_url', fail)
         patch.setattr(shutil, 'move', fail_to_move_back)
+        patch.setattr(os, 'link', no_second_name)
         sync(*config_and_opts)
     add_picture(fake_moodle, LABEL_PICTURE)
     sync(*config_and_opts)

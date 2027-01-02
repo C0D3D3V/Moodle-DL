@@ -334,8 +334,14 @@ A file ends at once while it waits for a server. yt-dlp waits in a thread that n
 request and each piece of data, after 20 seconds without data at the latest, unless `socket_timeout` in `yt_dlp_options` says otherwise.
 ffmpeg, which joins, converts or loads a video for yt-dlp, and the move of a file to another drive are not interrupted.
 Ctrl+C and the end of the window cancel the task of each file. Before it removes its files and gives the old version its name back, it waits for its thread
-(`file_work.py`), because a late thread would empty or replace the old version. As the window ends the process two seconds later, the database first gets
-the `_old` path if yt-dlp still works. Every write into the archive from a coroutine goes through `file_work.py`.
+(`file_work.py`), because a late thread would empty or replace the old version. A wait of more than a second is logged once.
+Every write of a download that goes on in a thread goes through `file_work.py`.
+
+The process can also end at any moment: the window ends it two seconds after the stop, and a run can be killed or lose its power. So the database always names a
+complete version of a file. The old version has both names, the first and the one with `_old`, until the database knows the second, and the same on the way back.
+On drives without second names it is renamed, and for a moment the database names a path where nothing is. A new version is flushed to the disk before the
+database names it. A saved error message of Moodle is the exception: its entry keeps the first path and is marked until the file has arrived.
+
 An activity whose page logs a view counts as opened directly before the first request, so a skip before it does not use up the only try.
 Ctrl+C is different: it ends the process, during a scan after up to three seconds for the answer to a request that logs a view, and the next run sends the news. The numbers of a download change too often for
 events, so who shows them reads `RunControl.download.status` at an interval of his own.

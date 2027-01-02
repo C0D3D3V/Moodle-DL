@@ -306,17 +306,22 @@ class StateRecorder:
 
     def store_new_path(self, file: File):
         with self._transaction() as cursor:
-            cursor.execute('UPDATE files SET saved_to = ? WHERE file_id = ?;', (file.saved_to, file.file_id))
+            self._store_new_path(cursor, file)
+
+    @staticmethod
+    def _store_new_path(cursor: sqlite3.Cursor, file: File):
+        "A document takes along what is known about its links."
+        cursor.execute(
+            """UPDATE OR REPLACE documents_with_updated_links SET saved_to = :new_path
+            WHERE saved_to = (SELECT saved_to FROM files WHERE file_id = :file_id);""",
+            {'new_path': file.saved_to, 'file_id': file.file_id},
+        )
+        cursor.execute('UPDATE files SET saved_to = ? WHERE file_id = ?;', (file.saved_to, file.file_id))
 
     def store_as_old_version(self, old_file: File, file: File):
         "old_file is an entry of its own, and its path can be new. It becomes the oldest version of file."
         with self._transaction() as cursor:
-            cursor.execute(
-                """UPDATE OR REPLACE documents_with_updated_links SET saved_to = :new_path
-                WHERE saved_to = (SELECT saved_to FROM files WHERE file_id = :file_id);""",
-                {'new_path': old_file.saved_to, 'file_id': old_file.file_id},
-            )
-            cursor.execute('UPDATE files SET saved_to = ? WHERE file_id = ?;', (old_file.saved_to, old_file.file_id))
+            self._store_new_path(cursor, old_file)
             file.old_file = old_file
             self._add_older_versions(cursor, file)
 

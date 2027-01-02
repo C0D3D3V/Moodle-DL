@@ -41,7 +41,8 @@ async def finish_in_thread(
     request_end: Callable[[], None] = lambda: None,
 ) -> T:
     "If the task is cancelled, a function that has not started yet never starts. See wait_for_thread() for the rest."
-    # Whoever takes it first decides whether the function runs.
+    # Whoever takes it first decides whether the function runs. The future does not tell, because asyncio can cancel it
+    # also while the thread already works.
     decision = threading.Lock()
 
     def run() -> T | None:
@@ -60,15 +61,20 @@ async def finish_in_thread(
 @contextlib.asynccontextmanager
 async def open_in_thread(path: str, mode: str, **options: Any) -> AsyncIterator[IO]:
     "The file is closed at the end of the block in any case. Write with finish_in_thread(file.write, ...)."
-    opened: list[IO] = []
+    file: IO | None = None
+
+    def open_file() -> None:
+        # Not returned, because a task that is stopped gets no result, but has to close the file.
+        nonlocal file
+        file = open(path, mode, **options)
+
     try:
-        await finish_in_thread(lambda: opened.append(open(path, mode, **options)))
-        yield opened[0]
+        await finish_in_thread(open_file)
+        yield file
     finally:
-        for file in opened:
-            if file.closed:
-                continue
+        if file is not None and not file.closed:
             try:
                 await finish_in_thread(file.close)
             finally:
+                # A second stop can keep the thread from starting.
                 file.close()

@@ -23,6 +23,7 @@ class DownloadService:
     MAX_FAILURES_IN_A_ROW = 3
     # More failures with the same error are reported as one.
     MAX_REPORTS_PER_ERROR = 5
+    SECONDS_BEFORE_NOTE_OF_WAITING = 1
 
     def __init__(self, courses: list[Course], config: ConfigHelper, opts: MoodleDlOpts, database: StateRecorder):
         self.courses = courses
@@ -184,6 +185,7 @@ class DownloadService:
             # Wait for the remaining downloads to finish
             await asyncio.wait(dl_tasks)
         finally:
+            asyncio.get_running_loop().call_later(self.SECONDS_BEFORE_NOTE_OF_WAITING, _note_unfinished_work, dl_tasks)
             # Without its connections, a task that still runs would report a failed download.
             await cancel_and_wait({status_logger_task, *dl_tasks})
 
@@ -257,3 +259,8 @@ class DownloadService:
     @staticmethod
     def _get_error_answers(tasks: list[Task]) -> list[MoodleErrorAnswer]:
         return [task.status.error for task in tasks if isinstance(task.status.error, MoodleErrorAnswer)]
+
+
+def _note_unfinished_work(dl_tasks: set[asyncio.Task]) -> None:
+    if not all(task.done() for task in dl_tasks):
+        logging.info('Stopped. Moodle-DL still has to finish its work on a file and then ends by itself. Please wait.')

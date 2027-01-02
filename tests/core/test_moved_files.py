@@ -1051,6 +1051,7 @@ def test_old_version_of_a_page_keeps_its_links_while_another_page_is_blocked(
     with monkeypatch.context() as patch:
         if not can_be_renamed:
             patch.setattr(shutil, 'move', fail)
+            patch.setattr(os, 'link', fail)
         sync(config, opts)
     sync(config, opts)
 
