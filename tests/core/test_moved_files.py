@@ -534,6 +534,7 @@ def test_link_follows_a_moved_file_that_the_student_had_removed(configured, fake
         # Another file took the place of the first one and then moved too.
         ([('a', 'b'), ('a', 'c')], {'a': 'b'}),
         ([('a', 'b'), ('c', 'a')], {'a': 'b', 'c': 'a'}),
+        ([('a', 'b'), ('c', 'a'), ('a', 'd')], {'a': 'b', 'c': 'd'}),
     ],
 )
 def test_moves_are_joined_per_file(moves, expected):

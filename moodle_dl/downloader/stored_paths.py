@@ -66,6 +66,7 @@ class StoredPaths:
         self._database = database
         self._entries_at: dict[tuple, list[File]] | None = None
         self._claimed_places: set[tuple] = set()
+        self._ids_of_moved_entries: set[int] = set()
         self._ids_of_folders: dict[str, tuple[int, int] | str] = {}
 
     def claim_previous_place(self, file: File, new_path: str | None) -> PreviousPlace:
@@ -203,6 +204,20 @@ class StoredPaths:
             return PreviousPlace()
         self._claimed_places.add(place)
         return PreviousPlace(path, path if os.path.isfile(path) else '')
+
+    def is_path_of_other_file(self, path: str, old_file: File) -> bool:
+        """
+        @return: Whether another entry still names the path, also if its file is gone. Saved pages link to it there, so
+            they would show the wrong file, and moves are stored only as pairs of paths, see join_moves().
+        """
+        return any(
+            entry.file_id not in self._ids_of_moved_entries and not entry.deleted and entry.time_stamp > 0
+            for entry in self._get_entries_at(path)
+            if entry.file_id != old_file.file_id
+        )
+
+    def note_stored_move(self, old_file: File) -> None:
+        self._ids_of_moved_entries.add(old_file.file_id)
 
     def is_stored(self, path: str) -> bool:
         return bool(self._get_entries_at(path))

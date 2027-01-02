@@ -244,10 +244,18 @@ class Task:
         Rename target_path if necessary to a unused filename and touch the target_path
         @return: Path to the touched target file
         """
-        target_path = PT.get_unused_file_path(target_path)
+        target_path = self._find_unused_path(target_path)
         PT.touch_file(target_path)
         self._created_files.add(target_path)
         return target_path
+
+    def _find_unused_path(self, wanted_path: str) -> str:
+        old_file = self.file.old_file
+        if old_file is None:
+            return PT.get_unused_file_path(wanted_path)
+        return PT.get_unused_file_path(
+            wanted_path, lambda path: self._stored_paths.is_path_of_other_file(path, old_file)
+        )
 
     def _remove_created_file(self, path: str):
         "Remove a file this task created. Afterwards another task can use the path, so it is no longer ours."
@@ -752,7 +760,7 @@ class Task:
             return
 
         logging.debug('[%d] Moving old file %r to %r', self.task_id, old_path, wanted_path)
-        new_path = PT.get_unused_file_path(wanted_path)
+        new_path = self._find_unused_path(wanted_path)
         self.callback(DlEvent.WILL_MOVE_OLD_FILE, self, new_path=new_path)
         try:
             os.replace(old_path, new_path)
@@ -1259,6 +1267,8 @@ class Task:
         self.file.time_stamp = int(time.time())
         self.status.state = TaskState.FINISHED
         self.callback(DlEvent.FINISHED, self)
+        if self.moved_file is not None:
+            self._stored_paths.note_stored_move(self.file.old_file)
 
     def report_failure(self):
         self.status.state = TaskState.FAILED
