@@ -490,19 +490,22 @@ signal.signal(signal.SIGTERM, signal.SIG_IGN)
 open({str(started)!r}, 'x').close()
 time.sleep({2 * LIMIT_SECONDS})
 """
-    process_ids = []
+    processes = []
 
     class ImpatientProcess(subprocess.Popen):
         "Ctrl+C comes again while the program has its second to end."
+
+        def __init__(self, *args, **kwargs):
+            super().__init__(*args, **kwargs)
+            processes.append(self)
 
         def wait(self, timeout=None):
             if timeout == program_run._SECONDS_TO_END:
                 raise KeyboardInterrupt
             return super().wait(timeout)
 
-    def interrupt(process_id):
+    def interrupt(_process_id):
         if started.exists():
-            process_ids.append(process_id)
             raise KeyboardInterrupt
 
     with pytest.MonkeyPatch.context() as patch:
@@ -510,8 +513,7 @@ time.sleep({2 * LIMIT_SECONDS})
         with pytest.raises(KeyboardInterrupt):
             ProgramRun('test', program_run.PROGRAM_LOG).run([sys.executable, '-c', code], str(tmp_path), interrupt)
 
-    _, status = os.waitpid(process_ids[0], 0)
-    assert os.WTERMSIG(status) == signal.SIGKILL
+    assert processes[0].wait(LIMIT_SECONDS) == -signal.SIGKILL
 
 
 def test_secret_on_the_border_of_two_parts_of_a_line_is_censored(workdir, fake_moodle, script, caplog):
