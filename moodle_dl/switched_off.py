@@ -53,6 +53,11 @@ class SwitchedOff:
         return tuple(key for key in self.options if key in checks)
 
     @property
+    def choices_of_content(self) -> tuple[str, ...]:
+        "The options that stand under What to download"
+        return tuple(key for key in self.options if key not in (*self.weaker_checks, COMMAND))
+
+    @property
     def has_command(self) -> bool:
         return COMMAND in self.options
 

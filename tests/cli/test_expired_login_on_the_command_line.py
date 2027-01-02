@@ -90,14 +90,15 @@ def test_login_comes_before_the_command_of_the_user(run, workdir, fake_moodle, m
         assert ['log in again' in message for message in messages] == [False, True]
 
 
-def test_a_no_ends_the_run_and_tells_the_channels(run, workdir, fake_moodle, messenger):
+@pytest.mark.parametrize('flags', [[], ['--log-responses']])
+def test_a_no_ends_the_run_and_tells_the_channels_once(run, workdir, fake_moodle, messenger, flags):
     fake_moodle.expire_login()
 
     with pytest.raises(ExpiredLoginError):
-        run(False)
+        run(False, 'correct horse', *flags)
 
     assert saved_files(workdir) == set()
-    assert 'log in again' in str(messenger.received)
+    assert ['log in again' in str(message) for message in messenger.received] == [True]
 
 
 def test_a_login_that_expires_twice_is_asked_about_once(run, fake_moodle, monkeypatch):

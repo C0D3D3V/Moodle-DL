@@ -180,47 +180,42 @@ def run_main(config: ConfigHelper, opts: MoodleDlOpts):
     session = Session(opts, config)
     tell_once_what_is_off(config)
 
-    last_reported_error = None
-    error_before_the_login = None
-
     def report(error: BaseException) -> None:
-        nonlocal last_reported_error
-        if error is last_reported_error:
-            return
-        last_reported_error = error
         if sentry_connected:
             sentry_sdk.capture_exception(error)
         report_failed_run(notify_services, error)
 
     def ask_for_login(error: LoginNeededError) -> None:
-        nonlocal error_before_the_login
         if MoodleWizard(config, opts).log_in_again(error):
-            error_before_the_login = error
-        else:
-            report(error)
+            raise _LoggedInAgainError
+        report(error)
 
     try:
         try:
             _run_once(session, notify_services, ask_for_login)
-        except LoginNeededError as error:
-            if error not in (error_before_the_login, last_reported_error):
-                ask_for_login(error)
-            if error is not error_before_the_login:
-                raise
+        except _LoggedInAgainError:
             _run_once(session, notify_services, report)
-    except SystemExit:
-        # The login has said why.
+    except (SystemExit, LoginNeededError):
+        # The login has said why, or the run has handed its error to report().
         raise
     except BaseException as base_err:
         report(base_err)
         raise
 
 
+class _LoggedInAgainError(Exception):
+    "The run has to start once more."
+
+
 def _run_once(
     session: Session, notify_services: list[NotificationService], on_needed_login: Callable[[LoginNeededError], None]
 ) -> None:
     if session.opts.log_responses:
-        asyncio.run(plan_sync(session, RunControl()))
+        try:
+            asyncio.run(plan_sync(session, RunControl()))
+        except LoginNeededError as error:
+            on_needed_login(error)
+            raise
         logging.info("All JSON-responses from Moodle have been written to the responses.log file.")
     else:
         sync(session, RunControl(), notify_services, on_needed_login)

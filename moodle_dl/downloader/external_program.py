@@ -17,6 +17,7 @@ from dataclasses import dataclass
 from pathlib import PureWindowsPath
 from typing import Any
 
+from moodle_dl.censoring import PROGRAM_LOG
 from moodle_dl.downloader.program_run import ProgramNotStartedError, ProgramRun, split_command
 from moodle_dl.file_naming import FileNaming
 from moodle_dl.types import DownloadSkippedError
@@ -37,7 +38,7 @@ _INVALID_CHARACTER = re.compile('[\ud800-\udfff]')
 
 
 class ExternalProgramError(Exception):
-    "The message is for the user and contains neither the URL nor output of the program."
+    "The message is for the user and contains neither the URL nor the folder or output of the program."
 
 
 @dataclass(frozen=True)
@@ -87,7 +88,8 @@ class ExternalProgram:
         program, *arguments = self._split(command)
         if not any(URL_PLACEHOLDER in argument for argument in arguments):
             raise ExternalProgramError(
-                f'The command {program!r} in {_OPTION_NAME} needs a program and the argument %U for the URL'
+                f'The command {os.path.basename(program)!r} in {_OPTION_NAME} needs a program and the argument %U for'
+                ' the URL'
             )
         url = url.strip()
         if not re.match('https?://', url, re.IGNORECASE):
@@ -200,7 +202,7 @@ class ExternalProgram:
         try:
             exit_status = self._run.run(self._arguments, folder, look_after, on_output=signs_of_life.note)
         except ProgramNotStartedError as err:
-            raise ExternalProgramError(f'The external program {self.name!r} could not be started: {err}') from err
+            raise ExternalProgramError(f'The external program {self.name!r} could not be started: {err}') from None
         if exit_status != 0:
             if last_lines := self._run.last_lines:
                 self._log.error('Last output of %r:\n%s', self.name, '\n'.join(last_lines))
@@ -366,13 +368,15 @@ def _make_deletable(folder: str) -> None:
 def _find_program(program: str) -> str:
     "The path is absolute, because a relative one would lead to files that were downloaded from a course."
     path = shutil.which(program)
+    name = os.path.basename(program)
     if path is None:
+        PROGRAM_LOG.warning('%r was not found', program)
         raise ExternalProgramError(
-            f'The program {program!r} was not found. Install it or correct {_OPTION_NAME} in config.json'
+            f'The program {name!r} was not found. Install it or correct {_OPTION_NAME} in config.json'
         )
     if _ON_WINDOWS and (_is_run_by_cmd(path) or _is_run_by_cmd(os.path.realpath(path))):
         raise ExternalProgramError(
-            f'{program!r} in {_OPTION_NAME} is a batch file or cmd.exe. These can run a part of an address from a'
+            f'{name!r} in {_OPTION_NAME} is a batch file or cmd.exe. These can run a part of an address from a'
             ' course as a command. Use the program that the batch file starts'
         )
     return os.path.abspath(path)

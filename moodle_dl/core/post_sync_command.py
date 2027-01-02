@@ -213,8 +213,7 @@ def _run(command: PostSyncCommand, folder: str, list_of_changes: dict, should_st
         exit_status = 0
         try:
             exit_status = program.run(arguments, folder, look_after, stdin)
-        except ProgramNotStartedError as error:
-            PROGRAM_LOG.warning('%s could not be started: %s', name, error)
+        except ProgramNotStartedError:
             failure_kind = CommandFailureKind.NOT_STARTED
         except _TimeLimitError:
             failure_kind = CommandFailureKind.TIME_LIMIT

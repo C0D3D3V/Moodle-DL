@@ -213,14 +213,18 @@ def sync(
 ) -> list[Task]:
     """
     Blocks until its end, and must not be called inside an event loop. The caller hands an error to report_failed_run().
-    @param on_needed_login: Tells it before the command of the user runs, which can need an hour. Not for the error of
-        a scan.
+    @param on_needed_login: Tells it before the command of the user runs, which can need an hour. Each
+        LoginNeededError that this function raises was handed to it before.
     @return: The failed downloads
     @raise RunStoppedError: The user has stopped it before the download. Later, a stop ends it early without an error.
     @raise LoginNeededError: Also after a part of the files has arrived, and after the news about them were sent
     """
-    plan = asyncio.run(plan_sync(session, control))
-    failed_downloads = asyncio.run(download(session, plan, control))
+    try:
+        plan = asyncio.run(plan_sync(session, control))
+        failed_downloads = asyncio.run(download(session, plan, control))
+    except LoginNeededError as error:
+        on_needed_login(error)
+        raise
     needed_login, failed_downloads = asyncio.run(find_needed_login(session, failed_downloads, control))
     control.enter(RunPhase.NOTIFYING)
     changes = send_news(services, plan.database, failed_downloads)

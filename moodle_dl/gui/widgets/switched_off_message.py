@@ -12,7 +12,7 @@ from moodle_dl.gui.accessibility import announce
 from moodle_dl.gui.widgets.forms import button
 from moodle_dl.gui.widgets.long_lists import join_first_names
 from moodle_dl.gui.widgets.message import Message
-from moodle_dl.switched_off import ALL_LESSON_PAGES, COMMAND, OPEN_ATTEMPTS, SwitchedOff
+from moodle_dl.switched_off import ALL_LESSON_PAGES, OPEN_ATTEMPTS, SwitchedOff
 
 
 class SwitchedOffMessage(Message):
@@ -45,9 +45,7 @@ class SwitchedOffMessage(Message):
         self.show_text(self._describe(switched_off, name_of_course), 'warning', is_announced)
 
     def _option_to_show(self) -> str:
-        others = (*self._switched_off.weaker_checks, COMMAND)
-        content = [key for key in self._switched_off.options if key not in others]
-        return content[0] if content else ''
+        return next(iter(self._switched_off.choices_of_content), '')
 
     def _describe(self, switched_off: SwitchedOff, name_of_course: Callable[[int], str]) -> str:
         if not switched_off.names_something:

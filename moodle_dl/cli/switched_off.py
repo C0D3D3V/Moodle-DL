@@ -37,12 +37,7 @@ def _describe(switched_off: SwitchedOff) -> str:
             ' them off again in the window or in config.json, or for one run with'
             f' `{" ".join(map(flag_of, switched_off.weaker_checks))}`.'
         )
-    others = (*switched_off.weaker_checks, COMMAND)
-    contents = replace(
-        switched_off,
-        options=tuple(key for key in switched_off.options if key not in others),
-        servers=(),
-    )
+    contents = replace(switched_off, options=switched_off.choices_of_content, servers=())
     if contents.names_something:
         # The wizard does not offer the options of every course.
         ways = 'in the window' if contents.courses else 'with `moodle-dl --config`, in the window'

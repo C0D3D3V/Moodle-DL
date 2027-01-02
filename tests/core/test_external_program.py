@@ -1196,3 +1196,21 @@ def test_program_that_can_not_be_started(tmp_path, monkeypatch):
 
     with pytest.raises(ExternalProgramError, match="'tool' could not be started"):
         run_program('tool %U', tmp_path)
+
+
+@pytest.mark.parametrize('is_there', [True, False])
+def test_sentry_does_not_get_the_folder_of_a_program(tmp_path, sentry, monkeypatch, is_there):
+    folder = '-'.join(['folder', 'secret'])
+    program = tmp_path / folder / 'tool'
+    if is_there:
+        monkeypatch.setattr(external_program.shutil, 'which', lambda path: path)
+    sentry.connect()
+
+    try:
+        run_program(f'"{program}" %U', tmp_path)
+    except ExternalProgramError:
+        logging.getLogger().exception('The link failed')
+
+    events = json.dumps(sentry.events())
+    assert "'tool'" in events
+    assert folder not in events

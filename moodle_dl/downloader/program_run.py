@@ -25,7 +25,8 @@ _SECONDS_FOR_LAST_OUTPUT = 1
 # A program that waits for a broken disk can not even be killed, and the run must not wait for it.
 _SECONDS_AFTER_KILL = 5
 _MAX_LINE_LENGTH = 1000
-# A secret that ends behind a part is complete in this rest and the next part.
+# A secret that ends behind a part is complete in this rest and the next part. Only of a cookie, which is recognised by
+# the name of its header, a piece can stay readable there.
 _LONGEST_SECRET = 200
 _LAST_LINES = 20
 
@@ -113,7 +114,9 @@ class ProgramRun:
                 **without_terminal,
             )
         except (OSError, ValueError) as err:
-            raise ProgramNotStartedError(str(err)) from err
+            PROGRAM_LOG.warning('%r could not be started: %s', arguments[0], err)
+            # The text of an OSError ends with the path.
+            raise ProgramNotStartedError(getattr(err, 'strerror', None) or type(err).__name__) from None
 
     def _read_output(self, process: subprocess.Popen, on_output: Callable[[], None]) -> None:
         number_of_lines = 0
