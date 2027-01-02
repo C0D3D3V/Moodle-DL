@@ -24,7 +24,7 @@ from moodle_dl.core.improving_pages import (
     improve_old_pages,
 )
 from moodle_dl.core.session import Session
-from moodle_dl.downloader import local_links
+from moodle_dl.downloader import saved_file
 from moodle_dl.moodle.offline_page import build_page
 from moodle_dl.moodle.old_pages import PageKind, clean_page, read_kind_of_page
 from tests.conftest import changed_files, load_configured, run_cli, sync
@@ -276,7 +276,7 @@ def test_locked_page_and_full_disk_are_counted(workdir, configured, pages, monke
             raise OSError(number, 'refused')
         replace_file(source, target)
 
-    monkeypatch.setattr(local_links.os, 'replace', refuse_first_page)
+    monkeypatch.setattr(saved_file.os, 'replace', refuse_first_page)
     before = pages[0].read_bytes()
 
     assert improve(configured) == ImprovementResult(improved=2, failed=1)
@@ -296,8 +296,8 @@ def test_killed_run_leaves_every_page_whole_and_the_next_one_cleans_the_rest(
 
     with monkeypatch.context() as patch:
         # A program that is killed removes nothing any more.
-        patch.setattr(local_links.os, 'unlink', lambda _path: None)
-        patch.setattr(*((local_links.PT, step) if step == 'flush_to_disk' else (local_links.os, step)), die)
+        patch.setattr(saved_file.os, 'unlink', lambda _path: None)
+        patch.setattr(*((saved_file.PT, step) if step == 'flush_to_disk' else (saved_file.os, step)), die)
         with pytest.raises(KilledError):
             improve(configured)
 

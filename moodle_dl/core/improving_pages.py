@@ -4,15 +4,14 @@ because it changes files. The database stays as it is: it describes what Moodle 
 """
 
 import logging
-import os
 import threading
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from moodle_dl.core.archive import are_paths_settled
+from moodle_dl.core.moved_folder import are_paths_settled
 from moodle_dl.core.session import Session
-from moodle_dl.downloader.local_links import path_for_access, replace_content
+from moodle_dl.downloader.saved_file import path_for_access, replace_content
 from moodle_dl.error_text import describe_error
 from moodle_dl.moodle.old_pages import PageKind, clean_page, read_kind_of_page
 from moodle_dl.utils import PathTools as PT
@@ -126,7 +125,4 @@ def _improve(path: str, improvement: Improvement) -> None:
     path_on_disk = path_for_access(path)
     with open(path_on_disk, 'rb') as file:
         page = file.read()
-    # Otherwise only the folder would decide whether the file can be replaced.
-    if not os.access(path_on_disk, os.W_OK):
-        raise PermissionError('It is write protected')
     replace_content(path_on_disk, improvement.improve(page, Path(path).stem))

@@ -96,7 +96,8 @@ moodle_dl/
                               skippable_wait.py (ends the wait for a server when the user skips the file),
                               stored_paths.py (finds the file of an earlier sync before it is moved or renamed),
                               local_links.py (points addresses in saved pages to the downloaded files,
-                              which address_replacer.py finds in HTML and Markdown)
+                              which address_replacer.py finds in HTML and Markdown),
+                              saved_file.py (replaces the content of a file in place)
   failures.py             L2  which kind of failure an exception is, by its type and codes
   language.py             L0  the language of the user and the catalogs in locale/, without Qt
   notifications/          L2  console, mail, telegram, discord, ntfy, xmpp; notifier.py sends to all of them.
