@@ -26,6 +26,7 @@ jobs:
       - run: uv sync --all-extras
       - run: uv run lint-imports
       - run: uv run python scripts/check_style.py
+      - run: uv run python scripts/config_reference.py --check
       - run: uv run python scripts/core_translations.py
 
   core-and-cli:

@@ -8,8 +8,8 @@ from moodle_dl.config import (
     default_options_of_course,
     exclude_unticked_sections,
     own_name_from,
-    view_logging_option,
 )
+from moodle_dl.config_schema import view_logging_option
 from moodle_dl.core.courses import (
     fetch_all_visible_courses,
     fetch_courses,
@@ -263,8 +263,9 @@ class ConfigWizard:
 
             for course in courses:
                 if is_course_chosen(self.session, course.id):
-                    options = self.config.get_options_of_course(course.id)
-                    create_directory_structure = options.get('create_directory_structure', True)
+                    create_directory_structure = self.config.get_option_of_course(
+                        course.id, 'create_directory_structure'
+                    )
                     name = self.config.get_name_of_course(course.id, course.fullname)
 
                     if name != course.fullname:
@@ -729,7 +730,7 @@ class ConfigWizard:
         shown = self.config.note_what_a_page_shows({key: default})
         answer = Cutie.prompt_yes_or_no(Log.blue_str(question), default_is_yes=default)
         self.config.save_settings_of_a_page({key: answer}, shown)
-        return self.config.get_property_or(key, False)
+        return self.config.get_option(key)
 
     def section_seperator(self):
         """Print a seperator line."""

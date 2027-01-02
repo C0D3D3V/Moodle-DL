@@ -11,7 +11,9 @@ Section 1 describes the code as it is. Section 2 describes where it is going; ti
 ```text
 moodle_dl/
   types.py, utils.py      L0  data classes (File, Course, MoodleURL, MoodleDlOpts, TaskStatus...), path and SSL helpers
-  config.py               L0  ConfigHelper: config.json as an untyped dict behind getters
+  config.py               L0  ConfigHelper: the values of config.json behind getters, and saving them
+  config_schema.py        L0  every option of config.json: key, kind, default, text for the reference, former names
+  config_kinds.py         L0  the kinds of values (switch, list, object...): what they accept, and as JSON Schema
   config_file.py          L0  reads config.json, lets only one program save at a time, keeps copies of damaged files
   shown_settings.py       L0  what a page showed, so that it saves only what the user changed in it
   private_file.py         L0  writes config.json and its copies: private, and replaced in one step if possible
@@ -378,8 +380,9 @@ goes on in the normal browser.
   have no part in the version, and older releases ignore them.
 - `Course` holds the files and the per course options (`overwrite_name_with`,
   `create_directory_structure`, excluded sections).
-- The config is a free form JSON object; defaults live in the getters of `ConfigHelper` and in
-  `run_options.py`. A sync never writes `config.json`, so a flag of one run is never saved. The GUI saves the language of the system at its
+- The config is a JSON object. `config_schema.py` names every option with its kind and default, and the reference for users, the JSON
+  schema, the run options and the required keys of the channels come from there. Keys that it does not know stay in the file. Most getters still
+  give a wrong value as it is. A sync never writes `config.json`, so a flag of one run is never saved. The GUI saves the language of the system at its
   start, because cron does not know it. A paused channel lies in `paused_notifications` and has no flag, so no sender has to check one,
   and an older version sends nothing there either.
 - The choice of courses and of sections is saved only for what Moodle offered. An id that was not offered, for example of a hidden
@@ -391,7 +394,7 @@ goes on in the normal browser.
 
 | Debt | Effect | Ticket |
 |---|---|---|
-| Untyped config dict with getters | undocumented keys, no validation, docs drift | T-002 |
+| Most getters of the config give a wrong value as it is | wrong types fail late and unclearly | T-002 |
 | `content_type` strings instead of typed content kinds | no granular options, unreliable moves | T-010, T-011 |
 | Mods carry no metadata | nothing to build coverage docs, options or GUI from | T-004, T-010 |
 
