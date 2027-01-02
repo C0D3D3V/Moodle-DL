@@ -63,17 +63,10 @@ from moodle_dl.moodle.view_logging import (
     log_activities_without_file,
     remove_files_that_would_log_a_view,
 )
+from moodle_dl.moodle.wanted_activities import WantedActivities
 from moodle_dl.moved_database import load_former_addresses
 from moodle_dl.names_of_activities import follow_new_name
-from moodle_dl.types import (
-    SECTION_ID_OFF_COURSE_PAGE,
-    Course,
-    File,
-    MoodleDlOpts,
-    MoodleURL,
-    UnreadPart,
-    is_off_course_page_excluded,
-)
+from moodle_dl.types import Course, File, MoodleDlOpts, MoodleURL, UnreadPart, is_section_excluded
 from moodle_dl.utils import determine_ext
 
 # A label can have letters of any script, but no space and no ASCII sign except hyphen and underscore.
@@ -417,6 +410,7 @@ class MoodleService:
             remembered_answers = RememberedAnswers(
                 request_helper, version, AnswerStore(database.db_file, moodle_url.url_base, user_id)
             )
+            wanted_activities = WantedActivities(self.config, core_contents)
             mods = get_all_mods(
                 request_helper,
                 version,
@@ -429,6 +423,7 @@ class MoodleService:
                 ),
                 naming,
                 former_addresses,
+                wanted_activities,
                 self.opts.full_sync,
             )
             if self.opts.full_sync:
@@ -445,6 +440,8 @@ class MoodleService:
         ResultBuilder(moodle_url, version, get_mod_plurals(), former_addresses).add_files_to_courses(
             courses, core_contents, fetched_mods_files
         )
+        for course in courses:
+            course.unread_parts.append(wanted_activities.find_part_left_out(course.id, fetched_mods_files))
 
         await _let_a_stop_take_effect()
         logging.debug('Checking for changes...')
@@ -462,7 +459,7 @@ class MoodleService:
         changes = database.changes_of_new_version(courses)
         if not self.opts.without_downloading_files:
             changes = add_files_with_saved_error(changes, courses, database, moodle_url)
-        changes = add_pending_files(changes, courses, database, self.config, moodle_url)
+        changes = add_pending_files(changes, courses, database, self.config, wanted_activities, moodle_url)
         changes = self.add_options_to_courses(changes)
         scanned = self.scanned_courses
         reported_ids = {course.course_id for course in scanned.left_out} | set(scanned.ids_without_an_answer)
@@ -569,7 +566,8 @@ class MoodleService:
 
             course_files = []
             for file in course.files:
-                if not MoodleService.should_download_section(file.section_id, course.excluded_sections):
+                # WantedActivities has decided about a copy of an entry, whose section can be a former one.
+                if not file.is_only_in_archive and is_section_excluded(file.section_id, course.excluded_sections):
                     continue
                 if file.is_move_to_new_name:
                     # Nothing is downloaded, and no option splits the folder of an activity.
@@ -648,13 +646,6 @@ class MoodleService:
             return course_id in download_course_ids
 
         return course_id not in dont_download_course_ids
-
-    @staticmethod
-    def should_download_section(section_id: int, dont_download_sections_ids: list[int]) -> bool:
-        "Checks if a section is not in blacklist"
-        if section_id == SECTION_ID_OFF_COURSE_PAGE:
-            return not is_off_course_page_excluded(dont_download_sections_ids)
-        return section_id not in dont_download_sections_ids or len(dont_download_sections_ids) == 0
 
     @staticmethod
     def split_moodle_url(moodle_url: str) -> tuple[str, str]:

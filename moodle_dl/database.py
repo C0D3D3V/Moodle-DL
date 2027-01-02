@@ -512,6 +512,8 @@ class StateRecorder:
                 matching_file = comparison.new_place_of(stored_file)
 
                 if matching_file is None:
+                    if same_course_in_current.is_left_out_by_user(stored_file):
+                        continue
                     is_unread = same_course_in_current.is_unread(stored_file)
                     if is_unread or (ignore_deleted(stored_file) and not comparison.is_saved_again(stored_file)):
                         renamed_file = follow_new_name(same_course_in_current, stored_file)

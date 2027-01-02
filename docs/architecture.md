@@ -72,6 +72,7 @@ moodle_dl/
     remembered_answers.py     calls web service functions that log a view only after a change, and keeps notes, such as
                               which posts a forum discussion had when it was read
     open_attempts.py          reads open quiz attempts, only with their option and only if their time is not over
+    wanted_activities.py      which activities are left out, asked before the requests for their details
     quiz_list.py              asks for the lists of quizzes, only after a change if Moodle logs an entry for it
     quiz_rules.py             which rules block a quiz, only for the option for open attempts
     view_logging.py           opt in and "only once" for activities whose page logs a view
@@ -165,7 +166,8 @@ and after that `gui/start_error.py` shows it.
      arrives because of it, the run ends with the error;
    - every mod in `mods/` fetches its instances for all courses at once (`*_get_*_by_courses`) and the
      details per instance (attempts, submissions, discussions...), skipping work when the mod is
-     switched off and using the last known timestamp per module to load only newer content; submissions and
+     switched off and using the last known timestamp per module to load only newer content. `WantedActivities` (`wanted_activities.py`)
+     says which activities the user wants, and only these are asked for details; submissions and
      lesson pages come from `remembered_answers.py` unless Moodle reports a change, and the list of quizzes from `quiz_list.py`;
    - `ResultBuilder` turns sections, modules, descriptions, mod results and links found in HTML into
      a flat `Course.files` list of `File` objects. A file of Moodle that a text shows or links becomes an
@@ -444,7 +446,8 @@ goes on in the normal browser.
   - For the name alone nothing is downloaded (`File.has_renamed_activity`). If the file is not at its path, entry and file stay as they are,
     also in the preview, and the next sync tries again (`StoredPaths.leave_out_waiting_moves()`). So it makes no difference whether the student deleted it or its drive is away.
   - What Moodle does not list, like old posts or the content of a switched off option, moves as a copy of its entry (`follow_new_name()`, `File.is_only_in_archive`).
-    No option holds back such a move, except an excluded section and a file that is always skipped.
+    No option holds back such a move, except an excluded section and a file that is always skipped. The section that the activity has now
+    decides, not the one of the entry: the files of an excluded activity keep the old name until its section is included again.
   - Older versions saved a text once for each name of its activity. One entry goes to the present name, if possible the one that has it. The others are reported as deleted,
     and their files stay.
 - **Names** (`file_naming.py`): `FileNaming` makes the names of files and folders. It carries the option `restricted_filenames` and has no default. The
@@ -459,6 +462,15 @@ goes on in the normal browser.
 - **A subsection lies in the folder of its section** (`moodle/subsections.py`), as on the course page. Without a listed parent, for example a hidden one, it lies in the
   folder of the course. Only the tag that Moodle adds for the app is removed from the name, because every other change of a name would move files. An excluded section
   does not exclude its subsections: the choice knows only ids, and Moodle lists each subsection with an id of its own.
+- **An excluded section** (`moodle/wanted_activities.py`) costs no request for an activity in it, and everything that the archive has of these activities counts as
+  not read, so it stays, also if the activity was in another section before. A section that a teacher hides is an exception: Moodle does not list its activities at all, so what
+  was saved of them elsewhere counts as deleted. The lists of a whole course are still asked for, because only they name
+  activities that the course page does not show, such as one that is made available in a hidden section. The user can exclude these too, with the section id -3, or -1 in a config of an older version. Then a course without
+  a wanted quiz is left out of the list of quizzes, and a quiz that is not on its page counts as not read, also if it was deleted. The same holds for entries of older versions
+  with an instance id. A noted file (`moodle/pending_files.py`) follows its forum: it comes if the section of today is wanted and gets the id of that section, but the section name and the folder of the
+  time when it was noted, like the other files of its discussion. If Moodle does not list the forum, the section in the note decides. A change of an excluded quiz is no reason to ask for the list of quizzes. Its rules are
+  asked only with `download_open_quiz_attempts` and only if the course also has a wanted quiz, because they decide whether the list of the course logs something, and those of the wanted quizzes first.
+  The answers of an excluded activity in `remembered_answers.py` count as not used. If its section is included again after more than a year, its views are logged once more.
 - **A damaged course page** (`moodle/course_sections.py`) never moves or repeats a file. If a section, an activity, or the name, id or type of one can not be read, nothing
   tells where its files are, so the course is left out of this run like one that Moodle refuses. An odd summary, description or address of an activity, and a file with an odd
   name or folder, are left out alone, and no file of the course counts as deleted in this run. The same holds if an activity whose only file is its address, like an external tool,

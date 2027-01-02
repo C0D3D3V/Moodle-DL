@@ -12,8 +12,9 @@ from moodle_dl.database import StateRecorder
 from moodle_dl.file_comparison import can_be_listed_only_once
 from moodle_dl.moodle.pluginfile import build_download_url, find_copied_file, parse_pluginfile_url
 from moodle_dl.moodle.saved_posts import parse_post_id
+from moodle_dl.moodle.wanted_activities import WantedActivities
 from moodle_dl.names_of_activities import is_path_outdated
-from moodle_dl.types import Course, File, MoodleURL
+from moodle_dl.types import Course, File, MoodleURL, is_section_excluded
 
 
 def note_files_listed_only_once(files: Iterable[tuple[int, File]], database: StateRecorder) -> None:
@@ -40,6 +41,7 @@ def add_pending_files(
     courses: list[Course],
     database: StateRecorder,
     config: ConfigHelper,
+    wanted_activities: WantedActivities,
     moodle_url: MoodleURL,
 ) -> list[Course]:
     """
@@ -66,8 +68,20 @@ def add_pending_files(
             else:
                 database.forget_pending_file(file)
             continue
-        if pending.waits or not _is_wanted(file, config):
+        if pending.waits or not _is_switched_on(file, config):
             continue
+        course = course_of[pending.course_id]
+        if file.has_instance_id or file.module_id in course.names_of_activities:
+            section_id = wanted_activities.find_wanted_section(course.id, file)
+        else:
+            # Moodle does not list it, for example in a hidden section, so only the note knows its section.
+            is_excluded = is_section_excluded(file.section_id, config.get_excluded_sections(course.id))
+            section_id = None if is_excluded else file.section_id
+        if section_id is None:
+            continue
+        if not file.has_instance_id:
+            # MoodleService.filter_courses() looks at it, and a teacher can have moved the forum since.
+            file.section_id = section_id
         if find_copied_file(file) is not None:
             # The token must not reach the site that was configured when the file was noted.
             download_url = build_download_url(moodle_url, file.content_fileurl)
@@ -77,7 +91,6 @@ def add_pending_files(
             file.content_fileurl = download_url
 
         file.may_be_gone = True
-        course = course_of[pending.course_id]
         if not file.has_instance_id:
             file.module_name = course.names_of_activities.get(file.module_id) or file.module_name
         if file.old_file is not None:
@@ -124,7 +137,7 @@ def are_of_same_activity(file: File, noted_file: File) -> bool:
     return file.activity_key == noted_file.activity_key
 
 
-def _is_wanted(file: File, config: ConfigHelper) -> bool:
+def _is_switched_on(file: File, config: ConfigHelper) -> bool:
     if file.module_modname.endswith('calendar'):
         return config.get_download_calendars()
     return config.get_download_forums()

@@ -35,8 +35,10 @@ SECTION_NAME_OFF_COURSE_PAGE = '{} not on main page'
 SEPARATOR_OF_SECTIONS = ' / '
 
 
-def is_off_course_page_excluded(excluded_section_ids: list[int]) -> bool:
-    return SECTION_ID_WITH_INSTANCE_ID in excluded_section_ids or SECTION_ID_OFF_COURSE_PAGE in excluded_section_ids
+def is_section_excluded(section_id: int, excluded_section_ids: list[int]) -> bool:
+    if section_id == SECTION_ID_OFF_COURSE_PAGE:
+        return SECTION_ID_WITH_INSTANCE_ID in excluded_section_ids or SECTION_ID_OFF_COURSE_PAGE in excluded_section_ids
+    return section_id in excluded_section_ids
 
 
 def hash_text(text: str) -> str:
@@ -352,6 +354,8 @@ class UnreadPart:
     contains: Callable[[File], bool]
     # The part counts as unread only if the archive has such a file of the activity. None means always.
     only_if_stored: Callable[[File], bool] | None = None
+    # Not asked for, because the user does not want it
+    is_left_out_by_user: bool = False
 
     def covers(self, file: File) -> bool:
         return self._is_of_same_activity(file) and self.contains(file)
@@ -388,6 +392,9 @@ class Course:
 
     def is_unread(self, stored_file: File) -> bool:
         return any(part.covers(stored_file) for part in self.unread_parts)
+
+    def is_left_out_by_user(self, stored_file: File) -> bool:
+        return any(part.is_left_out_by_user and part.covers(stored_file) for part in self.unread_parts)
 
     def drop_unread_parts_that_do_not_count(self, stored_files: list[File]) -> None:
         "Call it before is_unread(), see UnreadPart.only_if_stored."
