@@ -61,6 +61,8 @@ folder, and a warning in the log names it. The link counts as downloaded, so thi
 another place yourself. The name of the temporary folder starts with a dot, so file managers on Linux and macOS hide it:
 press Ctrl+H on most Linux desktops, or Cmd+Shift+. in the Finder.
 
+A link that leads to a folder outside the temporary folder, or to nothing there, is removed, and a warning in the log names it. Links to files stay.
+
 A character in a file name that is no valid Unicode is replaced, because Moodle-DL could not remember the file.
 
 ## Errors

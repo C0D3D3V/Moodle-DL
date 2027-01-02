@@ -4,7 +4,7 @@ from abc import ABCMeta, abstractmethod
 from collections.abc import Callable
 
 from moodle_dl.config import ConfigHelper
-from moodle_dl.file_naming import FileNaming
+from moodle_dl.file_naming import FileNaming, join_below
 from moodle_dl.http_connections import gather_or_cancel
 from moodle_dl.moodle.error_answers import CODES_OF_HIDDEN_CONTENT
 from moodle_dl.moodle.former_addresses import FormerAddresses
@@ -13,7 +13,6 @@ from moodle_dl.moodle.remembered_answers import RememberedAnswers
 from moodle_dl.moodle.request_helper import RequestHelper, RequestRejectedError
 from moodle_dl.moodle.saved_posts import SavedPosts
 from moodle_dl.types import Course, File
-from moodle_dl.utils import PathTools as PT
 from moodle_dl.utils import get_nested, run_with_final_message
 
 
@@ -207,7 +206,7 @@ class MoodleMod(metaclass=ABCMeta):
     def set_base_file_path_of_file(file_dict: dict, base_file_path: str):
         old_file_path = file_dict.get('filepath')
         if old_file_path is not None and old_file_path != '/':
-            file_dict['filepath'] = PT.make_path(base_file_path, old_file_path.strip('/'))
+            file_dict['filepath'] = join_below(base_file_path, old_file_path)
         else:
             file_dict['filepath'] = base_file_path
 

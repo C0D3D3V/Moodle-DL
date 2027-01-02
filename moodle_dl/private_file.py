@@ -68,16 +68,21 @@ def _try_to_replace(path: Path, beside: Path) -> bool:
         before = path.stat()
         if before.st_nlink > 1:
             return False
-        after = beside.stat()
-        if (before.st_uid, before.st_gid) != (after.st_uid, after.st_gid):
-            # Before the rights, otherwise another group could read the file.
-            os.chown(beside, before.st_uid, before.st_gid)
-        shutil.copystat(path, beside)
-        os.utime(beside)
+        copy_rights(path, beside)
         os.replace(beside, path)
     except OSError:
         return False
     return True
+
+
+def copy_rights(source: Path, target: Path) -> None:
+    "Also the owner. The target has to be private before, and usually stays so after an OSError."
+    before, after = source.stat(), target.stat()
+    if (before.st_uid, before.st_gid) != (after.st_uid, after.st_gid):
+        # Before the rights, otherwise another group could read the file.
+        os.chown(target, before.st_uid, before.st_gid)
+    shutil.copystat(source, target)
+    os.utime(target)
 
 
 def _delete(path: Path) -> None:

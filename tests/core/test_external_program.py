@@ -578,6 +578,35 @@ def test_links_of_the_program_are_kept_but_not_stored(workdir, fake_moodle, prog
 
 
 @pytest.mark.skipif(sys.platform == 'win32', reason='Links need a special right on Windows')
+def test_link_of_the_program_to_another_folder_is_removed(
+    workdir, fake_moodle, program, recording_url, tmp_path, caplog
+):
+    outside = tmp_path / 'outside'
+    outside.mkdir()
+    code = f"""
+save('video.mp4')
+save('repo/real/a')
+os.symlink({str(outside)!r}, 'Folder')
+os.symlink({str(outside)!r}, 'repo/sub')
+os.symlink('../../..', 'repo/up')
+os.symlink({str(tmp_path / 'missing')!r}, 'later')
+os.symlink('real', 'repo/inside')
+"""
+    set_modules(fake_moodle, link_module(recording_url))
+    config, opts = configure(workdir, fake_moodle, program(code))
+
+    _, failed = sync(config, opts)
+
+    assert failed == []
+    folder = workdir / 'Linear Algebra' / 'Week 1'
+    links = [path.relative_to(folder).as_posix() for path in folder.rglob('*') if path.is_symlink()]
+    assert links == ['repo/inside']
+    assert (folder / 'repo' / 'inside' / 'a').read_text() == VIDEO
+    assert sum('Removed the link' in message for message in caplog.messages) == 4
+    assert outside.is_dir()
+
+
+@pytest.mark.skipif(sys.platform == 'win32', reason='Links need a special right on Windows')
 def test_link_of_the_student_to_a_missing_drive_is_not_replaced(workdir, fake_moodle, program, recording_url):
     set_modules(fake_moodle, link_module(recording_url))
     folder = workdir / 'Linear Algebra' / 'Week 1'

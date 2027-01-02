@@ -29,6 +29,7 @@ moodle_dl/
   http_connections.py     L0  HttpConnections: the connections of one run, which stay open between its asynchronous requests
   blocking_call.py        L0  waits for a blocking request to Moodle, and leaves it alone if the scan is stopped
   database.py             L1  StateRecorder: reads and writes the entries of moodle_state.db (SQLite)
+  database_copy.py        L0  a copy of moodle_state.db beside it, before its structure or its addresses change
   database_schema.py      L0  the tables of moodle_state.db and the steps from an older version to the current one
   file_comparison.py      L1  which files of a course are the same, changed, moved or new
   names_of_activities.py  L1  which activities have a folder, and which paths contain a former name of an activity
@@ -187,7 +188,8 @@ and after that `gui/start_error.py` shows it.
    - `note_files_listed_only_once()` notes the files in `always_skip_files` that Moodle lists only once.
 3. `download()` runs a `DownloadService`, which creates one `Task` per changed file and runs them with bounded parallelism. A
    task either downloads a Moodle file (token in the URL), writes a description (`.md`) or HTML file,
-   writes a link shortcut, or hands an external URL to yt-dlp, an extractor or a configured external
+   writes a link shortcut (`downloader/shortcuts.py` decides which addresses get only a text file), or hands an
+   external URL to yt-dlp, an extractor or a configured external
    program. Files that Moodle lists only once are noted in the database (`pending_files`) before the first
    download, or when the user skips them, and the note goes in the transaction that saves the file. An error that Moodle sends instead of a
    file is a failure. If it concerns all files, like an invalid token, the other files are not requested and
@@ -385,6 +387,10 @@ goes on in the normal browser.
   id, and an old entry that nothing matches is not reported as deleted, because Moodle most likely still has the file.
 - The version of the database is the number of `STEPS` in `database_schema.py`. A new version needs one function and its entry there. All steps and
   the indexes are one transaction, so an end in the middle changes nothing. If all is there, opening writes nothing.
+- Before the steps, `database_copy.py` saves a copy (`moodle_state.before_update_to_<version of Moodle-DL>.db`) if any table has an entry. A new step needs
+  nothing for it. It is made under the lock of the transaction, so nobody writes in between and two programs make one. Without the copy
+  nothing is updated. If the update has failed for sure, the copy is removed again. After a killed or interrupted one it stays, and
+  the next start finds the same content and uses it. The program never deletes a copy after its update.
 - What a new step may do stands at `STEPS`. An older Moodle-DL goes on with a newer database as
   long as it finds all tables and columns that it knows. If one is missing, it writes nothing and says that a newer Moodle-DL made the database.
 - A step looks before it acts, because releases up to 2.3.13 could end in the middle of an update and leave half of it behind. Since version 4
@@ -443,6 +449,11 @@ goes on in the normal browser.
   scan takes it from the config and gives it to the mods, and each `Course` keeps it for its download. Another name moves a file or downloads it again and
   brings back a skipped one, so `tests/fixtures/file_names.json` holds the names as they are. Older versions cut long names a little later. Such
   files and folders are not renamed: the comparison accepts the longer name, and new files go into the existing folder (`existing_folders.py`).
+- **Every file lies in the folder it belongs to.** A name from Moodle or a website becomes exactly one name on the disk, also by the rules of Windows, and parts of a
+  path that stand for a folder above are left out (`file_naming.py`). A course without a usable name gets a folder with its number. `downloader/storage_folder.py`
+  checks the finished path before a file is created or moved, and the one that yt-dlp reports: if it is not inside the download folder, only this file fails. It compares
+  names and not the disk, so that the download folder and the folders in it can be links. So a link to another folder that an external program leaves is removed.
+  An old version stays beside its file, also if the user has changed the download folder since then.
 - **A subsection lies in the folder of its section** (`moodle/subsections.py`), as on the course page. Without a listed parent, for example a hidden one, it lies in the
   folder of the course. Only the tag that Moodle adds for the app is removed from the name, because every other change of a name would move files. An excluded section
   does not exclude its subsections: the choice knows only ids, and Moodle lists each subsection with an id of its own.

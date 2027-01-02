@@ -18,6 +18,36 @@ In `config.json`, write each backslash twice.
 
 So you could use the `--path` option to specify in which folder the `config.json` is located and then specify within the `config.json` in which folder the files should be downloaded (`download_path`) and where the local database and other metadata should be stored (`misc_files_path`).
 
+## The copy before an update
+
+Moodle-DL remembers in the file `moodle_state.db` what it has already downloaded. Sometimes a new version has to change the structure of this file. Before that, it
+saves a copy beside it, for example `moodle_state.before_update_to_2.4.0.db`: the list as it was before the update to Moodle-DL 2.4.0. If the name is already taken,
+a number follows. The log names the copy.
+
+- **Is all well after the update?** Then you can delete the copy. Moodle-DL never deletes it and does not need it.
+- **It is private.** Like `moodle_state.db` itself, it can hold texts of your submissions and the feedback of your teachers. Do not give it to anybody.
+- **Without room for the copy** nothing is updated, and the run ends with an error that names the reason. Your list stays as it is. Free up space, or allow Moodle-DL
+  to write into the folder, then start it again.
+
+**You want to go back to an older version of Moodle-DL?** You do not need the copy for it. The older version goes on with your list, also with what has arrived since the update. Close Moodle-DL first.
+
+- **To 2.4.0 or newer:** take the file of this version from the [list of all versions](https://github.com/C0D3D3V/Moodle-DL/releases).
+- **To 2.3.13,** the last version before 2.4.0: it has no window and no file to install. With [Python](https://www.python.org/) 3.9 to 3.13, run `pip install "moodle-dl==2.3.13"` in a terminal,
+  then `moodle-dl --path` and your folder. If you had installed Moodle-DL with a file, remove that first, see [Install Moodle-DL](install.md).
+
+### Go back to a copy of the list
+
+Do this only if something is wrong with the list itself, for example if the older version reports an error with the database. The copy does not know what has arrived since. So new files
+are downloaded once more and lie beside the first ones, and changed files get one more old version.
+
+1. Close Moodle-DL, and stop runs that start by themselves, for example with cron.
+2. Open the folder with `moodle_state.db`. It is the folder of `config.json`, or the one that you chose with `misc_files_path`. If your computer hides endings like `.db`, let it show them first.
+3. Make a new folder in it, for example `newer list`. Move **all** files whose names begin with `moodle_state.db` into it. Usually it is one. After a crash there can be a second one, and it must
+   not stay behind.
+4. Make a duplicate of the copy, and give the duplicate the name `moodle_state.db`. If there are several copies, take the one from the day of the change that you want to undo.
+5. Check that there is exactly one file `moodle_state.db` beside the copy again. Without it, Moodle-DL would download everything once more.
+6. Start Moodle-DL, and turn the runs on again that you have stopped.
+
 ## Folders of sections
 
 Each section of a course gets a folder. A subsection (Moodle 4.5 and later) gets one inside the folder of its section, for example `Week 1/Exercises`.
