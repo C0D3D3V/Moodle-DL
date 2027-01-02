@@ -413,12 +413,18 @@ class ConfigPage(QWidget):
         on_the_page, shown = self._options(), self._shown_options
         if not shown.values:
             return
+        focused = self.window().focusWidget()
         self._load_current_options()
         self._note_shown_options()
         for key in on_the_page:
             if shown.is_changed_by_the_user(key, on_the_page):
                 self.options_tab.findChild(QCheckBox, key).setChecked(on_the_page[key])
-        self._show_ffmpeg_hint(is_announced=False)
+        if focused is not None and focused.isEnabled():
+            # An option below another one loses it while the other one is off for a moment.
+            focused.setFocus()
+        if any(box.isChecked() != on_the_page[box.objectName()] for box in self._options_with_videos()):
+            # Otherwise the answer of "Forget this place" would go.
+            self._show_ffmpeg_hint(is_announced=False)
 
     def _note_shown_options(self) -> None:
         self._saved_options = values_of_controls(self.options_tab)

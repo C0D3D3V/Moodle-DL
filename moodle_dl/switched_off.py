@@ -70,7 +70,8 @@ class SwitchedOff:
 
     def has_more_than(self, other: 'SwitchedOff') -> bool:
         return (
-            self.copy != other.copy
+            # Somebody can have deleted the copy.
+            self.copy not in ('', other.copy)
             or not {*self.options} <= {*other.options}
             or not {*self.courses} <= {*other.courses}
             or not {*self.servers} <= {*other.servers}

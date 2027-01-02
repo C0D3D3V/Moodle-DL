@@ -43,10 +43,11 @@ def _describe(switched_off: SwitchedOff) -> str:
         servers=(),
     )
     if contents.names_something:
+        # The wizard does not offer the options of every course.
+        ways = 'in the window' if contents.courses else 'with `moodle-dl --config`, in the window'
         sentences.append(
             f'These settings were on and are off now: {"; ".join(name_keys_of(contents))}. What they allow is not'
-            ' downloaded any more. Your files stay. You can switch them on again with `moodle-dl --config`, in the'
-            ' window or in config.json.'
+            f' downloaded any more. Your files stay. You can switch them on again {ways} or in config.json.'
         )
     if switched_off.servers:
         sentences.append(

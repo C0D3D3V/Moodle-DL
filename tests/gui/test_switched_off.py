@@ -271,6 +271,20 @@ def test_what_is_lost_again_after_it_was_hidden_for_this_session_is_shown(start,
     assert 'Submissions' in message.text()
 
 
+def test_it_stays_hidden_for_this_session_if_the_copy_is_deleted(start, path):
+    main_window = start({'options': ['download_submissions', 'download_lessons'], 'copy': 'config.json.broken'})
+    before = path.read_bytes()
+    path.write_bytes(DAMAGED)
+    main_window.download_page.switched_off_message.hide_btn.click()
+    path.write_bytes(before)
+    path.with_name('config.json.broken').unlink()
+
+    main_window.config.set_property('download_submissions', True)
+    let_qt_finish()
+
+    assert main_window.download_page.switched_off_message.isHidden()
+
+
 def test_an_option_that_is_on_again_is_not_named_any_more(start):
     main_window = start(NOTE)
     main_window.act_config.trigger()

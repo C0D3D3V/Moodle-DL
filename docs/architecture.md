@@ -258,7 +258,7 @@ changes the file. So `ConfigHelper.in_one_write()` works with what is in the fil
   downloads that log a view, and open quiz attempts. After each log out, before and after each login, and whenever a save of the window
   has replaced a damaged file (`on_damaged_file_replaced`), the running program checks connections as the file says now.
   Only a scan that is already running ends with the old check, because it has a copy of the options. The page Courses then shows what is off, and keeps the unsaved ticks of the user
-  (`show_options_changed_elsewhere()`), because other windows that save stand above it. While the file
+  (`show_options_changed_elsewhere()`), because parts of this page and the windows above it save on their own. While the file
   is damaged, the page Login uses a weaker check only if a flag asks for it.
 - The same write notes what was on and is off now (`switched_off_after_damage`, `switched_off.py`): options, courses, servers and the name of the copy. `SwitchedOffNotice` of the window shows it on
   each page until the user hides it, a run on the command line says it once, but not with `--quiet`. Every save takes out what is on again. The note is no permission, and a change of it is no changed setting for `load()`.

@@ -134,7 +134,8 @@ class ConfigHelper:
         self._has_taken_over_changes = False
         # The last save that did not replace a damaged file
         self._refusal: DamagedConfigError | None = None
-        # Called after a save or load that changed what get_switched_off() returns, perhaps in another thread
+        # Called after a save or load that changed what get_switched_off() returns, perhaps in another thread. Also
+        # after each replaced file, because it does not name a lost option that had no effect.
         self.on_switched_off_changed: Callable[[], None] = lambda: None
         # Called before the save ends, perhaps in another thread: what the program took from the settings may have been
         # a permission that is withdrawn now
@@ -274,15 +275,15 @@ class ConfigHelper:
             whole_config = found.settings
         if are_settings_different(found.settings, self._whole_config):
             self._has_taken_over_changes = True
-        self._use(whole_config)
+        self._use(whole_config, has_replaced_file=found.is_unreadable)
         if found.is_unreadable:
             self._report_what_is_off()
             self.on_damaged_file_replaced()
 
-    def _use(self, whole_config: dict[str, Any]) -> None:
+    def _use(self, whole_config: dict[str, Any], has_replaced_file: bool = False) -> None:
         has_changed = read_note(whole_config) != read_note(self._whole_config)
         self._whole_config = whole_config
-        if has_changed:
+        if has_changed or has_replaced_file:
             self.on_switched_off_changed()
 
     def _report_what_is_off(self) -> None:

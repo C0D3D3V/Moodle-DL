@@ -192,7 +192,7 @@ class MainWindow(QMainWindow):
             },
             self.login_page.address_step.switched_off_message,
         )
-        # Other windows stand above this page and save while it has unsaved ticks.
+        # Parts of this page and the windows above it save on their own while it has unsaved ticks.
         self.switched_off_notice.changed.connect(
             self.config_page.show_options_changed_elsewhere, Qt.ConnectionType.QueuedConnection
         )

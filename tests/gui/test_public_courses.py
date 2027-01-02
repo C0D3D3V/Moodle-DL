@@ -717,15 +717,20 @@ def test_everything_fits_in_german(font, german, request, qtbot, site):
     dialog.close()
 
 
+def damage_the_file(page):
+    with open(page.config.config_path, 'w', encoding='utf-8') as file:
+        file.write('{"token": "a-token",,}')
+
+
 def remove_a_public_course(page):
+    "The first press only says that the file is damaged."
+    page.public_courses.row_of(118).remove_btn.click()
     page.public_courses.row_of(118).remove_btn.click()
 
 
 def save_the_options_of_a_course(page):
     options = CourseOptionsDialog(page.config, page.opts, 303, 'Databases', page)
     options.save_btn.click()
-    if options.result():
-        return
     options.save_btn.click()
 
 
@@ -738,12 +743,9 @@ def test_after_a_damaged_file_was_replaced_an_option_can_be_switched_on_again(op
     page.opt_forums.click()
     page.opt_lessons.click()
     forums = page.opt_forums.isChecked()
-    with open(page.config.config_path, 'w', encoding='utf-8') as file:
-        file.write('{"token": "a-token",,}')
+    damage_the_file(page)
 
     save(page)
-    if save is remove_a_public_course:
-        save(page)
     let_qt_finish()
 
     assert not page.opt_submissions.isChecked()
@@ -755,3 +757,43 @@ def test_after_a_damaged_file_was_replaced_an_option_can_be_switched_on_again(op
     assert saved(page.config)['download_submissions'] is True
     assert saved(page.config)['download_forums'] is forums
     assert not saved(page.config).get('download_lessons')
+
+
+def test_a_lost_option_without_an_effect_is_shown_as_off_too(open_page):
+    page = open_page(118, 120)
+    page.config.set_property('download_submissions', True)
+    damage_the_file(page)
+    remove_a_public_course(page)
+    let_qt_finish()
+    page.config.set_property('download_open_quiz_attempts', True)
+    page.discard_changes()
+    note = page.config.get_switched_off()
+    damage_the_file(page)
+
+    page.public_courses.row_of(120).remove_btn.click()
+    page.public_courses.row_of(120).remove_btn.click()
+    let_qt_finish()
+
+    assert page.config.get_switched_off() == note
+    assert not page.opt_open_attempts.isChecked()
+
+
+@pytest.mark.parametrize(
+    ('above', 'below'), [('opt_lessons', 'opt_all_lesson_pages'), ('opt_quizzes', 'opt_open_attempts')]
+)
+def test_an_option_below_another_one_keeps_the_focus_when_the_file_was_replaced(open_page, above, below):
+    page = open_page(118)
+    page.config.set_property('download_submissions', True)
+    page.discard_changes()
+    page.tabs.setCurrentWidget(page.options_tab)
+    option = getattr(page, below)
+    getattr(page, above).click()
+    option.click()
+    damage_the_file(page)
+    remove_a_public_course(page)
+    option.setFocus()
+    let_qt_finish()
+
+    assert not page.opt_submissions.isChecked()
+    assert option.isChecked()
+    assert page.window().focusWidget() is option

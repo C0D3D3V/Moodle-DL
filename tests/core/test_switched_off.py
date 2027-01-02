@@ -433,7 +433,7 @@ def test_a_run_without_a_window_says_it_once_and_the_window_still_has_it(open_pr
             ('--config', 'checks of the connection', '--skip-cert-verify'),
         ),
         ({'options': ['download_lessons']}, '`moodle-dl --config`', ('--skip-cert-verify', '--send-token')),
-        ({'courses': [1]}, '`moodle-dl --config`', ('--skip-cert-verify', '--send-token')),
+        ({'courses': [1]}, 'again in the window or in config.json', ('--config', '--skip-cert-verify', '--send-token')),
     ],
 )
 def test_a_run_only_advises_what_helps(workdir, open_program, path, caplog, note, advice, wrong_advice):
