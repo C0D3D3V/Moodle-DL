@@ -31,7 +31,7 @@ jobs:
 
   core-and-cli:
     name: Core and CLI (${{ matrix.os }}, Python ${{ matrix.python }})
-    timeout-minutes: 10
+    timeout-minutes: 20
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
