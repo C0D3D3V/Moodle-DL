@@ -5,6 +5,7 @@ import json
 import random
 import re
 import shutil
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
@@ -63,6 +64,8 @@ class History:
         # Of files that changed or went to another section. They can arrive once more, but only after a stop.
         self.marks_of_downloads = set()
         self.marks_with_copies = set()
+        # It looks like a part of a download. If a file of the student is at its new place, it is saved again.
+        self.marks_of_shortened_files = set()
         self.publish()
 
     def new_mark(self):
@@ -158,8 +161,7 @@ class History:
             case 'shorten':
                 marks = MARK.findall(file.read_bytes())
                 file.write_bytes(b''.join(marks))
-                # It looks like a part of a download. If a file of the student is at its new place, it is saved again.
-                self.marks_with_copies.update(mark.decode() for mark in marks)
+                self.marks_of_shortened_files.update(mark.decode() for mark in marks)
             case 'delete':
                 self.deleted.update(mark.decode() for mark in MARK.findall(file.read_bytes()))
                 file.unlink()
@@ -188,25 +190,31 @@ class History:
     def stop_at_a_file(self, monkeypatch):
         "The process ends after the file has its new place and before the database knows it."
         self.marks_with_copies |= self.marks_of_downloads
-        entries = changed_files(StateRecorder(*self.configured).get_stored_files())
-        entry = self.random.choice(sorted(entries, key=lambda entry: (entry.module_id, entry.content_filename)))
-        save_file = StateRecorder.save_file
+        # Without a change, there would be no file to stop at.
+        self.publish_a_new_name()
+        save_file, files_before_the_stop = StateRecorder.save_file, iter(range(self.random.randrange(3)))
 
-        def save_or_stop(database, file, *args, **kwargs):
-            if (file.module_id, file.content_filename) == (entry.module_id, entry.content_filename):
+        def save_or_stop(*args, **kwargs):
+            if next(files_before_the_stop, None) is None:
                 raise KeyboardInterrupt
-            save_file(database, file, *args, **kwargs)
+            save_file(*args, **kwargs)
+
+        config, opts = self.configured
 
         with monkeypatch.context() as patch:
             patch.setattr(StateRecorder, 'save_file', save_or_stop)
             try:
-                sync(*self.configured)
+                # No other file is open at the stop, so no thread can write after it.
+                sync(config, replace(opts, max_parallel_downloads=1))
             except KeyboardInterrupt:
                 return
 
-    def rename_without_the_drive(self):
+    def publish_a_new_name(self):
         self.rename(self.random.choice(list(self.activities.values())), self.random.choice(NAMES))
         self.publish()
+
+    def rename_without_the_drive(self):
+        self.publish_a_new_name()
         folders = {folder: folder.with_name(f'{folder.name} away') for folder in (self.root, self.other_root)}
         has_mount_point = self.random.random() < 0.5
         for folder, away in folders.items():
@@ -230,10 +238,16 @@ class History:
             activity['text'] for activity in self.activities.values() if activity['modname'] != 'page'
         }
         for mark in marks_of_files:
-            assert len(found.get(mark, [])) <= 1 or mark in self.marks_with_copies | self.marks_of_moved_texts, (
-                'in two places'
-            )
+            assert (
+                len(found.get(mark, [])) <= 1
+                or mark in self.marks_with_copies | self.marks_of_moved_texts
+                or (mark in self.marks_of_shortened_files and self.is_beside_own_file(found[mark]))
+            ), 'in two places'
             assert mark in found or mark in self.deleted, 'missing'
+
+    def is_beside_own_file(self, paths):
+        "Whether one of them got a number because a file of the student has its name"
+        return any(path.with_stem(re.sub(r'_\d{2,}$', '', path.stem)) in self.own_files for path in paths)
 
     def check_places(self):
         entries = StateRecorder(*self.configured).get_current_entries()
