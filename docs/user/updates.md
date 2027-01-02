@@ -20,6 +20,7 @@ Moodle-DL goes on with the part that came with it.
 
 Click **Open download page** and download the file that the window names. Then close Moodle-DL and follow the steps for your system:
 [Windows](install.md#update), [Mac](install.md#update-1) or [Linux](install.md#update-2). Your course files, your settings and your login stay.
+If the new version changes the list of your files, it saves [a copy of the list](download-folder.md#the-copy-before-an-update) first.
 
 - **With pip:** `pip install -U "moodle-dl[gui]" "yt-dlp[default]"`. The second name is the part for videos. pip updates it only if you name it too. In
   between you can update only that part with `pip install -U "yt-dlp[default]"`.

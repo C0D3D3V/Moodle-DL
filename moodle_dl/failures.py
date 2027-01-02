@@ -298,10 +298,14 @@ class ArchiveNotMovedError(Exception):
 
 
 def _error_of_database(error: BaseException) -> BaseException:
-    "StateRecorder raises a RuntimeError if it can not open the database."
+    """
+    StateRecorder raises a RuntimeError if it can not open the database. Its cause is an OSError if it can not save a
+    copy before an update.
+    """
     if isinstance(error, ArchiveNotMovedError):
         error = error.__cause__
-    return error.__cause__ if isinstance(error.__cause__, sqlite3.Error) else error
+    is_no_copy = isinstance(error, RuntimeError) and isinstance(error.__cause__, OSError)
+    return error.__cause__ if is_no_copy or isinstance(error.__cause__, sqlite3.Error) else error
 
 
 def classify_failed_run(error: BaseException) -> RunFailureKind:

@@ -86,12 +86,13 @@ def add_pending_files(
             change_of[course.id] = Course(course.id, course.fullname, naming=course.naming)
             changes.append(change_of[course.id])
         change = change_of[pending.course_id]
-        # The new version takes the old one along.
-        change.files = [
-            other
-            for other in change.files
-            if not (other.is_only_in_archive and file.old_file and other.old_file.file_id == file.old_file.file_id)
-        ]
+        if file.old_file is not None:
+            # The new version takes the old one along.
+            change.files = [
+                other
+                for other in change.files
+                if not (other.is_only_in_archive and other.old_file.file_id == file.old_file.file_id)
+            ]
         change.files.append(file)
 
     if skipped_files > 0:
