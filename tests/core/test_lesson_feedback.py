@@ -250,6 +250,23 @@ def test_other_language_reports_nothing(workdir, site, configured):
     assert changed_files(changes) == []
 
 
+@pytest.mark.parametrize('length', [189, 200, 201, 260])
+@pytest.mark.parametrize('restricted', [False, True])
+def test_long_name_of_a_lesson_leaves_room_for_both_pages(workdir, site, length, restricted):
+    name = f'V{"e" * (length - 2)}x'
+    site.add_course(101, 'Algebra', [section(11, 'Week 1', [{'id': 502, 'name': name, 'modname': 'lesson'}])])
+    set_settings(site, name=name)
+    configured = load_configured(workdir, site, download_lessons=True, language='en', restricted_filenames=restricted)
+
+    sync(*configured)
+    pages = {path: path.read_bytes() for path in workdir.rglob('*.html')}
+    changes, _ = sync(*configured)
+
+    assert sorted(b'Attempt 1' in page for page in pages.values()) == [False, True]
+    assert changed_files(changes) == []
+    assert {path: path.read_bytes() for path in workdir.rglob('*.html')} == pages
+
+
 @pytest.mark.parametrize('function', [ANSWERS, USER_ATTEMPT])
 def test_feedback_stays_while_moodle_refuses_an_attempt(workdir, site, configured, function):
     sync(*configured)

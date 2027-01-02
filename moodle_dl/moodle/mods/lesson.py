@@ -27,6 +27,7 @@ from moodle_dl.moodle.offline_page import build_page, list_files, make_offline
 from moodle_dl.moodle.pluginfile import PluginFile, parse_pluginfile_url
 from moodle_dl.moodle.remembered_answers import ActivityNotReadError
 from moodle_dl.types import Course, File
+from moodle_dl.utils import PathTools as PT
 
 # From validate_attempt() in mod/lesson/classes/external.php, Moodle v4.5.0
 NEVER_STARTED = 'cannotfindtimer'
@@ -302,7 +303,7 @@ class LessonMod(MoodleMod):
         return [
             *list_files(file_urls, lesson['files'], _FEEDBACK_FOLDER, 'lesson_file'),
             {
-                'filename': self.naming.to_valid_name(f'{name} (feedback)', is_file=False),
+                'filename': self._build_name_of_feedback_page(name),
                 'filepath': '/',
                 'timemodified': page.last_answer_at,
                 'ignores_time': True,
@@ -312,6 +313,15 @@ class LessonMod(MoodleMod):
                 'no_search_for_urls': True,
             },
         ]
+
+    def _build_name_of_feedback_page(self, lesson_name: str) -> str:
+        "Never the one of the page of the lesson, also if the name of the lesson is too long for both"
+        page_name = self.naming.to_valid_name(f'{lesson_name} (feedback)', is_file=False)
+        if page_name != self.naming.to_valid_name(lesson_name, is_file=False):
+            return page_name
+        ending = self.naming.to_valid_name('x (feedback)', is_file=False).removeprefix('x')
+        max_length = PT.MAX_NAME_LENGTH - PT.length_in_file_system(ending)
+        return self.naming.to_valid_name(lesson_name, is_file=False, max_length=max_length) + ending
 
     async def _fetch_progress(self, lesson: dict, function: str, data: dict, select: Callable[[dict], dict]) -> dict:
         selection, _ = await self.remembered_answers.fetch(
