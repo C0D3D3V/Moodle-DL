@@ -89,7 +89,7 @@ class QuizList:
                     id_, notes[id_], visible_ids_of_courses[id_], ask_for_all, is_wanted_in_course[id_]
                 )
                 if id_ in courses_with_open_attempts
-                and _can_have_wanted_quiz(notes[id_], visible_ids_of_courses[id_], is_wanted_in_course[id_])
+                and _is_wanted_quiz_known(notes[id_], visible_ids_of_courses[id_], is_wanted_in_course[id_])
                 else self._plan(id_, notes[id_], visible_ids_of_courses[id_], ask_for_all, is_wanted_in_course[id_])
                 for id_ in course_ids
             ]
@@ -293,7 +293,7 @@ class QuizList:
         return _Answer(result, opening_times, server_time)
 
 
-def _can_have_wanted_quiz(note: dict | None, visible_ids: Collection[int], is_wanted: Callable[[int], bool]) -> bool:
+def _is_wanted_quiz_known(note: dict | None, visible_ids: Collection[int], is_wanted: Callable[[int], bool]) -> bool:
     "Nothing is noted of a new course, so it can also have a quiz that the course page does not show."
     return not note or any(map(is_wanted, {*visible_ids, *(quiz['coursemodule'] for quiz in note['quizzes'])}))
 

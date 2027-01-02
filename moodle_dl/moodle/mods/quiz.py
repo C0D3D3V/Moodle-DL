@@ -70,7 +70,7 @@ class QuizMod(MoodleMod):
         on_course_pages = {
             course.id: _find_visible_quizzes(core_contents.get(course.id, []))
             for course in courses
-            if self._can_have_wanted_quiz(course.id, core_contents.get(course.id, []))
+            if self._page_allows_wanted_quiz(course.id, core_contents.get(course.id, []))
         }
         courses_with_open_attempts = {
             course_id for course_id in on_course_pages if self.config.should_download_open_quiz_attempts_of(course_id)
@@ -123,7 +123,7 @@ class QuizMod(MoodleMod):
             result.setdefault(course_id, {})[None] = quizzes_off_course_page
         return result
 
-    def _can_have_wanted_quiz(self, course_id: int, sections: list[dict]) -> bool:
+    def _page_allows_wanted_quiz(self, course_id: int, sections: list[dict]) -> bool:
         return self.wanted_activities.are_wanted_off_course_page(course_id) or any(
             self.wanted_activities.is_wanted(course_id, module['id']) for module in self.find_modules(sections)
         )

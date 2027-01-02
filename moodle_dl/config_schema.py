@@ -117,9 +117,9 @@ COURSE_OPTIONS = Fields(
             ' attempts, workshops, database entries and forum posts in them, so teachers see no view of them either.'
             ' For an exam with the Safe Exam Browser, Moodle can still log a refused access, because it gives the list'
             ' of quizzes only for the whole course. What is already saved stays. A subsection is a section of its own'
-            ' and has to be excluded too. An activity that is available but not shown on the course page is in no'
-            ' section, so it is still read, for example if a teacher hides the section around it. The window and the'
-            ' wizard show the sections with their ids.',
+            ' and has to be excluded too. If a teacher hides an excluded section but makes an activity in it available,'
+            ' Moodle does not say that it belongs to the section, so it is still read. The window and the wizard show'
+            ' the sections with their ids.',
             [],
             since='2.2.1.3',
         ),
