@@ -1,15 +1,20 @@
 """An activity with a new name takes its files along: once, without a download, and without touching anything else."""
 
 import json
+import re
 from dataclasses import replace
 from pathlib import Path
+from urllib.parse import unquote
 
 import pytest
 
 from moodle_dl.database import StateRecorder
 from moodle_dl.downloader.task import Task
+from moodle_dl.moodle.mods import quiz
+from moodle_dl.moodle.mods.lesson import LessonMod
 from moodle_dl.notifications.news import State, collect_news
 from tests.conftest import changed_files, load_configured, sync
+from tests.core import test_lesson_feedback, test_quiz_review
 from tests.core.test_ims_packages import PAGES, links_in, package, pages_behind_links, set_intro
 from tests.core.test_moved_files import (
     MODIFIED,
@@ -22,7 +27,8 @@ from tests.core.test_moved_files import (
 from tests.core.test_remembered_answers import set_lesson
 from tests.fake_forum import PDF, Forum
 from tests.fake_moodle import moodle_error, section
-from tests.fake_quiz import add_quiz, answered_question, attempt
+from tests.fake_quiz import REVIEW, add_quiz, answered_question, attempt
+from tests.saved_pages import assert_shows_everything_offline, load_recorded
 
 OPTIONS = {
     f'download_{kind}': True
@@ -296,14 +302,14 @@ def assert_rename_moves_all(configured, site, workdir, rename, old='Essay', new=
     assert states_of(moved) == {'moved'}
     assert len(moved) == sum(old in path for path in before)
     assert_next_syncs_do_nothing(*configured, site)
-    assert_entries_fit_the_disk(configured, workdir)
+    assert_entries_fit_the_disk(configured)
 
 
-def assert_entries_fit_the_disk(configured, workdir):
+def assert_entries_fit_the_disk(configured):
     entries = changed_files(StateRecorder(*configured).get_stored_files())
-    paths = [Path(entry.saved_to).relative_to(workdir / 'Linear Algebra').as_posix() for entry in entries]
+    paths = [Path(entry.saved_to) for entry in entries]
     assert len(paths) == len(set(paths))
-    assert set(paths) <= set(files_on_disk(workdir))
+    assert all(path.is_file() for path in paths)
 
 
 @pytest.mark.parametrize(
@@ -342,7 +348,7 @@ def test_only_what_is_named_after_the_activity_moves_without_a_folder(configured
     assert set(files_on_disk(workdir)) == names
     assert states_of(pending_notifications(*configured)) == {'moved'}
     assert_next_syncs_do_nothing(*configured, fake_moodle)
-    assert_entries_fit_the_disk(configured, workdir)
+    assert_entries_fit_the_disk(configured)
 
 
 def test_shortcut_that_the_student_deleted_stays_away(configured, fake_moodle, course, workdir):
@@ -517,7 +523,7 @@ def test_package_that_is_renamed_and_uploaded_again_is_complete_in_the_new_folde
     assert len(fake_moodle.downloads) == len(PAGES) - 1
     assert_links_of_package_work(workdir / 'Linear Algebra/Week 1/Renamed')
     assert_next_syncs_do_nothing(*configured, fake_moodle)
-    assert_entries_fit_the_disk(configured, workdir)
+    assert_entries_fit_the_disk(configured)
 
 
 def test_two_activities_that_swap_names_keep_their_contents_apart(configured, fake_moodle, course, workdir):
@@ -793,7 +799,7 @@ def test_archive_with_an_intro_for_each_name_keeps_one(configured, fake_moodle, 
     assert sum(path.startswith('Week 1/Answers/2') for path in on_disk) == 9
     assert not any('_01' in path for path in on_disk)
     assert_next_syncs_do_nothing(*configured, fake_moodle)
-    assert_entries_fit_the_disk(configured, workdir)
+    assert_entries_fit_the_disk(configured)
 
 
 def test_failed_new_version_leaves_the_old_one_at_its_place(configured, fake_moodle, course, workdir, monkeypatch):
@@ -1033,3 +1039,292 @@ def test_entry_with_the_present_name_is_found_with_the_naming_of_the_course(work
         if entry.content_filename == 'Forum intro'
     ]
     assert [(path.parent.name, path.read_bytes()) for path in intros] == [('Help_me', b'Help me')]
+
+
+class RecordedQuiz:
+    "A review with pictures, files of the student and all feedback, as a real Moodle sent it"
+
+    module_id = 602
+    page = 'attempt 4 finished'
+
+    def __init__(self, site):
+        self.site = site
+        self.attempt = attempt(4, 'finished')
+        self.complete = load_recorded('quiz_with_feedback', site)
+        self.complete['questions'][0]['responsefileareas'] = answered_question(site, 4, 'proof.pdf')[
+            'responsefileareas'
+        ]
+        self.show_all()
+
+    def build(self, module_id, name):
+        add_quiz(self.site, self.attempt, name=name, intro='<p>Quiz</p>')
+        return {'id': module_id, 'name': name, 'modname': 'quiz'}
+
+    def show_all(self):
+        self.site.ws[REVIEW] = self.complete
+
+    def hide_feedback(self):
+        self.site.ws[REVIEW] = test_quiz_review.without(self.complete, *test_quiz_review.HIDDEN_UNTIL_THE_END)
+
+    def set_new_time(self):
+        self.attempt['timemodified'] += 100
+
+    def refuse(self):
+        self.site.ws[REVIEW] = moodle_error('attempterror', 'Not now')
+
+    def act_as_older_version(self, patch):
+        patch.setattr(quiz, 'describe_parts', lambda _parts: '')
+        patch.setattr(quiz, 'list_files', lambda *_args: [])
+
+
+class RecordedLesson:
+    "Two attempts with pictures, answers and feedback, as a real Moodle sent them"
+
+    module_id = 502
+    page = 'feedback'
+
+    def __init__(self, site):
+        self.site = site
+        self.attempts = load_recorded('lesson', site)
+        self.show_all()
+
+    def build(self, module_id, name):
+        test_lesson_feedback.set_settings(self.site, name=name, intro='<p>Lesson</p>', feedback=True, review=False)
+        return {'id': module_id, 'name': name, 'modname': 'lesson'}
+
+    def show_all(self):
+        test_lesson_feedback.answer_about_attempts(self.site, self.attempts)
+        self._set_sent(0, 1)
+
+    def hide_feedback(self):
+        self._set_sent(1, 0)
+
+    def _set_sent(self, old, new):
+        "Whether the teacher has sent the comments to the essays"
+        for answer in self.attempts[0]['questions']['attempts']:
+            answer['useranswer'] = answer['useranswer'].replace(f's:4:"sent";i:{old}', f's:4:"sent";i:{new}')
+
+    def set_new_time(self):
+        self.attempts[0]['attempt']['userstats']['completed'] = 2_000_000_000
+
+    def refuse(self):
+        self.site.ws[test_lesson_feedback.USER_ATTEMPT] = moodle_error('unknownerror', 'Not now')
+
+    def act_as_older_version(self, patch):
+        async def get_nothing(*_args):
+            return []
+
+        patch.setattr(LessonMod, '_get_feedback_files', get_nothing)
+
+
+@pytest.fixture(params=[RecordedQuiz, RecordedLesson], ids=['quiz', 'lesson'])
+def recorded(request, fake_moodle, course):
+    activity = request.param(fake_moodle)
+    course.add(activity.module_id, activity.build)
+    return activity
+
+
+def describe_files(workdir, name):
+    """
+    Pictures of one name get numbers in the order in which they arrive or move. So this has the paths without the
+    number, and the pages with the content of each picture in place of its address.
+    """
+    result = []
+    [root] = workdir.glob('Linear*')
+    for path in root.rglob('*'):
+        if path.is_file():
+            content = path.read_bytes()
+            if path.suffix == '.html':
+                assert_shows_everything_offline(path)
+                content = re.sub(
+                    r'src="(?!data:)([^"]*)"',
+                    lambda found, page=path: str((page.parent / unquote(found[1])).read_bytes()),
+                    content.decode(),
+                )
+            where = path.relative_to(root).as_posix().replace(name, 'NAME')
+            result.append((re.sub(r'_\d\d(?=\.\w+$)', '', where), str(content)))
+    return sorted(result)
+
+
+def assert_recorded_files_move(configured, site, course, workdir, recorded, old='Essay', new='Renamed'):
+    naming = configured[0].get_file_naming()
+    old_name, new_name = (naming.to_valid_name(name, is_file=False) for name in (old, new))
+    before = describe_files(workdir, old_name)
+    pending_notifications(*configured)
+    downloads = len(site.downloads)
+
+    course.rename(recorded.module_id, new)
+    _, failed = sync(*configured)
+
+    assert failed == []
+    assert describe_files(workdir, new_name) == before
+    moved = pending_notifications(*configured)
+    assert (states_of(moved), len(moved), len(site.downloads)) == ({'moved'}, len(before), downloads)
+    assert_next_syncs_do_nothing(*configured, site)
+    assert_entries_fit_the_disk(configured)
+
+
+def paths_of_old_versions(workdir):
+    return [path for path in files_on_disk(workdir) if '_old' in path]
+
+
+@pytest.mark.parametrize('is_restricted', [False, True])
+@pytest.mark.parametrize(('old', 'new'), [('Essay', 'Renamed'), ('Essay', 'More (feedback)'), ('My feedback', 'Other')])
+def test_pages_with_pictures_and_feedback_move_once(workdir, fake_moodle, course, recorded, old, new, is_restricted):
+    configured = load_configured(workdir, fake_moodle, **OPTIONS, restricted_filenames=is_restricted)
+    course.rename(recorded.module_id, old)
+    sync(*configured)
+
+    assert_recorded_files_move(configured, fake_moodle, course, workdir, recorded, old, new)
+
+
+def test_new_feedback_and_new_name_at_once(configured, fake_moodle, course, workdir, recorded):
+    recorded.hide_feedback()
+    sync(*configured)
+    before = describe_files(workdir, 'Essay')
+    [page_before] = [
+        content for path, content in files_on_disk(workdir).items() if path.endswith(f'{recorded.page}).html')
+    ]
+    pending_notifications(*configured)
+
+    recorded.show_all()
+    course.rename(recorded.module_id, 'Renamed')
+    _, failed = sync(*configured)
+
+    assert failed == []
+    on_disk = files_on_disk(workdir)
+    assert all(path.startswith('Week 1/Renamed/') for path in on_disk)
+    [old_page] = paths_of_old_versions(workdir)
+    assert on_disk[old_page] == page_before
+    after = describe_files(workdir, 'Renamed')
+    changed = [path for path, _ in set(before) - set(after)]
+    assert len(changed) == 1
+    assert recorded.page in changed[0]
+    reported = pending_notifications(*configured)
+    assert [recorded.page in file.content_filename for file in reported if file.modified] == [True]
+    assert 'deleted' not in states_of(reported)
+    assert_next_syncs_do_nothing(*configured, fake_moodle)
+    assert_entries_fit_the_disk(configured)
+
+
+def test_new_time_and_new_name_at_once_keep_one_old_version(configured, fake_moodle, course, workdir, recorded):
+    sync(*configured)
+    before = describe_files(workdir, 'Essay')
+    pending_notifications(*configured)
+
+    recorded.set_new_time()
+    course.rename(recorded.module_id, 'Renamed')
+    _, failed = sync(*configured)
+
+    assert failed == []
+    [old_page] = paths_of_old_versions(workdir)
+    assert old_page.startswith('Week 1/Renamed/Renamed')
+    after = [path for path, _ in describe_files(workdir, 'Renamed') if '_old' not in path]
+    assert after == [path for path, _ in before]
+    assert states_of(pending_notifications(*configured)) == {'modified', 'moved'}
+    assert_next_syncs_do_nothing(*configured, fake_moodle)
+    assert_entries_fit_the_disk(configured)
+
+
+def test_old_version_from_before_the_rename_still_shows_its_pictures(
+    configured, fake_moodle, course, workdir, recorded
+):
+    "It stays in the old folder, and the pictures go to the new one."
+    recorded.hide_feedback()
+    sync(*configured)
+    recorded.show_all()
+    sync(*configured)
+    [old_path] = paths_of_old_versions(workdir)
+    old_version = dict(describe_files(workdir, 'NO NAME'))[old_path]
+
+    course.rename(recorded.module_id, 'Renamed')
+    sync(*configured)
+
+    assert paths_of_old_versions(workdir) == [old_path]
+    assert dict(describe_files(workdir, 'NO NAME'))[old_path] == old_version
+    assert_next_syncs_do_nothing(*configured, fake_moodle)
+
+
+def test_pages_that_moodle_does_not_list_move_with_their_pictures(configured, fake_moodle, course, workdir, recorded):
+    sync(*configured)
+    recorded.refuse()
+
+    assert_recorded_files_move(configured, fake_moodle, course, workdir, recorded)
+
+    recorded.show_all()
+    assert_next_syncs_do_nothing(*configured, fake_moodle)
+
+
+@pytest.mark.parametrize('recorded', [RecordedQuiz], indirect=True)
+def test_pictures_of_hidden_feedback_move_with_the_page(configured, fake_moodle, course, workdir, recorded):
+    sync(*configured)
+    recorded.hide_feedback()
+
+    assert_recorded_files_move(configured, fake_moodle, course, workdir, recorded)
+
+
+def test_pages_with_pictures_move_while_their_option_is_off(configured, fake_moodle, course, workdir, recorded):
+    sync(*configured)
+    switched_off = {**OPTIONS, 'download_quizzes': False, 'download_lessons': False}
+
+    assert_recorded_files_move(
+        load_configured(workdir, fake_moodle, **switched_off), fake_moodle, course, workdir, recorded
+    )
+
+    assert_next_syncs_do_nothing(*load_configured(workdir, fake_moodle, **OPTIONS), fake_moodle)
+
+
+def test_page_of_an_older_version_gets_its_new_files_in_the_new_folder(
+    configured, fake_moodle, course, workdir, recorded, monkeypatch
+):
+    with monkeypatch.context() as patch:
+        recorded.act_as_older_version(patch)
+        sync(*configured)
+    paths_before = {path.replace('Essay', 'Renamed') for path in files_on_disk(workdir)}
+    pending_notifications(*configured)
+
+    course.rename(recorded.module_id, 'Renamed')
+    _, failed = sync(*configured)
+
+    assert failed == []
+    paths = set(files_on_disk(workdir))
+    assert paths_before < paths
+    assert all(path.startswith('Week 1/Renamed/') for path in paths)
+    assert paths_of_old_versions(workdir) == []
+    describe_files(workdir, 'Renamed')
+    assert states_of(pending_notifications(*configured)) == {'moved', 'new'}
+    assert_next_syncs_do_nothing(*configured, fake_moodle)
+    assert_entries_fit_the_disk(configured)
+
+
+def test_new_name_and_new_section_keep_all_pages_apart(configured, fake_moodle, course, workdir, recorded):
+    sync(*configured)
+    before = describe_files(workdir, 'Week 1/Essay')
+
+    course.rename(recorded.module_id, 'Renamed', week='Week 2')
+    _, failed = sync(*configured)
+
+    assert failed == []
+    after = describe_files(workdir, 'Week 2/Renamed')
+    pages = [(path, content) for path, content in before if path.endswith('.html')]
+    assert [(path, content) for path, content in after if path.endswith('.html')] == [
+        (path.replace('Essay', 'Renamed'), content) for path, content in pages
+    ]
+    assert_next_syncs_do_nothing(*configured, fake_moodle)
+
+
+def test_only_the_pages_move_without_a_folder_and_still_show_their_pictures(workdir, fake_moodle, course, recorded):
+    configured = load_flat(workdir, fake_moodle)
+    sync(*configured)
+    before = describe_files(workdir, 'Essay')
+    pending_notifications(*configured)
+
+    course.rename(recorded.module_id, 'Renamed')
+    _, failed = sync(*configured)
+
+    assert failed == []
+    assert describe_files(workdir, 'Renamed') == before
+    moved = pending_notifications(*configured)
+    assert states_of(moved) == {'moved'}
+    assert len(moved) == sum(path.endswith('.html') for path, _ in before)
+    assert_next_syncs_do_nothing(*configured, fake_moodle)

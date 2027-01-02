@@ -13,14 +13,23 @@ import pytest
 from moodle_dl.database import StateRecorder
 from moodle_dl.file_naming import FileNaming
 from tests.conftest import changed_files, load_configured, sync
+from tests.core.test_lesson_feedback import SHORT_ANSWER
 from tests.core.test_moved_files import MODIFIED, assert_next_syncs_do_nothing, resource
+from tests.core.test_remembered_answers import PAGE_DATA, USER_ATTEMPT, set_lesson
 from tests.fake_moodle import section
 from tests.fake_quiz import REVIEW, add_quiz, answered_question, attempt
 
 NAMES = ('Essay', 'Notes', 'notes: part 2', 'Essay intro')
 WEEKS = ('Week 1', 'Week 2')
-ACTIVITIES = {'assign': (501, 502, 503), 'page': (504, 505, 506), 'folder': (507, 508), 'imscp': (509,), 'quiz': (602,)}
-OPTIONS = {'download_descriptions': True, 'download_submissions': True, 'download_quizzes': True}
+ACTIVITIES = {
+    'assign': (501, 502, 503),
+    'page': (504, 505, 506),
+    'folder': (507, 508),
+    'imscp': (509,),
+    'lesson': (510,),
+    'quiz': (602,),
+}
+OPTIONS = dict.fromkeys(('download_descriptions', 'download_submissions', 'download_quizzes', 'download_lessons'), True)
 STEPS = 7
 STEPS_OF_A_RUN = (
     'rename', 'rename', 'swap', 'move', 'change', 'edit', 'shorten', 'delete', 'delete folder', 'add'
@@ -31,9 +40,9 @@ REFUSAL = {'exception': 'moodle_exception', 'errorcode': 'nopermission', 'messag
 
 class History:
     """
-    Three assignments with an intro and an attachment, three pages, two folders, a package with a table of contents
-    and a quiz with an attempt. Each content has a mark of its own, so a file can be told apart from all others
-    wherever it is.
+    Three assignments with an intro and an attachment, three pages, two folders, a package with a table of contents,
+    a lesson with feedback and a quiz with an attempt, both with a picture. Each content has a mark of its own, so a
+    file can be told apart from all others wherever it is.
     """
 
     def __init__(self, seed, site, workdir, configured):
@@ -97,9 +106,12 @@ class History:
                 pages.append({**common, 'coursemodule': number, 'intro': '', 'content': text, 'contentfiles': [file]})
             elif modname == 'quiz':
                 add_quiz(self.site, attempt(7, 'finished', timemodified=activity['file_time']), name=name, intro='')
-                question = {**answered_question(self.site, 7), 'html': text}
+                picture = self.site.add_file('30/question/questiontext/7/1/1/plot.png', b'plot')
+                question = {**answered_question(self.site, 7), 'html': f'{text}<img src="{picture}">'}
                 question['responsefileareas'][0]['files'] = [file]
                 self.site.ws[REVIEW] = REFUSAL if refuses_attempts else {'questions': [question]}
+            elif modname == 'lesson':
+                self.publish_lesson({**common, 'coursemodule': number, 'intro': ''}, file, text)
             elif modname == 'imscp':
                 packages.append({**common, 'coursemodule': number, 'intro': text})
                 structure = [{'title': 'Sheet', 'href': 'sheet.pdf', 'level': 0, 'subitems': []}]
@@ -120,6 +132,19 @@ class History:
             [section(11 + place, week, modules) for place, (week, modules) in enumerate(sections.items())],
         )
         self.site.add_course(202, 'Analysis', [section(21, WEEKS[0], [resource(self.site, 901)])])
+
+    def publish_lesson(self, lesson, file, feedback):
+        picture = self.site.add_file(f'{lesson["id"]}/mod_lesson/page_contents/1/plot.png', b'plot')
+        self.site.ws['mod_lesson_get_lessons_by_courses'] = {'lessons': [lesson]}
+        set_lesson(self.site, {1: f'<img src="{picture}">'}, modified_at=file['timemodified'])
+        changed_lesson = {'contextlevel': 'module', 'id': lesson['id'], 'updates': [{'name': 'pages'}]}
+        self.site.ws['core_course_check_updates'] = {'instances': [changed_lesson], 'warnings': []}
+        answer_about_page = self.site.ws[PAGE_DATA]
+        self.site.ws[PAGE_DATA] = lambda form: {**answer_about_page(form), 'contentfiles': [dict(file)]}
+        [page] = self.site.ws[USER_ATTEMPT]['answerpages']
+        page['page']['qtype'] = SHORT_ANSWER
+        page.update({'grayout': 0, 'title': 'Question', 'contents': f'<img src="{picture}">'})
+        page['answerdata'] = {'response': feedback, 'answers': [['An answer']]}
 
     def find_marks(self):
         found = {}
