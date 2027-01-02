@@ -164,6 +164,7 @@ source_modules = [
     "moodle_dl.run_options",
     "moodle_dl.shown_settings",
     "moodle_dl.sqlite_transaction",
+    "moodle_dl.switched_off",
     "moodle_dl.types",
     "moodle_dl.utils",
     "moodle_dl.version",
@@ -210,6 +211,7 @@ layers = [
     run_options :
     shown_settings :
     sqlite_transaction :
+    switched_off :
     types :
     utils :
     version

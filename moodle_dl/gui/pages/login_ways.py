@@ -6,7 +6,7 @@ from PySide6.QtCore import Qt, Signal
 from PySide6.QtGui import QKeySequence, QShortcut
 from PySide6.QtWidgets import QLineEdit, QPushButton, QVBoxLayout, QWidget
 
-from moodle_dl.core.errors import LoginNeededError, RefusedRedirectError
+from moodle_dl.core.errors import LoggedOutError, LoginNeededError, RefusedRedirectError
 from moodle_dl.core.login_ways import LoginWay, LoginWays, find_login_ways
 from moodle_dl.core.site_check import FoundMoodle, SiteCheck
 from moodle_dl.failures import LoginFailureKind, MovedMoodleError
@@ -54,6 +54,8 @@ class _LoginFrame(WelcomeFrame):
                 text = self.tr('Your files and settings stay.')
             elif isinstance(reason, RefusedRedirectError):
                 text = f'{explain_other_address(reason)} ' + self.tr('Your files and settings stay.')
+            elif isinstance(reason, LoggedOutError):
+                text = self.tr('Moodle-DL was logged out somewhere else. Your files and settings stay.')
             else:
                 text = self.tr('Your login has expired. That is normal after some weeks. Your files and settings stay.')
             why.show_text(text, 'info')

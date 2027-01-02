@@ -80,7 +80,7 @@ def test_a_bad_answer_is_neither_saved_nor_logged_nor_shown(page, browser, qtbot
     assert page.ways_step.message_of(login_page_btn(page)).text() == f'The login did not work: {message}'
     assert shows_the_ways(page)
     assert login_page_btn(page).isEnabled()
-    with pytest.raises(ValueError, match='Not yet configured'):
+    with pytest.raises(ValueError, match='Nobody is logged in'):
         page.config.get_token()
     assert (
         pieces_in(

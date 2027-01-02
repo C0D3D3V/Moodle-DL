@@ -34,6 +34,7 @@ from moodle_dl.gui.unsaved_changes import (
 from moodle_dl.gui.updates import Updates
 from moodle_dl.gui.widgets.page_scroll import PageScroll
 from moodle_dl.gui.widgets.side_navigation import SideNavigation
+from moodle_dl.gui.widgets.switched_off_message import SwitchedOffNotice
 from moodle_dl.gui.worker_slot import WorkerSlot
 from moodle_dl.gui.workers import AsyncWorker
 from moodle_dl.version import __version__
@@ -99,6 +100,7 @@ class MainWindow(QMainWindow):
         self._logged_in = False
         self._setup_ui()
         self._try_auto_login()
+        self.switched_off_notice.show_at_the_start(self._logged_in)
 
     def _setup_ui(self) -> None:
         self._view_of_folder = QWidget()
@@ -175,6 +177,20 @@ class MainWindow(QMainWindow):
             page.login_needed_message.new_login_wanted.connect(self._on_new_login_wanted)
         self.download_page.course_choice_wanted.connect(self._on_course_choice_wanted)
         self.download_page.public_course_wanted.connect(self._on_public_course_wanted)
+        self.switched_off_notice = SwitchedOffNotice(
+            self._view_of_folder,
+            self.config,
+            {
+                self.download_page.panel: self.download_page.switched_off_message,
+                self.config_page: self.config_page.switched_off_message,
+                self.settings_page: self.settings_page.switched_off_message,
+                self.notifications_page: self.notifications_page.switched_off_message,
+            },
+            self.login_page.address_step.switched_off_message,
+        )
+        for page in (self.download_page, self.config_page, self.settings_page, self.notifications_page):
+            page.switched_off_message.options_wanted.connect(self._on_switched_off_option_wanted)
+            page.switched_off_message.settings_wanted.connect(self._on_connection_settings_wanted)
         self.login_page.config_change_found.connect(self.download_page.invalidate)
         self.config_page.config_saved.connect(self.download_page.invalidate)
         self.settings_page.config_saved.connect(self.download_page.invalidate)
@@ -360,6 +376,7 @@ class MainWindow(QMainWindow):
     def _show_page(self, page_index: int) -> None:
         self.stack.setCurrentIndex(page_index)
         self.navigation.show_current(self._page_actions.get(page_index))
+        self.switched_off_notice.announce_if_new()
 
     def _open_place(self) -> PlaceWithChanges | None:
         return self._places_with_changes.get(self.stack.currentIndex())
@@ -399,6 +416,18 @@ class MainWindow(QMainWindow):
     def _on_course_choice_wanted(self) -> None:
         self._navigate(self.PAGE_CONFIG)
         self.config_page.show_course_choice()
+
+    def _on_switched_off_option_wanted(self, key: str) -> None:
+        if not self._go_to(self.PAGE_CONFIG):
+            return
+        if key:
+            self.config_page.show_option(key)
+        else:
+            self.config_page.show_course_choice()
+
+    def _on_connection_settings_wanted(self) -> None:
+        if self._go_to(self.PAGE_SETTINGS):
+            self.settings_page.show_connection()
 
     def _on_public_course_wanted(self, course_id: int) -> None:
         self._navigate(self.PAGE_CONFIG)

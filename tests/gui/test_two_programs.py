@@ -137,7 +137,8 @@ def test_a_damaged_file_stays_and_so_does_what_was_typed(settings_page, path):
     assert settings_page.spin_api_calls.value() == 7
     message = settings_page.save_bar.message
     assert message.level == 'error'
-    assert 'could not be loaded' in message.text()
+    assert 'config.json is damaged' in message.text()
+    assert message.text().endswith('line 1 column 21 (char 20)')
     assert 'a-token' not in message.text()
 
 

@@ -13,6 +13,7 @@ import pytest
 import moodle_dl
 from moodle_dl.censoring import register_secret
 from moodle_dl.config import UnreadableChoiceError
+from moodle_dl.core.errors import LoggedOutError
 from moodle_dl.core.moved_folder import UnreadableDatabaseError
 from moodle_dl.downloader.errors import (
     MissingCookiesError,
@@ -145,6 +146,7 @@ def test_the_text_of_an_error_is_only_kept_if_its_kind_says_nothing(error, text)
     ('error', 'kind'),
     [
         (ExpiredLoginError(), 'LOGIN'),
+        (LoggedOutError(), 'LOGGED_OUT'),
         (RequestRejectedError('x', 'invalidtoken'), 'LOGIN'),
         (RequestRejectedError('x', 'accessexception'), 'APP_ACCESS'),
         (RequestRejectedError('x', 'passwordisexpired'), 'BROWSER'),

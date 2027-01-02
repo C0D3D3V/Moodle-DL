@@ -59,6 +59,7 @@ A rule belongs here only if a later change can break it. It says what holds now 
 - For a problem that only the university can solve, offer a button that copies a text for the support. The text holds no key, no password and no address of a file.
 - No message, log or copied text shows a token, a password or what stands before an @ in a web address, also not an error that repeats what the user typed.
 - A text with a list of unknown length names all entries up to four. Of more it names three, then "and {n} more". So the buttons stay on the screen.
+- If the program itself switches an option off, `SwitchedOffMessage` names it until the user hides it, also after a restart. A new option with a warning is added there.
 - Every text goes through `tr()`, outside of a widget `QCoreApplication.translate()`, and gets its German translation. Singular and plural are two texts.
 
 ### Focus, keys and screen readers
@@ -106,7 +107,7 @@ No model for something new, and no finding of a review. Whoever changes such a p
 
 | You need | Use | Not for |
 |---|---|---|
-| to say what happened or what is wrong | `Message`: `info`, `success`, `warning` (the user can go on, or did nothing wrong) or `error`, with buttons below the text | a decision that must be taken now |
+| to say what happened or what is wrong | `Message`: `info`, `success`, `warning` (the user can go on, or did nothing wrong) or `error`, with buttons below the text. If a save failed, `show_failed_save()` with the error itself: it knows the advice for a damaged config.json (which the next try then replaces, with a copy), for another program that is saving, and for everything else. A sentence before it says what that means here ("The file is not skipped.") | a decision that must be taken now |
 | a decision with two answers | `confirm()`: the safe answer is the default, also for Escape. `icon` is the one of the action. With `is_dangerous=True` if it deletes or endangers something, or if stopping is its purpose: a yellow triangle, a button with red text and a red edge, and the icon only there. A download that ends along the way (log out, restart) is only named in the text | news |
 | a decision with three answers | `choose()`: first the one that changes nothing, last the way on, which is filled | two answers. Only "Your files are in two places" does it, like its sister question with three |
 | a failure that the user can try again | `offer_to_try_again()`, only if it interrupts an action like the log out | a scan (`RunPanel`) or a field (`Message`) |
@@ -155,7 +156,7 @@ courses and the forms of the channels are compared in another way, and controls 
 
 Change them where they are, and do not build a second one: `SideNavigation`, `RunPanel` (what the run does now), `SkipBar`, `CourseRow`, `ChannelList`, `ChannelPanel` (a
 new channel only adds its fields), `UpdatesSection`, `FolderCard`, `MoodleCard`, `CourseOptionsDialog`, `AddPublicCourseDialog`, `MissingFilesDialog`, `OldFilesDialog`,
-and the messages `LoginNeededMessage` (every page that asks Moodle), `FfmpegHint`, `UnencryptedMessage`, `LeftOutCoursesMessage` (courses left out) and `UpdateMessage`.
+and the messages `LoginNeededMessage` (every page that asks Moodle), `FfmpegHint`, `UnencryptedMessage`, `LeftOutCoursesMessage`, `SwitchedOffMessage` (every page behind the login) and `UpdateMessage`.
 
 A window with a form or a list has a `headline` at the top, `SPACE_LARGE` around everything, the action at the lower right and a parent, and is opened with
 `run_dialog()`. It has a smallest size and is never higher than the screen, and a form stands in a `PageScroll` (a list scrolls itself), so that the buttons stay in
@@ -238,7 +239,7 @@ The daily page. The panel says what is going on and offers the next step. Below 
   Moodle", else "Scan again").
 - After a download, "Scan again" is filled if the download was cancelled, if a failed file can still come, or if none failed but one was not available.
 - In a narrow window course and size move below the name, with a large font the state too. The state is never shortened, the course gives way first.
-- After a download, problems stand first in the list.
+- After a download, problems stand first in the list. That a skip or its undo failed stands directly below `SkipBar` and not in the panel, because the run is the same.
 - "Full scan..." is rare, so it stands small in the line of the title and asks before it starts. "Stop scan" does not ask, because the next scan finds everything again.
 - A hint about courses that are left out comes after each scan until "Do not show again", and then only if a course has worked in between or another one fails. A course at
   which only the server fails stands in the panel, behind the result, and in the hint after more than a day and three scans. While one is named there, "No new files"

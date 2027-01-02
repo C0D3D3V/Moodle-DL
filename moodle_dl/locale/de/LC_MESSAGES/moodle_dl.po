@@ -319,6 +319,10 @@ msgid "Moodle-DL does not delete your copies of deleted files."
 msgstr "Deine Kopien gelöschter Dateien löscht Moodle-DL nicht."
 
 #: moodle_dl/notifications/message_builder.py
+msgid "Moodle-DL is logged out"
+msgstr "Moodle-DL ist abgemeldet"
+
+#: moodle_dl/notifications/message_builder.py
 msgid "Moodle-DL may not save anything"
 msgstr "Moodle-DL darf nichts speichern"
 
@@ -413,6 +417,11 @@ msgstr "Öffne Moodle-DL und wähle \"Neu anmelden\", oder starte {command}."
 
 #: moodle_dl/notifications/message_builder.py
 #, python-brace-format
+msgid "Open Moodle-DL and log in, or run {command}."
+msgstr "Öffne Moodle-DL und melde dich an, oder führe {command} aus."
+
+#: moodle_dl/notifications/message_builder.py
+#, python-brace-format
 msgid "Open Moodle-DL, choose \"Log in again\" and check the address, or run {command}."
 msgstr "Öffne Moodle-DL, wähle \"Neu anmelden\" und prüfe die Adresse, oder führe {command} aus."
 
@@ -471,6 +480,10 @@ msgstr "Gesendet von Moodle-DL auf deinem Computer. Moodle-DL ist ein unabhängi
 #: moodle_dl/moodle/event_pages.py
 msgid "September"
 msgstr "September"
+
+#: moodle_dl/notifications/message_builder.py
+msgid "Somebody has logged out on this computer, so Moodle-DL finds no new files. Your files stay."
+msgstr "Jemand hat sich auf diesem Computer abgemeldet, daher findet Moodle-DL keine neuen Dateien. Deine Dateien bleiben."
 
 #: moodle_dl/moodle/event_pages.py
 #, python-brace-format

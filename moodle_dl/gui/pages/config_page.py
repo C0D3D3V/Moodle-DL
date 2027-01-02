@@ -41,6 +41,7 @@ from moodle_dl.gui.widgets.page_scroll import PageScroll, bring_into_sight
 from moodle_dl.gui.widgets.public_courses_list import PublicCoursesList
 from moodle_dl.gui.widgets.row_keys import RowKeys
 from moodle_dl.gui.widgets.save_bar import SAVE_KEY, SaveBar
+from moodle_dl.gui.widgets.switched_off_message import SwitchedOffMessage
 from moodle_dl.gui.worker_slot import WorkerSlot
 from moodle_dl.gui.workers import FetchCoursesWorker
 from moodle_dl.shown_settings import ShownSettings
@@ -95,6 +96,8 @@ class ConfigPage(QWidget):
         self.fetch_btn.clicked.connect(self._on_fetch_courses)
         header.addWidget(self.fetch_btn)
         layout.addLayout(header)
+        self.switched_off_message = SwitchedOffMessage()
+        layout.addWidget(self.switched_off_message)
         self.login_needed_message = LoginNeededMessage()
         layout.addWidget(self.login_needed_message)
 
@@ -409,6 +412,16 @@ class ConfigPage(QWidget):
     def show_course_choice(self) -> None:
         self.tabs.setCurrentIndex(0)
         self.tabs.tabBar().setFocus()
+
+    def show_option(self, key: str) -> None:
+        "@param key: Of config.json"
+        self.tabs.setCurrentWidget(self.options_tab)
+        checkbox = self.options_tab.findChild(QCheckBox, key)
+        if checkbox is None or not checkbox.isEnabled():
+            self.tabs.tabBar().setFocus()
+            return
+        checkbox.setFocus()
+        self.options_scroll.follow(checkbox)
 
     def show_public_course(self, course_id: int) -> None:
         "Also if the courses still load"

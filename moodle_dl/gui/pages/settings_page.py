@@ -33,6 +33,7 @@ from moodle_dl.gui.widgets.info import close_explanations
 from moodle_dl.gui.widgets.message import Message
 from moodle_dl.gui.widgets.page_scroll import PageScroll
 from moodle_dl.gui.widgets.save_bar import SAVE_KEY, SaveBar
+from moodle_dl.gui.widgets.switched_off_message import SwitchedOffMessage
 from moodle_dl.gui.widgets.unencrypted_message import name_servers
 from moodle_dl.gui.widgets.updates_section import UpdatesSection
 from moodle_dl.logging_setup import set_log_verbosity
@@ -92,6 +93,8 @@ class SettingsPage(QWidget):
         layout.setContentsMargins(SPACE_BESIDE_A_PAGE, SPACE_LARGE, SPACE_BESIDE_A_PAGE, SPACE)
         layout.setSpacing(SPACE)
         layout.addWidget(text_label(self.tr('Settings'), 'title'))
+        self.switched_off_message = SwitchedOffMessage()
+        layout.addWidget(self.switched_off_message)
 
         self.flags_label = Message()
         self.flags_label.setObjectName('settings_flags_label')
@@ -473,6 +476,10 @@ class SettingsPage(QWidget):
             sentences.append(self.tr('It also had: {}.').format(name_servers(lost)))
         sentences.append(self.tr('To allow a server again, write it under "Servers without encryption" and save.'))
         return ' '.join(sentences)
+
+    def show_connection(self) -> None:
+        self.cb_allow_insecure.setFocus()
+        self._scroll.follow(self.cb_allow_insecure, until=self.cb_skip_cert)
 
     def show_updates(self) -> None:
         button_of_a_card = self.updates_section.first_button()

@@ -4,8 +4,8 @@ import logging
 import os
 import sys
 import threading
-from collections.abc import Collection, Iterable, Iterator, Mapping
-from dataclasses import dataclass, field
+from collections.abc import Callable, Collection, Iterable, Iterator, Mapping
+from dataclasses import dataclass, field, replace
 from http.cookiejar import LoadError
 from pathlib import Path
 from typing import Any
@@ -19,8 +19,22 @@ from moodle_dl.language import (
     find_supported_language,
     language_of_environment,
 )
-from moodle_dl.moodle.login_guard import NoServerError, read_unencrypted_server
+from moodle_dl.moodle.login_guard import LoggedOutError, NoServerError, read_unencrypted_server
 from moodle_dl.shown_settings import ShownSettings
+from moodle_dl.switched_off import (
+    KEY_OF_THE_NOTE,
+    OPEN_ATTEMPTS,
+    PERMISSIONS,
+    SwitchedOff,
+    are_settings_different,
+    forget_what_is_on_again,
+    note_from,
+    note_losses,
+    read_note,
+    told_by_a_run,
+    view_logging_option,
+    without_permissions,
+)
 from moodle_dl.types import VIEW_LOGGING_MODS, DownloadOptions, MoodleDlOpts, MoodleURL
 from moodle_dl.utils import MoodleDLCookieJar
 from moodle_dl.utils import PathTools as PT
@@ -30,26 +44,6 @@ _ALLOWED_MODES = 'must be "whitelist" or "blacklist"'
 _REMOVED = object()
 # Somebody who changes the file again and again must not keep a save from its end.
 _MAX_MERGES = 10
-_OPEN_ATTEMPTS = 'download_open_quiz_attempts'
-
-
-def view_logging_option(mod: str) -> str:
-    "The key in config.json that allows downloads of this activity type to log a view."
-    return f'download_{mod}_and_log_view'
-
-
-# What the user is warned about before he allows it. All are off by default.
-_PERMISSIONS = (
-    'send_token_unencrypted_to',
-    'allow_insecure_ssl',
-    'use_all_ciphers',
-    'skip_cert_verify',
-    'download_submissions',
-    'download_lessons',
-    'download_all_lesson_pages',
-    *map(view_logging_option, VIEW_LOGGING_MODS),
-    _OPEN_ATTEMPTS,
-)
 
 
 def exclude_unticked_sections(
@@ -67,26 +61,13 @@ def exclude_unticked_sections(
     return untouched + [section_id for section_id, is_ticked in changed.items() if not is_ticked]
 
 
-def _without_permissions(settings: Mapping[str, Any]) -> dict[str, Any]:
-    kept = {key: value for key, value in settings.items() if key not in _PERMISSIONS}
-    courses = kept.get('options_of_courses')
-    if isinstance(courses, dict):
-        kept['options_of_courses'] = {
-            course_id: {key: value for key, value in options.items() if key != _OPEN_ATTEMPTS or value is False}
-            if isinstance(options, dict)
-            else options
-            for course_id, options in courses.items()
-        }
-    return kept
-
-
 def _find_permissions(settings: Mapping[str, Any]) -> list[str]:
     "@return: How the log names those that are given"
     courses = settings.get('options_of_courses')
-    return [key for key in _PERMISSIONS if settings.get(key)] + [
-        f'{_OPEN_ATTEMPTS} of the course {course_id}'
+    return [key for key in PERMISSIONS if settings.get(key)] + [
+        f'{OPEN_ATTEMPTS} of the course {course_id}'
         for course_id, options in (courses.items() if isinstance(courses, dict) else ())
-        if isinstance(options, dict) and options.get(_OPEN_ATTEMPTS)
+        if isinstance(options, dict) and options.get(OPEN_ATTEMPTS)
     ]
 
 
@@ -163,6 +144,10 @@ class ConfigHelper:
         self._has_read_the_file = False
         self._replaces_whole_file = False
         self._has_taken_over_changes = False
+        # The last save that did not replace a damaged file
+        self._refusal: DamagedConfigError | None = None
+        # Called after a save or load that changed what get_switched_off() returns, perhaps in another thread
+        self.on_switched_off_changed: Callable[[], None] = lambda: None
         # Not None in in_one_write()
         self._changes: _Changes | None = None
         self._reported_problems: set[str] = set()
@@ -190,9 +175,10 @@ class ConfigHelper:
             for problem in found.problems:
                 self._report_once(problem)
             self._register_secrets(found.settings)
-            has_changed = self._has_taken_over_changes or found.settings != self._whole_config
-            self._whole_config = found.settings
+            has_changed = self._has_taken_over_changes or are_settings_different(found.settings, self._whole_config)
+            self._use(found.settings)
             self._has_read_the_file = True
+            self._refusal = None
             self._has_taken_over_changes = False
             return has_changed
 
@@ -223,8 +209,9 @@ class ConfigHelper:
         All changes in this block are written together at its end. After an error none of them counts. The block works
         with what is in the file now, so what depends on an old value must read it here and not before. It must not
         wait for anything, because all other programs that want to save wait for it.
-        @param may_replace_damaged_file: Otherwise only a program that could never read the file replaces it. A copy is
-            kept. Permissions are left out, because somebody may have withdrawn them in the damaged file. Counts only
+        @param may_replace_damaged_file: Otherwise only a program that could never read the file replaces it, or one
+            whose user has seen the DamagedConfigError of an earlier write (`is_known_to_the_user`). A copy is kept.
+            Permissions are left out, because somebody may have withdrawn them in the damaged file. Counts only
             for the outermost block.
         @raise OSError: At the beginning, if the file can not be read any more or another program saves for too long,
             or at the end, if it can not be written
@@ -254,15 +241,22 @@ class ConfigHelper:
             found = self._file.read()
         except FileNotFoundError:
             return FoundConfig(None, known_settings)
-        except DamagedConfigError:
-            if self._has_read_the_file and not may_replace_damaged_file:
+        except DamagedConfigError as error:
+            if self._has_read_the_file and not may_replace_damaged_file and not self._has_user_seen(error):
+                self._refusal = error
                 raise
-            return FoundConfig(None, _without_permissions(known_settings), is_unreadable=True)
+            return FoundConfig(None, without_permissions(known_settings), is_unreadable=True)
         if self._replaces_whole_file:
             return FoundConfig(found.content, {})
         self._register_secrets(found.settings)
         self._has_read_the_file = True
+        self._refusal = None
         return found
+
+    def _has_user_seen(self, error: DamagedConfigError) -> bool:
+        "If somebody has changed the damaged file since then, the user has to hear of it first."
+        refusal = self._refusal
+        return refusal is not None and refusal.is_known_to_the_user and refusal.content_hash == error.content_hash
 
     def _save(self, changes: _Changes, found: FoundConfig, may_replace_damaged_file: bool) -> None:
         """
@@ -280,16 +274,22 @@ class ConfigHelper:
             is_damaged = found.is_unreadable or any(
                 value and not isinstance(value, dict) for value in changes.replaced_objects
             )
-            self._write_and_keep_what_is_damaged(whole_config, is_damaged)
+            whole_config = self._write_and_keep_what_is_damaged(whole_config, is_damaged, found.is_unreadable)
             if found.is_unreadable:
                 self._report_lost_permissions(whole_config)
             self._has_read_the_file = True
             self._replaces_whole_file = False
         else:
             whole_config = found.settings
-        if found.settings != self._whole_config:
+        if are_settings_different(found.settings, self._whole_config):
             self._has_taken_over_changes = True
+        self._use(whole_config)
+
+    def _use(self, whole_config: dict[str, Any]) -> None:
+        has_changed = read_note(whole_config) != read_note(self._whole_config)
         self._whole_config = whole_config
+        if has_changed:
+            self.on_switched_off_changed()
 
     def _report_lost_permissions(self, whole_config: dict[str, Any]) -> None:
         kept = _find_permissions(whole_config)
@@ -306,17 +306,25 @@ class ConfigHelper:
             found = latest
         return found
 
-    def _write_and_keep_what_is_damaged(self, whole_config: dict, is_damaged: bool) -> None:
-        copy_path = self._file.keep_copy() if is_damaged else None
+    def _write_and_keep_what_is_damaged(
+        self, whole_config: dict[str, Any], is_damaged: bool, replaces_unreadable_file: bool
+    ) -> dict[str, Any]:
+        "@return: What was written, with the current note about what is switched off"
+        copy = self._file.keep_copy() if is_damaged else None
+        if replaces_unreadable_file:
+            whole_config = note_losses(whole_config, self._whole_config, '' if copy is None else copy.path.name)
+        else:
+            whole_config = forget_what_is_on_again(whole_config)
         try:
             self._file.replace(json.dumps(whole_config, indent=4).encode('utf-8'))
         except OSError:
             # Nothing was replaced, and each try would leave another one.
-            if copy_path is not None and copy_path.read_bytes() == Path(self.config_path).read_bytes():
-                copy_path.unlink(missing_ok=True)
+            if copy is not None and copy.is_new and copy.path.read_bytes() == Path(self.config_path).read_bytes():
+                copy.path.unlink(missing_ok=True)
             raise
-        if copy_path is not None:
-            logging.warning('The damaged configuration was kept as %s', copy_path)
+        if copy is not None and copy.is_new:
+            logging.warning('The damaged configuration was kept as %s', copy.path)
+        return whole_config
 
     def _change(self, values: dict[str, Any], *replaced_objects: Any) -> None:
         "Only in in_one_write()"
@@ -377,6 +385,27 @@ class ConfigHelper:
             webhook_urls = settings.get('webhook_urls')
             for url in webhook_urls if isinstance(webhook_urls, list) else []:
                 register_webhook(str(url or ''))
+
+    def get_switched_off(self) -> SwitchedOff | None:
+        "@return: What is still off since a damaged file was replaced. None if that is not so, or the user hid it"
+        switched_off = read_note(self._whole_config)
+        if switched_off is None or (self._file.path.parent / switched_off.copy).is_file():
+            return switched_off
+        return replace(switched_off, copy='')
+
+    def forget_switched_off(self) -> None:
+        "The user does not want to be told again. What he can not know yet stays."
+        known = read_note(self._whole_config)
+        with self.in_one_write():
+            saved = read_note(self._whole_config)
+            if saved is None or known is None or not saved.has_more_than(known):
+                self.remove_property(KEY_OF_THE_NOTE)
+
+    def note_that_a_run_told_what_is_off(self) -> None:
+        with self.in_one_write():
+            switched_off = read_note(self._whole_config)
+            if switched_off is not None:
+                self._change({KEY_OF_THE_NOTE: note_from(told_by_a_run(switched_off))})
 
     def remove_property(self, key):
         # removes a property from the JSON object
@@ -624,11 +653,11 @@ class ConfigHelper:
         return [int(value) for value in values]
 
     def get_token(self) -> str:
-        # return a stored token
-        try:
-            return self.get_property('token')
-        except ValueError:
-            raise ValueError('Not yet configured!') from None
+        "@raise LoggedOutError: It is a ValueError too."
+        token = self.get_property_or('token')
+        if not token:
+            raise LoggedOutError
+        return token
 
     def get_privatetoken(self) -> str:
         # return a stored privatetoken
@@ -642,7 +671,7 @@ class ConfigHelper:
     def get_login(self) -> tuple[MoodleURL, str]:
         """
         The address with the token that belongs to it, also if another thread saves a new login at the same time.
-        @raise ValueError: Nobody is logged in
+        @raise ValueError: Nobody is logged in. A LoggedOutError if only the token is missing
         """
         with self._lock:
             return self.get_moodle_URL(), self.get_token()

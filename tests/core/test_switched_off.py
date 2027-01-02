@@ -1,0 +1,357 @@
+"""After a damaged config.json was replaced, a note in the new one says what is off, until the user hides it."""
+
+import json
+import logging
+import os
+
+import pytest
+
+from moodle_dl import config_file
+from moodle_dl.cli.switched_off import tell_once_what_is_off
+from moodle_dl.config import ConfigHelper
+from moodle_dl.config_file import DamagedConfigError
+from moodle_dl.core.login import CheckedLogin, log_out, save_checked_login
+from moodle_dl.core.session import Session
+from moodle_dl.switched_off import KEY_OF_THE_NOTE, SwitchedOff
+from moodle_dl.types import MoodleURL
+from tests.config_on_disk import edit, saved_in
+from tests.conftest import make_opts
+
+DAMAGED = b'{"token": "a-token",, "send_token_unencrypted_to": []}'
+SAVED = {
+    'moodle_domain': 'moodle.example',
+    'moodle_path': '/',
+    'token': 'a-token',
+    'userid': 7,
+    'version': 2024100700,
+    'download_quizzes': True,
+    'download_submissions': True,
+    'download_lessons': False,
+    'download_all_lesson_pages': True,
+    'download_kalvidres_and_log_view': True,
+    'download_lti_and_log_view': 'true',
+    'skip_cert_verify': True,
+    'use_all_ciphers': False,
+    'send_token_unencrypted_to': ['files.example', 'media.example:8080'],
+    'options_of_courses': {
+        '1': {'original_name': 'One', 'download_open_quiz_attempts': True},
+        '2': {'original_name': 'Two', 'download_open_quiz_attempts': False},
+    },
+}
+LOST = SwitchedOff(
+    options=('download_submissions', 'download_kalvidres_and_log_view', 'skip_cert_verify'),
+    courses=(1,),
+    servers=('files.example', 'media.example:8080'),
+    copy='config.json.broken',
+)
+LOGIN = CheckedLogin(MoodleURL(False, 'moodle.example', '/'), 'new', None, 7, 2024100700, is_account_confirmed=True)
+
+
+@pytest.fixture(autouse=True)
+def no_wait_for_an_editor(monkeypatch):
+    monkeypatch.setattr(config_file, '_SECONDS_BETWEEN_READS', 0)
+
+
+@pytest.fixture
+def path(workdir):
+    path = workdir / 'config.json'
+    path.write_text(json.dumps(SAVED), encoding='utf-8')
+    return path
+
+
+@pytest.fixture
+def open_program(workdir, path):
+    def open_and_load() -> ConfigHelper:
+        config = ConfigHelper(make_opts(workdir))
+        config.load()
+        return config
+
+    return open_and_load
+
+
+def save_twice(config: ConfigHelper) -> None:
+    "As a page does it: the first try says why it failed."
+    with pytest.raises(DamagedConfigError) as error:
+        config.set_property('language', 'de')
+    error.value.is_known_to_the_user = True
+    config.set_property('language', 'de')
+
+
+REPLACEMENTS = {
+    'logout': lambda config: log_out(Session(config.opts, config)),
+    'login': lambda config: save_checked_login(Session(config.opts, config), LOGIN),
+    'second try of a page': save_twice,
+}
+
+
+@pytest.mark.parametrize('replace_file', REPLACEMENTS.values(), ids=REPLACEMENTS)
+def test_the_note_names_exactly_what_had_an_effect(open_program, path, replace_file):
+    config = open_program()
+    path.write_bytes(DAMAGED)
+
+    replace_file(config)
+
+    assert config.get_switched_off() == LOST
+    assert open_program().get_switched_off() == LOST
+    assert path.with_name('config.json.broken').read_bytes() == DAMAGED
+
+
+def test_the_note_switches_nothing_on(open_program, path):
+    config = open_program()
+    path.write_bytes(DAMAGED)
+
+    save_twice(config)
+
+    restarted = open_program()
+    assert not restarted.get_download_submissions()
+    assert restarted.get_view_logging_mods() == []
+    assert restarted.get_servers_allowed_without_encryption() == []
+    assert not restarted.should_download_open_quiz_attempts_of(1)
+    assert 'skip_cert_verify' not in saved_in(path)
+
+
+def test_open_attempts_of_all_courses_name_no_single_one_and_count_only_with_quizzes(open_program, path):
+    edit(path, download_open_quiz_attempts=True)
+    with_quizzes = open_program()
+    edit(path, download_quizzes=False)
+    without_quizzes = open_program()
+
+    for config, is_named in ((with_quizzes, True), (without_quizzes, False)):
+        path.write_bytes(DAMAGED)
+        save_twice(config)
+
+        switched_off = config.get_switched_off()
+        assert switched_off.has_open_attempts_of_all_courses is is_named
+        assert switched_off.courses == ()
+
+
+def test_a_damaged_file_is_replaced_only_after_the_user_has_heard_of_it(open_program, path):
+    config = open_program()
+    path.write_bytes(DAMAGED)
+
+    for _ in range(2):
+        # For example remember_system_language(), which only logs it
+        with pytest.raises(DamagedConfigError):
+            config.set_property('language', 'de')
+
+    assert path.read_bytes() == DAMAGED
+    assert not path.with_name('config.json.broken').exists()
+
+
+def test_a_file_that_was_damaged_in_another_way_since_then_is_told_first(open_program, path):
+    config = open_program()
+    path.write_bytes(DAMAGED)
+    with pytest.raises(DamagedConfigError) as error:
+        config.set_property('language', 'de')
+    error.value.is_known_to_the_user = True
+    half_corrected = DAMAGED.replace(b',,', b', x')
+    path.write_bytes(half_corrected)
+
+    with pytest.raises(DamagedConfigError):
+        config.set_property('language', 'de')
+
+    assert path.read_bytes() == half_corrected
+
+
+def test_a_file_that_was_repaired_since_then_is_used(open_program, path):
+    config = open_program()
+    path.write_bytes(DAMAGED)
+    with pytest.raises(DamagedConfigError) as error:
+        config.set_property('language', 'de')
+    error.value.is_known_to_the_user = True
+    path.write_text(json.dumps({**SAVED, 'max_file_size': 5}), encoding='utf-8')
+
+    config.set_property('language', 'de')
+
+    assert saved_in(path) == {**SAVED, 'max_file_size': 5, 'language': 'de'}
+    assert not path.with_name('config.json.broken').exists()
+
+
+def test_the_error_names_the_place_but_nothing_of_the_content(open_program, path):
+    config = open_program()
+    path.write_bytes(DAMAGED)
+
+    with pytest.raises(DamagedConfigError) as error:
+        config.set_property('language', 'de')
+
+    assert 'line 1 column' in error.value.reason
+    assert 'a-token' not in error.value.reason + str(error.value)
+
+
+def test_what_the_user_allows_in_the_same_save_is_not_named(open_program, path):
+    config = open_program()
+    path.write_bytes(DAMAGED)
+    with pytest.raises(DamagedConfigError) as error:
+        config.set_property('download_submissions', True)
+    error.value.is_known_to_the_user = True
+
+    config.set_property('download_submissions', True)
+
+    assert config.get_download_submissions()
+    assert 'download_submissions' not in config.get_switched_off().options
+
+
+def test_the_note_shrinks_and_does_not_grow_again_when_the_user_switches_something_off(open_program, path):
+    config = open_program()
+    path.write_bytes(DAMAGED)
+    save_twice(config)
+
+    config.set_property('download_submissions', True)
+    config.allow_servers_without_encryption(['files.example'])
+    config.update_options_of_course(1, {'download_open_quiz_attempts': True})
+    config.set_property('download_submissions', False)
+
+    switched_off = open_program().get_switched_off()
+    assert switched_off.options == ('download_kalvidres_and_log_view', 'skip_cert_verify')
+    assert switched_off.servers == ('media.example:8080',)
+    assert switched_off.courses == ()
+    for key in switched_off.options:
+        config.set_property(key, True)
+    config.allow_servers_without_encryption(['media.example:8080'])
+    assert config.get_switched_off() == SwitchedOff(copy='config.json.broken')
+
+
+def test_a_second_damaged_file_joins_both_lists_and_names_the_newer_copy(open_program, path):
+    config = open_program()
+    path.write_bytes(DAMAGED)
+    save_twice(config)
+    config.set_property('use_all_ciphers', True)
+    path.write_bytes(DAMAGED + b' ')
+
+    save_twice(config)
+
+    switched_off = config.get_switched_off()
+    assert switched_off.options == (*LOST.options, 'use_all_ciphers')
+    assert (switched_off.courses, switched_off.servers) == (LOST.courses, LOST.servers)
+    assert switched_off.copy == 'config.json.broken2'
+
+
+def test_an_older_copy_with_the_same_content_is_named(open_program, path):
+    path.with_name('config.json.broken').write_bytes(b'something else')
+    path.with_name('config.json.broken2').write_bytes(DAMAGED)
+    config = open_program()
+    path.write_bytes(DAMAGED)
+
+    log_out(Session(config.opts, config))
+
+    assert config.get_switched_off().copy == 'config.json.broken2'
+    assert not path.with_name('config.json.broken3').exists()
+
+
+def test_a_program_that_never_read_the_settings_only_names_the_copy(workdir, path):
+    path.write_bytes(DAMAGED)
+    config = ConfigHelper(make_opts(workdir))
+
+    save_checked_login(Session(config.opts, config), LOGIN)
+
+    assert config.get_switched_off() == SwitchedOff(copy='config.json.broken')
+
+
+def test_a_copy_that_somebody_has_deleted_is_not_named(open_program, path):
+    config = open_program()
+    path.write_bytes(DAMAGED)
+    save_twice(config)
+
+    path.with_name('config.json.broken').unlink()
+
+    assert config.get_switched_off().copy == ''
+
+
+def test_hiding_the_note_is_for_good_and_no_changed_setting(open_program, path):
+    config = open_program()
+    path.write_bytes(DAMAGED)
+    save_twice(config)
+    other_program = open_program()
+    config.load()
+
+    config.forget_switched_off()
+
+    assert KEY_OF_THE_NOTE not in saved_in(path)
+    assert config.get_switched_off() is None
+    assert config.load() is False
+    assert other_program.load() is False
+    config.set_property('language', 'en')
+    assert open_program().get_switched_off() is None
+
+
+def test_hiding_keeps_what_another_program_has_noted_since_then(open_program, path):
+    config = open_program()
+    path.write_bytes(DAMAGED)
+    save_twice(config)
+    other_program = open_program()
+    other_program.set_property('use_all_ciphers', True)
+    path.write_bytes(DAMAGED + b' ')
+    save_twice(other_program)
+
+    config.forget_switched_off()
+
+    assert 'use_all_ciphers' in config.get_switched_off().options
+
+
+@pytest.mark.parametrize(
+    'note',
+    [
+        5,
+        'x',
+        [],
+        {},
+        {'options': 7, 'courses': {'1': 2}, 'servers': 'files.example', 'copy': ['x']},
+        {'options': [[], None, 'token'], 'courses': [True, -1, '1', 1.5], 'servers': [None, '/', 'x' * 100_000]},
+        {'copy': '../../secret', 'is_told_by_a_run': 'yes'},
+        {'copy': 'config.json.broken\n'},
+    ],
+)
+def test_a_broken_note_breaks_nothing(open_program, path, note):
+    edit(path, **{KEY_OF_THE_NOTE: note})
+
+    config = open_program()
+    config.set_property('language', 'de')
+
+    assert config.get_switched_off() == (SwitchedOff() if isinstance(note, dict) else None)
+    assert open_program().get_property('language') == 'de'
+
+
+def warnings_of(caplog) -> str:
+    return '\n'.join(record.getMessage() for record in caplog.records if record.levelno >= logging.WARNING)
+
+
+def test_a_run_without_a_window_says_it_once_and_the_window_still_has_it(open_program, path, caplog):
+    config = open_program()
+    path.write_bytes(DAMAGED)
+    save_twice(config)
+    caplog.clear()
+
+    tell_once_what_is_off(open_program())
+    first = warnings_of(caplog)
+    caplog.clear()
+    tell_once_what_is_off(open_program())
+
+    for name in (*LOST.options, *LOST.servers, 'course 1', 'config.json.broken', 'Your login can still be in it'):
+        assert name in first
+    assert 'use_all_ciphers' not in first
+    assert warnings_of(caplog) == ''
+    assert open_program().get_switched_off().options == LOST.options
+
+
+def test_a_quiet_run_leaves_it_to_the_next_one(open_program, path, caplog):
+    config = open_program()
+    path.write_bytes(DAMAGED)
+    save_twice(config)
+
+    with caplog.at_level(logging.ERROR):
+        tell_once_what_is_off(config)
+
+    assert not config.get_switched_off().is_told_by_a_run
+
+
+@pytest.mark.skipif(os.name == 'nt' or getattr(os, 'geteuid', lambda: 1)() == 0, reason='needs refused rights')
+def test_a_file_that_may_not_be_opened_is_never_called_damaged(open_program, path):
+    config = open_program()
+    path.chmod(0)
+    try:
+        with pytest.raises(OSError) as error:
+            config.set_property('language', 'de')
+    finally:
+        path.chmod(0o600)
+
+    assert not isinstance(error.value, DamagedConfigError)

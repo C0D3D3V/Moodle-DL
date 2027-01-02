@@ -44,12 +44,17 @@ the preview on a locked phone.
 You can change `config.json` by hand while Moodle-DL is open. A later save in the window keeps your change, except if you change the same setting there too.
 
 A typing mistake in `config.json` makes the whole file unreadable. If you make it while Moodle-DL is open, a save in the window fails, shows
-where the mistake is and leaves your file as it is. Correct the mistake, or log out and log in again.
+where the mistake is and leaves your file as it is. Correct the mistake, or press the button once more: then Moodle-DL keeps the damaged file as a copy and writes
+a new one. If you change the damaged file in between without repairing it, the window says it once more first.
 
-A login and a log out replace the unreadable file, and so does a Moodle-DL that could not read it at its start. They first
+A login and a log out replace the unreadable file at the first try, and so does a Moodle-DL that could not read it at its start. They first
 copy it to `config.json.broken` (then `config.json.broken2` and so on). The copy still contains your token:
 repair it and rename it back, or delete it. If Moodle-DL knew your settings from before, it writes them again, but what needs your permission is off:
 servers without encryption, the options for insecure connections, submissions, lessons and all other downloads that teachers can see, and open quiz attempts.
+
+After that, the window names on each page what was on and is off now, also for single courses, until you press **Do not show again**. An option that you switch on again is
+not named any more. The next run on the command line or of cron says it once too, as a warning. Moodle-DL remembers all this in `switched_off_after_damage` in `config.json`.
+This note is no permission: whoever changes it switches nothing on.
 
 It makes the same copy before it replaces a damaged part of a readable file, for example a list where `paused_notifications`,
 `options_of_courses` or the settings of a channel must be an object. On Linux and macOS only you can read the copy. If saving fails, no copy stays. An older copy
@@ -249,6 +254,7 @@ The following snippet provides the above config file with comments for each opti
     "privatetoken": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA", # authentication token
     "moodle_domain": "moodle.ruhr-uni-bochum.de", # the domain / url of your moodle server
     "moodle_moved_from": "https://moodle.old.example/", # normally missing. Written if you say that your Moodle has moved or if only http or www. changes, and removed by the next run
+    "switched_off_after_damage": {"options": ["download_submissions"], "courses": [], "servers": [], "copy": "config.json.broken", "is_told_by_a_run": false}, # normally missing. Written by Moodle-DL after a damaged config.json was replaced, so that it can say what is off now
     "use_http": false, # can be true or false. Specifies whether http or https is used
     "moodle_path": "/m/", # specifies the path / subdirectory of the url. 
     "download_path": "C:\PATH\TO\DOWNLOAD\LOCATION", # specifies the download path of the files on moodle itself

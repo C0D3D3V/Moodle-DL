@@ -140,6 +140,10 @@
         <translation>Dein Moodle ist zu alt für öffentliche Kurse. Sie brauchen Moodle 3.2 oder neuer.</translation>
     </message>
     <message>
+        <source>Moodle-DL was logged out somewhere else. Log in again, then add the course.</source>
+        <translation>Moodle-DL wurde woanders abgemeldet. Melde dich neu an, dann füge den Kurs hinzu.</translation>
+    </message>
+    <message>
         <source>Your login has expired. Log in again, then add the course.</source>
         <translation>Deine Anmeldung ist abgelaufen. Melde dich neu an, dann füge den Kurs hinzu.</translation>
     </message>
@@ -1181,6 +1185,14 @@
         <translation>{} Dateien konnten nicht heruntergeladen werden</translation>
     </message>
     <message>
+        <source>The file is not skipped.</source>
+        <translation>Die Datei wird nicht übersprungen.</translation>
+    </message>
+    <message>
+        <source>The {} files are not skipped.</source>
+        <translation>Die {} Dateien werden nicht übersprungen.</translation>
+    </message>
+    <message>
         <source>{} in 1 course.</source>
         <translation>{} in 1 Kurs.</translation>
     </message>
@@ -1253,12 +1265,16 @@
         <translation>{} von {} ({} %), {} fehlgeschlagen</translation>
     </message>
     <message>
-        <source>The files are not skipped</source>
-        <translation>Die Dateien werden nicht übersprungen</translation>
-    </message>
-    <message>
         <source>The database could not be written: {}. Try it once more in a moment.</source>
         <translation>In die Datenbank konnte nicht geschrieben werden: {}. Versuche es gleich noch einmal.</translation>
+    </message>
+    <message>
+        <source>The file is still always skipped.</source>
+        <translation>Die Datei wird weiter immer übersprungen.</translation>
+    </message>
+    <message>
+        <source>The {} files are still always skipped.</source>
+        <translation>Die {} Dateien werden weiter immer übersprungen.</translation>
     </message>
     <message>
         <source>Skip this time ({})</source>
@@ -1920,12 +1936,20 @@
         <translation>Deine Anmeldung ist abgelaufen. Melde dich neu an, dann geht der Scan weiter.</translation>
     </message>
     <message>
+        <source>Moodle-DL was logged out somewhere else. Log in again, then the scan continues.</source>
+        <translation>Moodle-DL wurde woanders abgemeldet. Melde dich neu an, dann geht der Scan weiter.</translation>
+    </message>
+    <message>
         <source>Log in again and check the address, then the scan continues.</source>
         <translation>Melde dich neu an und prüfe die Adresse, dann geht der Scan weiter.</translation>
     </message>
     <message>
         <source>Your login has expired. Log in again, then a new scan finds the files that failed.</source>
         <translation>Deine Anmeldung ist abgelaufen. Melde dich neu an, dann findet ein neuer Scan die fehlgeschlagenen Dateien wieder.</translation>
+    </message>
+    <message>
+        <source>Moodle-DL was logged out somewhere else. Log in again, then a new scan finds the files that failed.</source>
+        <translation>Moodle-DL wurde woanders abgemeldet. Melde dich neu an, dann findet ein neuer Scan die fehlgeschlagenen Dateien wieder.</translation>
     </message>
     <message>
         <source>Log in again and check the address, then a new scan finds the files that failed.</source>
@@ -2222,6 +2246,14 @@
 </context>
 <context>
     <name>Message</name>
+    <message>
+        <source>This could not be saved, because config.json is damaged. If you changed the file yourself, correct it. Otherwise try it once more: Moodle-DL then writes it anew and keeps the damaged one as a copy. Options with a warning are off after that.</source>
+        <translation>Das konnte nicht gespeichert werden, weil config.json beschädigt ist. Hast du die Datei selbst geändert, korrigiere sie. Sonst versuche es noch einmal: Moodle-DL schreibt sie dann neu und behält die beschädigte als Kopie. Optionen mit einer Warnung sind danach aus.</translation>
+    </message>
+    <message>
+        <source>This could not be saved, because Moodle-DL is also saving somewhere else. Try it once more in a moment. If that does not help, close Moodle-DL there or restart the computer.</source>
+        <translation>Das konnte nicht gespeichert werden, weil Moodle-DL gerade auch woanders speichert. Versuche es gleich noch einmal. Hilft das nicht, schließe Moodle-DL dort oder starte den Computer neu.</translation>
+    </message>
     <message>
         <source>This could not be saved. Check that the disk is not full and that config.json can be changed.</source>
         <translation>Das konnte nicht gespeichert werden. Prüfe, ob die Festplatte voll ist und ob config.json geändert werden darf.</translation>
@@ -3028,6 +3060,68 @@
     </message>
 </context>
 <context>
+    <name>SwitchedOff</name>
+    <message>
+        <source>config.json was damaged and had to be written anew.</source>
+        <translation>config.json war beschädigt und musste neu geschrieben werden.</translation>
+    </message>
+    <message>
+        <source>Some options are off now. After the next login you see which ones.</source>
+        <translation>Einige Optionen sind jetzt aus. Nach der nächsten Anmeldung siehst du, welche.</translation>
+    </message>
+    <message>
+        <source>The damaged file is still in the folder as {copy}. Your login can still be in it, so do not give it to anyone.</source>
+        <translation>Die beschädigte Datei liegt noch als {copy} im Ordner. Deine Anmeldung kann noch darin stehen, gib sie also niemandem.</translation>
+    </message>
+    <message>
+        <source>Lessons: pages not reached yet</source>
+        <translation>Lektionen: noch nicht erreichte Seiten</translation>
+    </message>
+    <message>
+        <source>Lessons, also pages not reached yet</source>
+        <translation>Lektionen, auch noch nicht erreichte Seiten</translation>
+    </message>
+</context>
+<context>
+    <name>SwitchedOffMessage</name>
+    <message>
+        <source>Choose what to download</source>
+        <translation>Inhalte auswählen</translation>
+    </message>
+    <message>
+        <source>Open settings</source>
+        <translation>Einstellungen öffnen</translation>
+    </message>
+    <message>
+        <source>Do not show again</source>
+        <translation>Nicht mehr anzeigen</translation>
+    </message>
+    <message>
+        <source>Some options are off now, because config.json was damaged and had to be written anew. Your files stay, and you can switch the options on again.</source>
+        <translation>Einige Optionen sind jetzt aus, weil config.json beschädigt war und neu geschrieben werden musste. Deine Dateien bleiben, und du kannst die Optionen wieder einschalten.</translation>
+    </message>
+    <message>
+        <source>Not downloaded any more, because teachers see it: {names}.</source>
+        <translation>Wird nicht mehr heruntergeladen, weil Lehrende es sehen: {names}.</translation>
+    </message>
+    <message>
+        <source>Not saved any more, because Moodle could hand it in: open quiz attempts.</source>
+        <translation>Wird nicht mehr gespeichert, weil Moodle es dabei abgeben könnte: offene Testversuche.</translation>
+    </message>
+    <message>
+        <source>Not saved any more, because Moodle could hand it in: open quiz attempts in {courses}.</source>
+        <translation>Wird nicht mehr gespeichert, weil Moodle es dabei abgeben könnte: offene Testversuche in {courses}.</translation>
+    </message>
+    <message>
+        <source>Not downloaded any more, because others could read the key to your account: files from {servers}.</source>
+        <translation>Wird nicht mehr heruntergeladen, weil andere den Schlüssel zu deinem Konto mitlesen könnten: Dateien von {servers}.</translation>
+    </message>
+    <message>
+        <source>The connection is checked strictly again. If no scan works now, this can be the reason. Switched off: {names}.</source>
+        <translation>Die Verbindung wird wieder streng geprüft. Wenn kein Scan mehr geht, kann das der Grund sein. Ausgeschaltet: {names}.</translation>
+    </message>
+</context>
+<context>
     <name>TaskTableModel</name>
     <message>
         <source>Skipped</source>
@@ -3621,6 +3715,10 @@ auf deinem Computer</translation>
     <message>
         <source>Log in to Moodle</source>
         <translation>In Moodle anmelden</translation>
+    </message>
+    <message>
+        <source>Moodle-DL was logged out somewhere else. Your files and settings stay.</source>
+        <translation>Moodle-DL wurde woanders abgemeldet. Deine Dateien und Einstellungen bleiben.</translation>
     </message>
     <message>
         <source>Your login has expired. That is normal after some weeks. Your files and settings stay.</source>
