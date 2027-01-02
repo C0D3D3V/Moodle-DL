@@ -155,7 +155,7 @@ courses and the forms of the channels are compared in another way, and controls 
 ### Parts that exist once
 
 Change them where they are, and do not build a second one: `SideNavigation`, `RunPanel` (what the run does now), `SkipBar`, `CourseRow`, `ChannelList`, `ChannelPanel` (a
-new channel only adds its fields), `UpdatesSection`, `FolderCard`, `MoodleCard`, `CourseOptionsDialog`, `AddPublicCourseDialog`, `MissingFilesDialog`, `OldFilesDialog`,
+new channel only adds its fields), `UpdatesSection`, `FolderCard`, `MoodleCard`, `CourseOptionsDialog`, `AddPublicCourseDialog`, `MissingFilesDialog`, `OldFilesDialog`, `FullScanDialog`,
 and the messages `LoginNeededMessage` (every page that asks Moodle), `FfmpegHint`, `UnencryptedMessage`, `LeftOutCoursesMessage`, `SwitchedOffMessage` (every page behind the login) and `UpdateMessage`.
 
 A window with a form or a list has a `headline` at the top, `SPACE_LARGE` around everything, the action at the lower right and a parent, and is opened with
@@ -172,7 +172,7 @@ The token is "the key to your account", "der Schlüssel zu deinem Konto", except
 | English | German | Rule |
 |---|---|---|
 | Scan Moodle / Scan again | Moodle scannen / Erneut scannen | the first one before the first scan since the start or the login, and after "Stop waiting" ended the wait of a scan for another run |
-| Full scan... / Stop scan | Vollständiger Scan... / Scan abbrechen | |
+| Full scan... / Stop scan / Clean without a scan / Stop cleaning | Vollständiger Scan... / Scan abbrechen / Ohne Scan bereinigen / Bereinigen abbrechen | to clean replaces parts of saved pages that older versions built in. It never deletes a file |
 | Start download / Cancel all | Download starten / Alle abbrechen | |
 | Stop waiting | Nicht mehr warten | stops only the wait |
 | Tick all / Tick none | Alle ankreuzen / Keine ankreuzen | to tick is what you do with a box, never "select" |
@@ -239,10 +239,10 @@ The daily page. The panel says what is going on and offers the next step. Below 
 - During a scan or download, the only button of the panel stops it. After found files "Start download" is filled, after an error what helps ("Choose courses", "Open
   Moodle", else "Scan again"). After a download, "Scan again" is filled if it was cancelled, if a failed file can still come, or if none failed but one was not available.
 - In a narrow window course and size move below the name, with a large font the state too. The state is never shortened, the course gives way first.
-- "Full scan..." is rare, so it stands small in the line of the title and asks before it starts. "Stop scan" does not ask, because the next scan finds everything again.
-- A hint about courses that are left out comes after each scan until "Do not show again", and then only if a course has worked in between or another one fails. A course at
-  which only the server fails stands in the panel, behind the result, and in the hint after more than a day and three scans. While one is named there, "No new files"
-  speaks only of the other courses.
+- "Full scan..." is rare, so it stands small in the line of the title and asks before it starts. Its window also offers what improves saved files, each with a box of
+  its own that is off and counts the files, and it works without a scan. Files change only after such a tick. "Stop scan" does not ask, the next scan finds all again.
+- A hint about courses that are left out comes after each scan until "Do not show again", and then only if a course has worked in between or another one fails. If only the
+  server fails at a course, the panel says so behind the result, and the hint after more than a day and three scans. "No new files" then speaks of the other courses.
 - A message about a run goes with the next scan. Its buttons are plain, because the panel has the main one. Only "Log in again" and "Restart Moodle-DL" are filled, and
   then no button of the panel is. The button for the real solution (write to the support) stands before the one for a way around it (allow the server). What stops the
   work (`LoginNeededMessage`) stands above what stays for days (`SwitchedOffMessage`), on Courses too.

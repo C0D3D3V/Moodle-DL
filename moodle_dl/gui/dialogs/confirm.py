@@ -6,6 +6,7 @@ from PySide6.QtWidgets import (
     QHBoxLayout,
     QLabel,
     QPlainTextEdit,
+    QPushButton,
     QStyle,
     QVBoxLayout,
     QWidget,
@@ -33,7 +34,7 @@ def _usable_height(dialog: QDialog) -> int:
     return dialog.screen().availableGeometry().height() - max(frame, title_bar)
 
 
-class _MessageDialog(QDialog):
+class MessageDialog(QDialog):
     """
     A headline, a text, and details that scroll however long they are. On a low screen the whole text scrolls too, so
     that the buttons are always in sight.
@@ -54,7 +55,8 @@ class _MessageDialog(QDialog):
         icon_label = QLabel()
         set_label_icon(icon_label, icon, color_role, icon_size(ICON_OF_A_STATE))
         columns.addWidget(icon_label, 0, Qt.AlignmentFlag.AlignTop)
-        texts = QVBoxLayout()
+        # A subclass can add controls below the text.
+        self.texts = texts = QVBoxLayout()
         texts.setSpacing(SPACE_MEDIUM)
         texts.addWidget(text_label(title, 'headline'))
         texts.addWidget(text_label(text))
@@ -124,13 +126,14 @@ class _MessageDialog(QDialog):
         else:
             super().keyPressEvent(event)
 
-    def add_button(self, name: str, text: str, kind: str, is_default: bool, on_clicked, icon: str = '') -> None:
+    def add_button(self, name: str, text: str, kind: str, is_default: bool, on_clicked, icon: str = '') -> QPushButton:
         dialog_button = button(name, text, icon, kind)
         dialog_button.clicked.connect(on_clicked)
         self.buttons.add_at_the_right(dialog_button)
         if is_default:
             dialog_button.setDefault(True)
             dialog_button.setFocus()
+        return dialog_button
 
 
 def confirm(
@@ -151,7 +154,7 @@ def confirm(
     `withdrawn_by` closes the question like Escape. `details` scroll below the text.
     """
     question_icon, color_role = ('triangle-alert', 'warning') if is_dangerous else (icon or 'info', 'info')
-    dialog = _MessageDialog(parent, title, text, details, question_icon, color_role)
+    dialog = MessageDialog(parent, title, text, details, question_icon, color_role)
     dialog.add_button('keep', keep, '', True, dialog.reject)
     if withdrawn_by is not None:
         withdrawn_by.connect(dialog.reject)
@@ -164,7 +167,7 @@ def choose(parent: QWidget, title: str, text: str, keep: str, actions: dict[str,
     @param actions: The texts of the buttons by their names, the last one is the way on.
     @return: The name of the pressed button, None for `keep`, which is the default, also for Escape
     """
-    dialog = _MessageDialog(parent, title, text, '', 'info', 'info')
+    dialog = MessageDialog(parent, title, text, '', 'info', 'info')
     pressed = []
     dialog.add_button('keep', keep, '', True, dialog.reject)
     for name, action in actions.items():
@@ -181,7 +184,7 @@ def choose(parent: QWidget, title: str, text: str, keep: str, actions: dict[str,
 
 def offer_to_try_again(parent: QWidget, title: str, text: str, details: str, keep: str, action: str, icon: str) -> bool:
     "After a failure. `keep` is the default, also for Escape."
-    dialog = _MessageDialog(parent, title, text, details, 'triangle-alert', 'warning')
+    dialog = MessageDialog(parent, title, text, details, 'triangle-alert', 'warning')
     dialog.add_button('keep', keep, '', True, dialog.reject)
     dialog.add_button('do_it', action, 'primary', False, dialog.accept, icon)
     return run_dialog(dialog)
@@ -189,7 +192,7 @@ def offer_to_try_again(parent: QWidget, title: str, text: str, details: str, kee
 
 def tell(parent: QWidget, title: str, text: str, details: str = '', is_warning: bool = True) -> None:
     "For what the user has to see before going on. Everything else is a message on the page."
-    dialog = _MessageDialog(
+    dialog = MessageDialog(
         parent, title, text, details, *(('triangle-alert', 'warning') if is_warning else ('info', 'info'))
     )
     dialog.add_button('ok', 'OK', 'primary', True, dialog.accept)

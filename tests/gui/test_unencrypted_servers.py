@@ -84,7 +84,7 @@ def answer(monkeypatch):
             let_qt_finish()
             return dialog.result()
 
-        monkeypatch.setattr(confirm_module._MessageDialog, 'exec', exec_dialog)
+        monkeypatch.setattr(confirm_module.MessageDialog, 'exec', exec_dialog)
         return questions
 
     return set_answer
@@ -202,7 +202,7 @@ def test_many_servers_leave_the_buttons_on_the_screen(german, fail_with, answer,
         dialogs.append((dialog.height(), dialog.details.toPlainText().splitlines()))
         dialog.done(0)
 
-    monkeypatch.setattr(confirm_module._MessageDialog, 'reject', remember)
+    monkeypatch.setattr(confirm_module.MessageDialog, 'reject', remember)
     message.offer(servers, 'https://moodle.uni.example')
     shot(page.window(), 'download-many-unencrypted')
     message.allow_btn.click()
@@ -366,7 +366,7 @@ def test_the_question_has_its_buttons_on_a_low_screen(
         looks.append((dialog.height() <= 600, in_sight, keep.isDefault(), end.value() == end.maximum()))
         dialog.done(0)
 
-    monkeypatch.setattr(confirm_module._MessageDialog, 'reject', look)
+    monkeypatch.setattr(confirm_module.MessageDialog, 'reject', look)
     page.unencrypted_message.offer([f'files-{n}.uni.example' for n in range(number_of_servers)], 'https://m.example')
     page.unencrypted_message.allow_btn.click()
 

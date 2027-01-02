@@ -93,14 +93,23 @@ downloads it. This also holds for posts of forums and calendar events, which Moo
 
 ## Saved pages of quizzes and lessons
 
-You can open the saved pages of `download_quizzes` and `download_lessons` without internet. They run no scripts and load nothing from other
-servers. So some things look different than in Moodle:
+You can open the saved pages of `download_quizzes` and `download_lessons` without internet. They run no scripts. What your teachers put into them
+from your Moodle is saved with them.
 
+**If a teacher added a picture, a sound or a video from another server,** the page shows it from there. So it needs internet, and when you open the page, that server
+sees your internet address and the time, as when you look at the page in Moodle. The same holds for your Moodle if one of its pictures could not be downloaded. Nothing
+else is loaded: no scripts, styles, fonts, forms or embedded pages.
+
+Some things look different than in Moodle:
+
+- An embedded page, for example a YouTube video, becomes a link.
 - Formulas appear as their source text, like `\(x^2\)`.
 - A picture that lies behind a text, as its background, becomes a link beside the text.
 - What a drawing (SVG) or a formula would load from another server becomes a link after it. So does a picture that only serves as its
   mask or pattern.
 - A drawing can lose its colours if its styles can not be checked safely.
+
+Pages that version 2.3.13 or older saved still load scripts from other servers. You can [clean them](full-sync.md#clean-old-quizzes-and-lessons).
 
 ## Example
 
@@ -245,7 +254,7 @@ Moodle-DL writes these options when you log in. A log out removes `token`, `priv
 
 **`download_ims_packages`:** The description of a package also needs `download_descriptions`. The files that a teacher attaches to the description need `download_descriptions` or `download_links_in_descriptions`. With `false`, the description is not saved either, even if the course page shows it.
 
-**`download_quizzes`:** If your teacher shows more later, for example after the quiz has closed, the saved page is replaced. If the teacher shows less again, the complete page stays. If the attempt itself changes meanwhile, for example through a new grade, the page with less replaces it, and the complete one is kept as an old version, usually with the ending `_old`. A page that an older version of Moodle-DL saved is replaced only after the attempt itself changes, because nothing tells what it shows. Formulas and some pictures look different than in Moodle, see [saved pages of quizzes and lessons](#saved-pages-of-quizzes-and-lessons).
+**`download_quizzes`:** If your teacher shows more later, for example after the quiz has closed, the saved page is replaced. If the teacher shows less again, the complete page stays. If the attempt itself changes meanwhile, for example through a new grade, the page with less replaces it, and the complete one is kept as an old version, usually with the ending `_old`. A page that an older version of Moodle-DL saved is replaced only after the attempt itself changes, because nothing tells what it shows. Formulas and some pictures look different than in Moodle, and pictures, sounds and videos of other websites load from there when you open the page, see [saved pages of quizzes and lessons](#saved-pages-of-quizzes-and-lessons).
 
 **`download_open_quiz_attempts`:** Every run saves the questions and your answers so far. Each run that finds new saved answers keeps the page from before as an old version, usually with the ending `_old`. Moodle-DL avoids that an attempt is handed in, but can not rule it out: a teacher can change the time during a run. An attempt that is handed in stays handed in. Attempts with less than ten minutes left are left out, and also all open attempts of a course that has an exam with the Safe Exam Browser. The same holds for a quiz with an access rule that does not come with Moodle (a plugin of your university), and for its whole course while the quiz can not be opened. Teachers can see two more entries "access prevented" for such an exam, see [cookies](cookies.md). Can also be set for one course in `options_of_courses`.
 
@@ -262,7 +271,7 @@ Moodle-DL writes these options when you log in. A log out removes `token`, `priv
 | `download_kalvidres_and_log_view` | `true`, `false` | `false` | 2.4.0 | Kaltura videos. Teachers see a view, and the activity may count as completed. The page is opened only once per activity. |
 | `download_helixmedia_and_log_view` | `true`, `false` | `false` | 2.4.0 | Helix Media videos. Teachers see a view, and the activity may count as completed. The page is opened only once per activity. |
 
-**`download_lessons`:** What the page `(feedback)` can not have stands in [your answers and the feedback](cookies.md#your-answers-and-the-feedback). Formulas and some pictures look different than in Moodle, see [saved pages of quizzes and lessons](#saved-pages-of-quizzes-and-lessons).
+**`download_lessons`:** What the page `(feedback)` can not have stands in [your answers and the feedback](cookies.md#your-answers-and-the-feedback). Formulas and some pictures look different than in Moodle, and pictures, sounds and videos of other websites load from there when you open the page, see [saved pages of quizzes and lessons](#saved-pages-of-quizzes-and-lessons).
 
 **`download_all_lesson_pages`:** Example: you started a lesson with 10 pages and stopped at page 4. With `false`, only the pages you have reached are saved, and the others follow as you go on. With `true`, the whole lesson is saved. Teachers then also see views of pages you never opened, and these pages can give away answers to questions you have not worked on yet. Lessons you never started are not saved either way.
 

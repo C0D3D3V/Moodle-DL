@@ -1655,6 +1655,101 @@
     </message>
 </context>
 <context>
+    <name>FullScanDialog</name>
+    <message>
+        <source>Clean quizzes and lessons</source>
+        <translation>Tests und Lektionen bereinigen</translation>
+    </message>
+    <message>
+        <source>Moodle-DL is looking for pages from older versions...</source>
+        <translation>Moodle-DL sucht nach Seiten aus älteren Versionen...</translation>
+    </message>
+    <message>
+        <source>Close</source>
+        <translation>Schließen</translation>
+    </message>
+    <message>
+        <source>Clean without a scan</source>
+        <translation>Ohne Scan bereinigen</translation>
+    </message>
+    <message>
+        <source>Older versions took the look of these pages from the Ruhr University Bochum and from two public services. They do not get your name or your answers from Moodle-DL, but they see your internet address and when you open a page. A script can also read the page it is in. Cleaning replaces only these parts and can not be undone. Pictures and videos from other websites still load from there. Embedded websites, for example a YouTube video, become a link at the end of the page.</source>
+        <translation>Ältere Versionen haben das Aussehen dieser Seiten von der Ruhr-Universität Bochum und von zwei öffentlichen Diensten geholt. Deinen Namen und deine Antworten bekommen sie von Moodle-DL nicht, aber sie sehen deine Internetadresse und wann du eine Seite öffnest. Ein Skript kann auch die Seite lesen, in der es steht. Das Bereinigen ersetzt nur diese Teile und lässt sich nicht rückgängig machen. Bilder und Videos von anderen Websites laden weiter von dort. Eingebettete Websites, zum Beispiel ein YouTube-Video, werden zu einem Link am Ende der Seite.</translation>
+    </message>
+    <message>
+        <source>1 saved page is clean now.</source>
+        <translation>1 gespeicherte Seite ist jetzt bereinigt.</translation>
+    </message>
+    <message>
+        <source>{} saved pages are clean now.</source>
+        <translation>{} gespeicherte Seiten sind jetzt bereinigt.</translation>
+    </message>
+    <message>
+        <source>1 page stays as it is, because its beginning or end was changed.</source>
+        <translation>1 Seite bleibt, wie sie ist, weil ihr Anfang oder ihr Ende geändert wurde.</translation>
+    </message>
+    <message>
+        <source>{} pages stay as they are, because their beginning or end was changed.</source>
+        <translation>{} Seiten bleiben, wie sie sind, weil ihr Anfang oder ihr Ende geändert wurde.</translation>
+    </message>
+    <message>
+        <source>1 page could not be changed. Perhaps it is open in another program or write protected. Close it and press &quot;Full scan...&quot; again.</source>
+        <translation>1 Seite konnte nicht geändert werden. Vielleicht ist sie in einem anderen Programm geöffnet oder schreibgeschützt. Schließe sie und drücke noch einmal &quot;Vollständiger Scan...&quot;.</translation>
+    </message>
+    <message>
+        <source>{} pages could not be changed. Perhaps they are open in another program or write protected. Close them and press &quot;Full scan...&quot; again.</source>
+        <translation>{} Seiten konnten nicht geändert werden. Vielleicht sind sie in einem anderen Programm geöffnet oder schreibgeschützt. Schließe sie und drücke noch einmal &quot;Vollständiger Scan...&quot;.</translation>
+    </message>
+    <message>
+        <source>The log has the names.</source>
+        <translation>Im Log stehen die Namen.</translation>
+    </message>
+    <message>
+        <source>You stopped. 1 page is not clean yet. &quot;Full scan...&quot; offers it again.</source>
+        <translation>Du hast abgebrochen. 1 Seite ist noch nicht bereinigt. &quot;Vollständiger Scan...&quot; bietet sie wieder an.</translation>
+    </message>
+    <message>
+        <source>You stopped. {} pages are not clean yet. &quot;Full scan...&quot; offers them again.</source>
+        <translation>Du hast abgebrochen. {} Seiten sind noch nicht bereinigt. &quot;Vollständiger Scan...&quot; bietet sie wieder an.</translation>
+    </message>
+    <message>
+        <source>Saved quizzes and lessons: nothing to clean.</source>
+        <translation>Gespeicherte Tests und Lektionen: nichts zu bereinigen.</translation>
+    </message>
+    <message>
+        <source>1 saved page from an older version loads scripts from other servers each time you open it. A cleaned page does not. Your answers stay as they are, only the look of the page changes.</source>
+        <translation>1 gespeicherte Seite aus einer älteren Version lädt bei jedem Öffnen Skripte von anderen Servern. Eine bereinigte Seite tut das nicht. Deine Antworten bleiben, wie sie sind, nur das Aussehen der Seite ändert sich.</translation>
+    </message>
+    <message>
+        <source>{} saved pages from older versions load scripts from other servers each time you open them. Cleaned pages do not. Your answers stay as they are, only the look of the pages changes.</source>
+        <translation>{} gespeicherte Seiten aus älteren Versionen laden bei jedem Öffnen Skripte von anderen Servern. Bereinigte Seiten tun das nicht. Deine Antworten bleiben, wie sie sind, nur das Aussehen der Seiten ändert sich.</translation>
+    </message>
+    <message>
+        <source>Saved quizzes and lessons can be cleaned after the next scan, because your folder has moved.</source>
+        <translation>Gespeicherte Tests und Lektionen lassen sich nach dem nächsten Scan bereinigen, weil dein Ordner an einem anderen Ort ist.</translation>
+    </message>
+    <message>
+        <source>The saved quizzes and lessons could not be checked: {}</source>
+        <translation>Die gespeicherten Tests und Lektionen konnten nicht geprüft werden: {}</translation>
+    </message>
+    <message>
+        <source>Stop cleaning</source>
+        <translation>Bereinigen abbrechen</translation>
+    </message>
+    <message>
+        <source>Cleaning the saved pages, {} of {} done...</source>
+        <translation>Die gespeicherten Seiten werden bereinigt, {} von {} fertig...</translation>
+    </message>
+    <message>
+        <source>Moodle-DL is working in this folder right now. Try again when it has finished. Nothing was changed.</source>
+        <translation>Moodle-DL arbeitet gerade in diesem Ordner. Versuche es noch einmal, wenn es fertig ist. Es wurde nichts geändert.</translation>
+    </message>
+    <message>
+        <source>Cancel</source>
+        <translation>Abbrechen</translation>
+    </message>
+</context>
+<context>
     <name>GoOnAnyway</name>
     <message>
         <source>It was started by another user of this computer or drive. That can also be a run in the background. This window can not see whether it is still working there. Whoever set it up can end it.</source>
@@ -1957,17 +2052,6 @@
     </message>
 </context>
 <context>
-    <name>LongLists</name>
-    <message>
-        <source>{names_after_a_preposition} and {n} more</source>
-        <translation>{names_after_a_preposition} und {n} weiteren</translation>
-    </message>
-    <message>
-        <source>{names} and {n} more</source>
-        <translation>{names} und {n} weitere</translation>
-    </message>
-</context>
-<context>
     <name>LoginPage</name>
     <message>
         <source>This is another account</source>
@@ -2060,6 +2144,17 @@
     <message>
         <source>Opening...</source>
         <translation>Wird geöffnet...</translation>
+    </message>
+</context>
+<context>
+    <name>LongLists</name>
+    <message>
+        <source>{names_after_a_preposition} and {n} more</source>
+        <translation>{names_after_a_preposition} und {n} weiteren</translation>
+    </message>
+    <message>
+        <source>{names} and {n} more</source>
+        <translation>{names} und {n} weitere</translation>
     </message>
 </context>
 <context>

@@ -31,6 +31,7 @@ PARTS_OF_COMPONENTS = {
     'LabelBesideAnIcon',
     'Explanation',
     'InfoButton',
+    'MessageDialog',
     'set_button_look',
     'separator',
 }
