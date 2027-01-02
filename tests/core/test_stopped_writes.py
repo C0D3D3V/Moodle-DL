@@ -100,12 +100,13 @@ async def let_others_run():
         await asyncio.sleep(0)
 
 
-async def stop_run(config, opts, held_up, look=lambda: None):
+async def stop_run(config, opts, held_up, look=lambda: None, look_before_the_stop=lambda: None):
     database = StateRecorder(config, opts)
     service = DownloadService(await find_changes(MoodleService(config, opts), database), config, opts, database)
     run = asyncio.create_task(service.run())
     await wait_until_async(lambda: held_up.has_arrived.is_set() or run.done())
     assert held_up.has_arrived.is_set(), (run, [(t.file, t.status) for t in service.all_tasks])
+    look_before_the_stop()
     run.cancel()
     await let_others_run()
     # As asyncio.run() does it at its end, for example after a second Ctrl+C.
@@ -224,7 +225,9 @@ def kill_run(workdir, monkeypatch, tmp_path_factory):
         place = HeldUp()
         with monkeypatch.context() as patch:
             hold_up(patch, place, moment)
-            asyncio.run(stop_run(config, opts, place, lambda: shutil.copytree(workdir, at_the_end)))
+            asyncio.run(
+                stop_run(config, opts, place, look_before_the_stop=lambda: shutil.copytree(workdir, at_the_end))
+            )
         shutil.rmtree(workdir)
         shutil.copytree(at_the_end, workdir)
 
