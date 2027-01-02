@@ -11,7 +11,9 @@ from moodle_dl import config_file
 from moodle_dl.cli.switched_off import tell_once_what_is_off
 from moodle_dl.config import ConfigHelper
 from moodle_dl.config_file import DamagedConfigError
+from moodle_dl.core import moved_moodle
 from moodle_dl.core.login import CheckedLogin, log_out, save_checked_login
+from moodle_dl.core.moved_moodle import AddressChange, follow_moved_moodle
 from moodle_dl.core.session import Session
 from moodle_dl.switched_off import KEY_OF_THE_NOTE, SwitchedOff
 from moodle_dl.types import MoodleURL
@@ -141,12 +143,15 @@ def test_a_damaged_file_is_replaced_only_after_the_user_has_heard_of_it(open_pro
 NO_SAVES_OF_THE_USER = {
     'hide the message': ConfigHelper.forget_switched_off,
     'a run has told it': ConfigHelper.note_that_a_run_told_what_is_off,
+    'scan after a move of the Moodle': lambda config: follow_moved_moodle(Session(config.opts, config)),
     'language of the system': lambda config: config.remember_system_language('fr'),
 }
 
 
 @pytest.mark.parametrize('save', NO_SAVES_OF_THE_USER.values(), ids=NO_SAVES_OF_THE_USER)
 def test_only_what_the_user_means_as_a_save_replaces_a_damaged_file(open_program, path, save):
+    # Without a usable address, a scan takes it out.
+    edit(path, moodle_moved_from='no address')
     config = open_program()
     path.write_bytes(DAMAGED)
     save_twice(config)
@@ -164,6 +169,21 @@ def test_only_what_the_user_means_as_a_save_replaces_a_damaged_file(open_program
     # The yes of the user still counts for his own save.
     config.set_property('language', 'en')
     assert saved_in(path)['language'] == 'en'
+
+
+def test_the_end_of_a_move_of_the_moodle_replaces_no_damaged_file(open_program, path, monkeypatch):
+    config = open_program()
+    path.write_bytes(DAMAGED)
+    with pytest.raises(DamagedConfigError) as error:
+        config.set_property('language', 'en')
+    error.value.is_known_to_the_user = True
+    # As if the file was damaged right after it was loaded
+    monkeypatch.setattr(Session, 'load_config', lambda _session: False)
+    old, new = MoodleURL(False, 'moodle.example', '/'), MoodleURL(False, 'new.example', '/')
+
+    moved_moodle._finish(Session(config.opts, config), AddressChange(old, new))
+
+    assert path.read_bytes() == DAMAGED
 
 
 def test_a_file_that_was_damaged_in_another_way_since_then_is_told_first(open_program, path):
@@ -410,7 +430,7 @@ def test_a_run_without_a_window_says_it_once_and_the_window_still_has_it(open_pr
         (
             {'servers': ['files.example']},
             '`--send-token-unencrypted-to SERVER`',
-            ('--config', 'checked strictly', '--skip-cert-verify'),
+            ('--config', 'checks of the connection', '--skip-cert-verify'),
         ),
         ({'options': ['download_lessons']}, '`moodle-dl --config`', ('--skip-cert-verify', '--send-token')),
         ({'courses': [1]}, '`moodle-dl --config`', ('--skip-cert-verify', '--send-token')),
@@ -424,6 +444,15 @@ def test_a_run_only_advises_what_helps(workdir, open_program, path, caplog, note
     said = warnings_of(caplog)
     assert advice in said
     assert not [text for text in wrong_advice if text in said]
+
+
+def test_the_way_to_connect_again_stands_before_the_wizard_that_needs_a_connection(open_program, path, caplog):
+    note = {'options': ['download_lessons', 'skip_cert_verify']}
+    path.write_text(json.dumps({KEY_OF_THE_NOTE: note}), encoding='utf-8')
+
+    tell_once_what_is_off(open_program())
+
+    assert 0 < warnings_of(caplog).index('--skip-cert-verify') < warnings_of(caplog).index('--config')
 
 
 def test_a_quiet_run_leaves_it_to_the_next_one(open_program, path, caplog):

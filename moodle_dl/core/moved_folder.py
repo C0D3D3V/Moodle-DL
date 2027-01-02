@@ -233,7 +233,7 @@ def follow(session: 'Session', move: Move) -> bool:
     config, folder = session.config, Path(os.path.abspath(session.opts.path))
     if move.has_old_settings:
         # First, because the settings tell where the database is.
-        with config.in_one_write():
+        with config.in_one_write(may_replace_damaged_file=False):
             if _read_saved_folders(config) != move.saved_folders:
                 return False
             has_download_path = config.get_property_or('download_path') is not None

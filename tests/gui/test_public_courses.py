@@ -13,6 +13,7 @@ from werkzeug import Response  # noqa: E402
 
 from moodle_dl.gui.dialogs import add_public_course_dialog as dialog_module  # noqa: E402
 from moodle_dl.gui.dialogs.add_public_course_dialog import AddPublicCourseDialog  # noqa: E402
+from moodle_dl.gui.dialogs.course_options_dialog import CourseOptionsDialog  # noqa: E402
 from moodle_dl.gui.pages import config_page as config_page_module  # noqa: E402
 from moodle_dl.gui.theme import SPACE  # noqa: E402
 from moodle_dl.left_out_courses import LeftOutCourse, Reason, whole_list_is_refused  # noqa: E402
@@ -714,3 +715,43 @@ def test_everything_fits_in_german(font, german, request, qtbot, site):
     shot(dialog, 'add-public-course-failed')
     assert_fits(dialog)
     dialog.close()
+
+
+def remove_a_public_course(page):
+    page.public_courses.row_of(118).remove_btn.click()
+
+
+def save_the_options_of_a_course(page):
+    options = CourseOptionsDialog(page.config, page.opts, 303, 'Databases', page)
+    options.save_btn.click()
+    if options.result():
+        return
+    options.save_btn.click()
+
+
+@pytest.mark.parametrize('save', [remove_a_public_course, save_the_options_of_a_course])
+def test_after_a_damaged_file_was_replaced_an_option_can_be_switched_on_again(open_page, save):
+    page = open_page(118)
+    page.config.set_property('download_submissions', True)
+    page.config.set_property('download_lessons', True)
+    page.discard_changes()
+    page.opt_forums.click()
+    page.opt_lessons.click()
+    forums = page.opt_forums.isChecked()
+    with open(page.config.config_path, 'w', encoding='utf-8') as file:
+        file.write('{"token": "a-token",,}')
+
+    save(page)
+    if save is remove_a_public_course:
+        save(page)
+    let_qt_finish()
+
+    assert not page.opt_submissions.isChecked()
+    assert not page.opt_lessons.isChecked()
+    assert page.opt_forums.isChecked() is forums
+    assert page.has_unsaved_changes()
+    page.opt_submissions.click()
+    page.save_btn.click()
+    assert saved(page.config)['download_submissions'] is True
+    assert saved(page.config)['download_forums'] is forums
+    assert not saved(page.config).get('download_lessons')

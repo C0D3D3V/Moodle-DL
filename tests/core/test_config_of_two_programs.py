@@ -327,7 +327,7 @@ def test_a_program_that_could_never_read_the_file_replaces_it_and_keeps_a_copy(w
 
     config.set_property('language', 'de')
 
-    note = note_from(SwitchedOff(copy='config.json.broken'))
+    note = note_from(SwitchedOff(copy='config.json.broken'), None)
     assert saved_in(path) == {'language': 'de', KEY_OF_THE_NOTE: note}
     assert (path.parent / 'config.json.broken').read_bytes() == DAMAGED
 

@@ -397,8 +397,7 @@ class ConfigPage(QWidget):
     def discard_changes(self) -> None:
         "Shows what is saved, without asking Moodle."
         self._load_current_options()
-        self._saved_options = values_of_controls(self.options_tab)
-        self._shown_options = self.config.note_what_a_page_shows(self._options())
+        self._note_shown_options()
         self._show_ffmpeg_hint(is_announced=False)
         if self._course_checkboxes:
             self._load_saved_courses(list(self._course_checkboxes))
@@ -408,6 +407,22 @@ class ConfigPage(QWidget):
         shown_ids = [row.course_id for row in self.public_courses.rows]
         if self._courses_loaded and shown_ids != [course.course_id for course in self._choose_known_public_courses()]:
             self._show_public_courses()
+
+    def show_options_changed_elsewhere(self) -> None:
+        "What the user has changed here and not saved yet stays."
+        on_the_page, shown = self._options(), self._shown_options
+        if not shown.values:
+            return
+        self._load_current_options()
+        self._note_shown_options()
+        for key in on_the_page:
+            if shown.is_changed_by_the_user(key, on_the_page):
+                self.options_tab.findChild(QCheckBox, key).setChecked(on_the_page[key])
+        self._show_ffmpeg_hint(is_announced=False)
+
+    def _note_shown_options(self) -> None:
+        self._saved_options = values_of_controls(self.options_tab)
+        self._shown_options = self.config.note_what_a_page_shows(self._options())
 
     def show_course_choice(self) -> None:
         self.tabs.setCurrentIndex(0)

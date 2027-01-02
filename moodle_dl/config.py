@@ -27,8 +27,8 @@ from moodle_dl.switched_off import (
     are_settings_different,
     forget_what_is_on_again,
     name_keys_of,
+    note_from,
     note_losses,
-    note_that_a_run_told,
     read_note,
     view_logging_option,
     without_permissions,
@@ -397,8 +397,10 @@ class ConfigHelper:
 
     def note_that_a_run_told_what_is_off(self) -> None:
         with self.in_one_write(may_replace_damaged_file=False):
-            if read_note(self._whole_config) is not None:
-                self._change({KEY_OF_THE_NOTE: note_that_a_run_told(self._whole_config)})
+            switched_off = read_note(self._whole_config)
+            if switched_off is not None:
+                told = replace(switched_off, is_told_by_a_run=True)
+                self._change({KEY_OF_THE_NOTE: note_from(told, self.get_property(KEY_OF_THE_NOTE))})
 
     def remove_property(self, key):
         # removes a property from the JSON object

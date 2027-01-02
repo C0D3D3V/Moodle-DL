@@ -5,7 +5,7 @@ from dataclasses import replace
 
 from moodle_dl.config import ConfigHelper
 from moodle_dl.error_text import describe_error
-from moodle_dl.run_options import FLAG_FOR_UNENCRYPTED_SERVERS
+from moodle_dl.run_options import FLAG_FOR_UNENCRYPTED_SERVERS, flag_of
 from moodle_dl.switched_off import SERVERS, SwitchedOff, name_keys_of
 
 
@@ -29,6 +29,14 @@ def tell_once_what_is_off(config: ConfigHelper) -> None:
 
 def _describe(switched_off: SwitchedOff) -> str:
     sentences = ['The file with your settings (config.json) was damaged and had to be written anew.']
+    if switched_off.weaker_checks:
+        # A flag of this run can still switch them off.
+        sentences.append(
+            'config.json does not switch off these checks of the connection any more:'
+            f' {", ".join(switched_off.weaker_checks)}. If no run works now, this can be the reason. You can switch'
+            ' them off again in the window or in config.json, or for one run with'
+            f' `{" ".join(map(flag_of, switched_off.weaker_checks))}`.'
+        )
     contents = replace(
         switched_off,
         options=tuple(key for key in switched_off.options if key not in switched_off.weaker_checks),
@@ -42,16 +50,10 @@ def _describe(switched_off: SwitchedOff) -> str:
         )
     if switched_off.servers:
         sentences.append(
-            f'Files from {", ".join(switched_off.servers)} are not downloaded any more, because others could read the'
-            f' key to your account. You can allow it again in the window or with {SERVERS} in config.json, or for one'
-            f' run with `{FLAG_FOR_UNENCRYPTED_SERVERS} SERVER`.'
-        )
-    if switched_off.weaker_checks:
-        flags = ' '.join(f'--{key.replace("_", "-")}' for key in switched_off.weaker_checks)
-        sentences.append(
-            'The connection is checked strictly again. If no run works now, this can be the reason. Switched off:'
-            f' {", ".join(switched_off.weaker_checks)}. You can switch that on again in the window or in config.json,'
-            f' or for one run with `{flags}`.'
+            'config.json does not allow any more to send the key to your account without encryption to'
+            f' {", ".join(switched_off.servers)}. Without that, files from there are not downloaded. You can allow it'
+            f' again in the window or with {SERVERS} in config.json, or for one run with'
+            f' `{FLAG_FOR_UNENCRYPTED_SERVERS} SERVER`, once for each server.'
         )
     if switched_off.copy:
         sentences.append(

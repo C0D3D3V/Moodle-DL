@@ -138,13 +138,6 @@ def are_settings_different(some: Mapping[str, Any], others: Mapping[str, Any]) -
     return _without_note(some) != _without_note(others)
 
 
-def note_that_a_run_told(settings: Mapping[str, Any]) -> dict[str, Any]:
-    "@return: The new note"
-    return note_from(
-        replace(read_note(settings) or SwitchedOff(), is_told_by_a_run=True), settings.get(KEY_OF_THE_NOTE)
-    )
-
-
 def name_keys_of(switched_off: SwitchedOff) -> list[str]:
     "For the log and the command line, with the keys of config.json"
     names = [*switched_off.options, *(f'{OPEN_ATTEMPTS} of the course {id_}' for id_ in switched_off.courses)]
@@ -153,7 +146,7 @@ def name_keys_of(switched_off: SwitchedOff) -> list[str]:
     return names
 
 
-def note_from(switched_off: SwitchedOff, old_note: Any = None) -> dict[str, Any]:
+def note_from(switched_off: SwitchedOff, old_note: Any) -> dict[str, Any]:
     "@param old_note: What a newer version has written into it stays."
     old_note = old_note if isinstance(old_note, dict) else {}
     note = {name: list(value) if isinstance(value, tuple) else value for name, value in asdict(switched_off).items()}

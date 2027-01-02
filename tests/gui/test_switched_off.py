@@ -7,6 +7,7 @@ pytest.importorskip('PySide6')
 from PySide6.QtCore import QPoint, Qt  # noqa: E402
 
 from moodle_dl import config_file  # noqa: E402
+from moodle_dl.config_file import DamagedConfigError  # noqa: E402
 from moodle_dl.core.errors import LoggedOutError  # noqa: E402
 from moodle_dl.failures import ExpiredLoginError  # noqa: E402
 from moodle_dl.gui import main_window as main_window_module  # noqa: E402
@@ -247,6 +248,27 @@ def test_hiding_it_replaces_no_damaged_file_also_after_a_page_has_named_it(windo
     assert path.read_bytes() == DAMAGED + b' '
     assert page.switched_off_message.isHidden()
     assert page.skip_message.isVisible()
+
+
+def test_what_is_lost_again_after_it_was_hidden_for_this_session_is_shown(start, path):
+    main_window = start({'options': ['download_submissions'], 'copy': 'config.json.broken'})
+    config, message = main_window.config, main_window.download_page.switched_off_message
+    before = path.read_bytes()
+    path.write_bytes(DAMAGED)
+    message.hide_btn.click()
+    path.write_bytes(before)
+    config.set_property('download_submissions', True)
+    let_qt_finish()
+    assert message.isHidden()
+
+    path.write_bytes(DAMAGED)
+    with pytest.raises(DamagedConfigError) as error:
+        config.set_property('language', 'en')
+    error.value.is_known_to_the_user = True
+    config.set_property('language', 'en')
+    let_qt_finish()
+
+    assert 'Submissions' in message.text()
 
 
 def test_an_option_that_is_on_again_is_not_named_any_more(start):

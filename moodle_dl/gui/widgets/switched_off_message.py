@@ -91,7 +91,8 @@ class SwitchedOffMessage(Message):
 class SwitchedOffNotice(QObject):
     "All messages about it in one window, so that they show the same and go together."
 
-    _changed = Signal()
+    # Also if something is on again. Perhaps from another thread, so connect it queued
+    changed = Signal()
 
     def __init__(
         self,
@@ -113,13 +114,13 @@ class SwitchedOffNotice(QObject):
         for message in messages.values():
             message.hide_btn.clicked.connect(self._hide)
         # Queued, because the config also changes in other threads, and in the middle of an action of a page.
-        self._changed.connect(self.refresh, Qt.ConnectionType.QueuedConnection)
+        self.changed.connect(self.refresh, Qt.ConnectionType.QueuedConnection)
         config.on_switched_off_changed = self._refresh_soon
 
     def _refresh_soon(self) -> None:
         # A worker can go on with the config after its window is gone.
         with contextlib.suppress(RuntimeError):
-            self._changed.emit()
+            self.changed.emit()
 
     def show_at_the_start(self, is_logged_in: bool) -> None:
         switched_off = self._config.get_switched_off() or SwitchedOff()
@@ -133,6 +134,8 @@ class SwitchedOffNotice(QObject):
         if self._hidden_for_now is not None and (
             switched_off is None or not switched_off.has_more_than(self._hidden_for_now)
         ):
+            # What is on again meanwhile can get lost once more.
+            self._hidden_for_now = switched_off
             switched_off = None
         if switched_off != self._shown:
             self._shown = switched_off
