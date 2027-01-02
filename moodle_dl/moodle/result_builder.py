@@ -20,11 +20,8 @@ from moodle_dl.types import (
     File,
     MoodleURL,
     UnreadPart,
+    hash_text,
 )
-
-
-def _hash(text: str) -> str:
-    return hashlib.sha1(text.encode('utf-8')).hexdigest()
 
 
 class ResultBuilder:
@@ -222,7 +219,7 @@ class ResultBuilder:
         """
         if hash_input is not None:
             hash_input = self.filter_changing_attributes(hash_input)
-            file.hash = _hash(hash_input)
+            file.hash = hash_text(hash_input)
         if not self.former_addresses:
             return
         decoded_text = self.filter_changing_attributes(text)
@@ -233,7 +230,7 @@ class ResultBuilder:
             strict=True,
         ):
             size = file.content_filesize + (len(text_before) - len(decoded_text) if is_size_of_text else 0)
-            file.texts_before_a_move.append((_hash(input_before) if hash_input is not None else None, size))
+            file.texts_before_a_move.append((hash_text(input_before) if hash_input is not None else None, size))
 
     def _find_all_urls(self, content_html: str, has_optional_text: bool, **location) -> list[File]:
         """
@@ -407,6 +404,7 @@ class ResultBuilder:
                 )
             new_file.oldest_omitted_part = content.get('oldest_omitted_part')
             new_file.ignores_time = content.get('ignores_time', False)
+            new_file.is_as_complete = content.get('is_as_complete')
             new_file.former_filenames = content.get('former_filenames', ())
 
             if content_type == 'description':

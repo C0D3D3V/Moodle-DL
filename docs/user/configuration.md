@@ -85,6 +85,17 @@ file and skip it again to get an exact entry.
 "Skip this time" is not saved in `config.json`. The next run finds the file again, also a run on the command line, which then
 downloads it. This also holds for posts of forums and calendar events, which Moodle lists only once.
 
+## Saved pages of quizzes and lessons
+
+You can open the saved pages of `download_quizzes` and `download_lessons` without internet. They run no scripts and load nothing from other
+servers. So some things look different than in Moodle:
+
+- Formulas appear as their source text, like `\(x^2\)`.
+- A picture that lies behind a text, as its background, becomes a link beside the text.
+- What a drawing (SVG) or a formula would load from another server becomes a link after it. So does a picture that only serves as its
+  mask or pattern.
+- A drawing can lose its colours if its styles can not be checked safely.
+
 ## Example
 
 A `config.json` can look like this. An option that is missing has its default. Write each backslash twice. With a single
@@ -223,10 +234,12 @@ Moodle-DL writes these options when you log in. A log out removes `token`, `priv
 | `download_databases` | `true`, `false` | `false` | 1.9 | The entries of databases. |
 | `download_workshops` | `true`, `false` | `false` | 2.2.0.8 | The submissions and assessments of workshops. |
 | `download_calendars` | `true`, `false` | `false` | 2.3.5 | The dates of the course calendar. |
-| `download_quizzes` | `true`, `false` | `false` | 2.2.0.2 | Your quiz attempts. An attempt arrives after it is finished, and only if the teacher allows you to review it. For open ones see `download_open_quiz_attempts`. |
+| `download_quizzes` | `true`, `false` | `false` | 2.2.0.2 | Your quiz attempts, with all pictures and the feedback that your teacher shows. An attempt arrives after it is finished, and only if the teacher allows you to review it. For open ones see `download_open_quiz_attempts`. |
 | `download_open_quiz_attempts` | `true`, `false` | `false` | 2.4.0 | Also saves attempts that are still open. Only has an effect if `download_quizzes` is `true`. **Risk: if the time of an attempt is over, Moodle can hand it in because Moodle-DL reads it.** |
 
 **`download_ims_packages`:** The description of a package also needs `download_descriptions`. The files that a teacher attaches to the description need `download_descriptions` or `download_links_in_descriptions`. With `false`, the description is not saved either, even if the course page shows it.
+
+**`download_quizzes`:** If your teacher shows more later, for example after the quiz has closed, the saved page is replaced. If the teacher shows less again, the complete page stays. If the attempt itself changes meanwhile, for example through a new grade, the page with less replaces it, and the complete one is kept as an old version, usually with the ending `_old`. A page that an older version of Moodle-DL saved is replaced only after the attempt itself changes, because nothing tells what it shows. Formulas and some pictures look different than in Moodle, see [saved pages of quizzes and lessons](#saved-pages-of-quizzes-and-lessons).
 
 **`download_open_quiz_attempts`:** Every run saves the questions and your answers so far. Each run that finds new saved answers keeps the page from before as an old version, usually with the ending `_old`. Moodle-DL avoids that an attempt is handed in, but can not rule it out: a teacher can change the time during a run. An attempt that is handed in stays handed in. Attempts with less than ten minutes left are left out, and also all open attempts of a course that has an exam with the Safe Exam Browser. The same holds for a quiz with an access rule that does not come with Moodle (a plugin of your university), and for its whole course while the quiz can not be opened. Teachers can see two more entries "access prevented" for such an exam, see [cookies](cookies.md). Can also be set for one course in `options_of_courses`.
 
@@ -237,11 +250,13 @@ Moodle-DL writes these options when you log in. A log out removes `token`, `priv
 | Key | Value | Default | Since | What it does |
 | --- | --- | --- | --- | --- |
 | `download_submissions` | `true`, `false` | `false` | 1.2 | The files of your submissions and the feedback files. Submitted texts, feedback comments and the grade also need `download_descriptions`. Teachers see a view, and the activity may count as completed. This is logged again only after the activity changed. See [cookies](cookies.md). |
-| `download_lessons` | `true`, `false` | `false` | 2.2.0.8 | Of each lesson you have started, the pages you have reached. The grade also needs `download_descriptions`. Teachers see a view, and the activity may count as completed. This is logged again only after the activity changed. See [cookies](cookies.md). |
+| `download_lessons` | `true`, `false` | `false` | 2.2.0.8 | Of each lesson you have started, the pages you have reached, and a page `(feedback)` with your answers in all attempts and the feedback to them. The grade also needs `download_descriptions`. Teachers see a view, and the activity may count as completed. This is logged again only after the activity changed. See [cookies](cookies.md). |
 | `download_all_lesson_pages` | `true`, `false` | `false` | 2.4.0 | Also the pages of started lessons that you have not reached yet. Only has an effect if `download_lessons` is `true`. Teachers then also see views of pages you never opened, and the activity may count as completed. |
 | `download_lti_and_log_view` | `true`, `false` | `false` | 2.4.0 | Videos of external tools (LTI, for example Opencast). Teachers see a view, and the activity may count as completed. The page is opened only once per activity. |
 | `download_kalvidres_and_log_view` | `true`, `false` | `false` | 2.4.0 | Kaltura videos. Teachers see a view, and the activity may count as completed. The page is opened only once per activity. |
 | `download_helixmedia_and_log_view` | `true`, `false` | `false` | 2.4.0 | Helix Media videos. Teachers see a view, and the activity may count as completed. The page is opened only once per activity. |
+
+**`download_lessons`:** What the page `(feedback)` can not have stands in [your answers and the feedback](cookies.md#your-answers-and-the-feedback). Formulas and some pictures look different than in Moodle, see [saved pages of quizzes and lessons](#saved-pages-of-quizzes-and-lessons).
 
 **`download_all_lesson_pages`:** Example: you started a lesson with 10 pages and stopped at page 4. With `false`, only the pages you have reached are saved, and the others follow as you go on. With `true`, the whole lesson is saved. Teachers then also see views of pages you never opened, and these pages can give away answers to questions you have not worked on yet. Lessons you never started are not saved either way.
 
