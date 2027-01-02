@@ -1,5 +1,6 @@
 import random
 import sys
+from pathlib import Path
 
 import pytest
 
@@ -101,6 +102,22 @@ def test_names_are_cut_in_the_unit_of_the_platform(monkeypatch, platform, encodi
 
     limit_in_bytes = 200 * bytes_per_unit
     assert limit_in_bytes - 8 < len(result.encode(encoding)) <= limit_in_bytes
+
+
+@pytest.mark.parametrize(('platform', 'ending'), [('win32', 'e'), ('linux', 'e...')])
+def test_no_folder_on_windows_ends_in_dots(monkeypatch, platform, ending):
+    monkeypatch.setattr(sys, 'platform', platform)
+    naming, name = FileNaming(restricted=True), 'e' * 260
+
+    paths = [
+        naming.path_of_file_in_module('moodle', name, [name, name], name, f'/{name}/'),
+        naming.path_of_file('moodle', name, [name], f'/{name}/'),
+        naming.flat_path_of_file('moodle', name, f'/{name}/'),
+    ]
+
+    folders = [folder for path in paths for folder in Path(path).parts[1:]]
+    assert len(folders) == 10
+    assert {folder.lstrip('e') for folder in folders} == {ending.lstrip('e')}
 
 
 def test_truncate_filename_rejects_a_limit_without_room_for_the_name():

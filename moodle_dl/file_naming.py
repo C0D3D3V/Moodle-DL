@@ -3,6 +3,7 @@
 import html
 import os
 import re
+import sys
 import unicodedata
 from collections.abc import Iterable
 from dataclasses import dataclass
@@ -80,6 +81,11 @@ class FileNaming:
             raise ValueError('max_length must leave room for one unit of the name, the ellipsis and the extension')
         return PT.cut_to_length(name, kept_length) + ellipsis
 
+    def _to_folder_name(self, name: str) -> str:
+        folder_name = self.to_valid_name(name, is_file=False)
+        # Windows creates a folder without the dots at the end of its name, and then finds no file in the one with them.
+        return folder_name.rstrip('.') if sys.platform == 'win32' else folder_name
+
     def sanitize_path(self, path: str):
         """
         @param path: A path to sanitize.
@@ -91,8 +97,7 @@ class FileNaming:
             norm_path.pop(0)
 
         sanitized_path = [
-            path_part if path_part in ['.', '..'] else self.to_valid_name(path_part, is_file=False)
-            for path_part in norm_path
+            path_part if path_part in ['.', '..'] else self._to_folder_name(path_part) for path_part in norm_path
         ]
 
         if drive_or_unc:
@@ -100,7 +105,7 @@ class FileNaming:
         return os.path.join(*sanitized_path)
 
     def _folder_of_sections(self, section_names: Iterable[str]) -> Path:
-        return Path(*(self.to_valid_name(name, is_file=False) for name in section_names))
+        return Path(*(self._to_folder_name(name) for name in section_names))
 
     def path_of_file_in_module(
         self,
@@ -123,9 +128,9 @@ class FileNaming:
         """
         path = str(
             Path(storage_path)
-            / self.to_valid_name(course_fullname, is_file=False)
+            / self._to_folder_name(course_fullname)
             / self._folder_of_sections(section_names)
-            / self.to_valid_name(file_module_name, is_file=False)
+            / self._to_folder_name(file_module_name)
             / self.sanitize_path(file_path).strip('/')
         )
         return path
@@ -142,7 +147,7 @@ class FileNaming:
         """
         path = str(
             Path(storage_path)
-            / self.to_valid_name(course_fullname, is_file=False)
+            / self._to_folder_name(course_fullname)
             / self._folder_of_sections(section_names)
             / self.sanitize_path(file_path).strip('/')
         )
@@ -157,9 +162,7 @@ class FileNaming:
         @return: A path where the file should be saved.
         """
         path = str(
-            Path(storage_path)
-            / self.to_valid_name(course_fullname, is_file=False)
-            / self.sanitize_path(file_path).strip('/')
+            Path(storage_path) / self._to_folder_name(course_fullname) / self.sanitize_path(file_path).strip('/')
         )
         return path
 

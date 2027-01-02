@@ -536,6 +536,7 @@ goes on in the normal browser.
   quizzes and lessons: `--clean-quizzes-and-lessons`, after the sync, and the window of "Full scan...", before the scan, because a scan can fail after the user has agreed.
 - **The policy of a saved page** is a second barrier behind the filter of `offline_page.py`. In a cleaned page it is the only one, because its content stays byte for byte.
   It does not stop a redirect (`<meta http-equiv="refresh">`) in such a content, and not a picture with a network path, which Windows would open.
+  Firefox applies no policy to files on the disk, so a downloaded script or page that such a content embeds still runs there.
 - **Line ends:** content of Moodle is written with `newline=''`, so an archive is the same on every system.
 
 ### 1.6 Rules of the downloads
