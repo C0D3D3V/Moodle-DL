@@ -14,6 +14,7 @@ import pytest
 from moodle_dl import path_identity
 from moodle_dl.cli import moved_folder as cli_moved_folder
 from moodle_dl.config import ConfigHelper
+from moodle_dl.config_file import DamagedConfigError
 from moodle_dl.core.archive import delete_old_files, forget_files, load_missing_files, load_old_files
 from moodle_dl.core.folder_choice import FolderKind, choose_folder
 from moodle_dl.core.login import check_password, log_out, save_checked_login
@@ -986,3 +987,18 @@ def test_course_in_a_moved_folder_leads_to_the_folder_around_it(archive, tmp_pat
 
 def test_database_on_a_network_drive_of_windows_has_an_address_that_sqlite_knows():
     assert _address_of(PureWindowsPath(r'\\server\share\moodle_state.db')) == 'file:////server/share/moodle_state.db'
+
+
+def test_following_a_folder_replaces_no_damaged_file_also_after_the_user_has_heard_of_it(archive, tmp_path):
+    new = archive.rename(tmp_path / 'new')
+    session = open_session(new)
+    move = replace(find_move(session), has_old_settings=True)
+    (new / 'config.json').write_bytes(b'{,')
+    with pytest.raises(DamagedConfigError) as error:
+        session.config.set_property('language', 'en')
+    error.value.is_known_to_the_user = True
+
+    with pytest.raises(DamagedConfigError):
+        follow(session, move)
+
+    assert (new / 'config.json').read_bytes() == b'{,'

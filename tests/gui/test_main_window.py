@@ -18,7 +18,7 @@ from PySide6.QtWidgets import (
 from werkzeug import Response  # noqa: E402
 
 from moodle_dl.censoring import register_secret  # noqa: E402
-from moodle_dl.config import view_logging_option  # noqa: E402
+from moodle_dl.config_schema import view_logging_option  # noqa: E402
 from moodle_dl.core.login_ways import LoginWay  # noqa: E402
 from moodle_dl.core.public_courses import ChosenPublicCourses  # noqa: E402
 from moodle_dl.database import StateRecorder  # noqa: E402

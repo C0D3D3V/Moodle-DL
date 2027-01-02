@@ -803,7 +803,7 @@ DIES = """
     from moodle_dl.core.session import Session
     from tests.conftest import make_opts
 
-    def die(*_):
+    def die(*_, **__):
         # Like a power cut, nothing is cleaned up.
         os._exit(9)
 

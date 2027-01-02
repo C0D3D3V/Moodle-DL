@@ -240,7 +240,8 @@ If a video from another website failed, the page can offer an update that often 
 If the scan itself does not work, the page says why and what you can do, for example check your internet connection or free up space. If Moodle first wants something
 from you, for example a new password, **Open Moodle** leads you there. The text below is technical and helps whoever looks for the error.
 
-If your login has expired, the page says so. Press **Log in again**: your files stay, and the scan continues after the login.
+If your login has expired, the page says so. Press **Log in again**: your files stay, and the scan continues after the login. The page
+also says so if Moodle-DL was logged out somewhere else, for example with `moodle-dl --logout`.
 
 If your Moodle has moved, the page names the address where it probably is now. **Log in again** shows it once more, and you go on only if you know it. Then Moodle-DL asks
 whether your Moodle has moved, see [Your Moodle has a new address](login.md#your-moodle-has-a-new-address).
