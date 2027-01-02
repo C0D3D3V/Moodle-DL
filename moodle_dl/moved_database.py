@@ -2,13 +2,13 @@
 
 import contextlib
 import json
-import os
 import sqlite3
 import time
 from pathlib import Path
 
 from moodle_dl.answer_store import ALL_USERS
 from moodle_dl.database import SavedFile
+from moodle_dl.database_copy import copy_database
 from moodle_dl.moodle.former_addresses import AddressChange, name_of_link
 from moodle_dl.moodle.hosts import is_same_moodle, parse_site
 from moodle_dl.moodle.page_guard import find_path_on_moodle
@@ -36,7 +36,7 @@ def change_address(db_file: str, change: AddressChange) -> Path | None:
         answers, answers_to_delete = _change_answers(cursor, change, last_answer)
         if not (files or pending_files or answers or answers_to_delete):
             return None
-        copy = _copy_database(db_file)
+        copy = copy_database(db_file, f'before_move_{time.strftime("%Y-%m-%d")}')
         try:
             cursor.executemany('UPDATE files SET content_fileurl = ?, content_filename = ? WHERE file_id = ?;', files)
             if pending_files:
@@ -54,9 +54,9 @@ def change_address(db_file: str, change: AddressChange) -> Path | None:
             _note_move(cursor, change, undone_move)
             cursor.connection.commit()
         except BaseException:
-            _remove_if_possible(copy)
+            copy.remove_if_new()
             raise
-    return copy
+    return copy.path
 
 
 def _note_move(cursor: sqlite3.Cursor, change: AddressChange, undone_move: int | None) -> None:
@@ -220,32 +220,3 @@ def _join_notes(texts: list[str]) -> str:
             joined = {**json.loads(text), **joined}
             is_readable = True
     return json.dumps(joined) if is_readable else texts[0]
-
-
-def _copy_database(db_file: str) -> Path:
-    path = Path(db_file)
-    name = f'{path.stem}.before_move_{time.strftime("%Y-%m-%d")}'
-    copy, number = path.with_name(f'{name}{path.suffix}'), 1
-    while copy.exists():
-        number += 1
-        copy = path.with_name(f'{name}_{number}{path.suffix}')
-    # Under its name there is only a complete copy, also if the program is killed.
-    unfinished = path.with_name(f'{path.stem}.before_move.tmp')
-    try:
-        unfinished.unlink(missing_ok=True)
-        with (
-            contextlib.closing(sqlite3.connect(db_file)) as source,
-            contextlib.closing(sqlite3.connect(unfinished)) as target,
-        ):
-            source.backup(target)
-        os.rename(unfinished, copy)
-    except BaseException:
-        _remove_if_possible(unfinished)
-        raise
-    return copy
-
-
-def _remove_if_possible(file: Path) -> None:
-    "After an error that is more important. On Windows another program can have the file open."
-    with contextlib.suppress(OSError):
-        file.unlink(missing_ok=True)

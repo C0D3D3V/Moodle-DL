@@ -18,6 +18,26 @@ In `config.json`, write each backslash twice.
 
 So you could use the `--path` option to specify in which folder the `config.json` is located and then specify within the `config.json` in which folder the files should be downloaded (`download_path`) and where the local database and other metadata should be stored (`misc_files_path`).
 
+## The copy before an update
+
+Moodle-DL remembers in the file `moodle_state.db` what it has already downloaded. Sometimes a new version has to change the structure of this file. Before that, it
+saves a copy beside it, for example `moodle_state.before_update_to_2.4.0.db`: the list as it was before the update to Moodle-DL 2.4.0. If the name is already taken,
+a number follows. The log names the copy.
+
+- **Is all well after the update?** Then you can delete the copy. Moodle-DL never deletes it and does not need it.
+- **It is private.** Like `moodle_state.db` itself, it can hold texts of your submissions and the feedback of your teachers. Do not give it to anybody.
+- **Without room for the copy** nothing is updated, and the run ends with an error that names the reason. Your list stays as it is. Free up space, or allow Moodle-DL
+  to write into the folder, then start it again.
+
+**Go back to the version before:**
+
+1. Close Moodle-DL, and stop runs that start by themselves, for example with cron.
+2. Install the version that you had before the update.
+3. Rename `moodle_state.db`, for example to `moodle_state.newer.db`, and keep it.
+4. Rename the copy to `moodle_state.db` and start Moodle-DL.
+
+Your downloaded files stay. But the copy does not know what has arrived since the update, so these files are downloaded once more and lie beside the first ones.
+
 ## Folders of sections
 
 Each section of a course gets a folder. A subsection (Moodle 4.5 and later) gets one inside the folder of its section, for example `Week 1/Exercises`.

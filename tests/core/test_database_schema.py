@@ -490,14 +490,15 @@ def test_a_program_that_holds_the_database_is_named_as_the_reason(database, monk
 
 # A later version can lack only a column, and that needs no new page. Up to version 5 the tables for links are missing.
 @pytest.mark.parametrize('version', range(6))
-def test_an_older_database_stays_as_it_was_if_the_disk_is_full(database, monkeypatch, version):
+@pytest.mark.parametrize('has_room_for_the_copy', [True, False])
+def test_an_older_database_stays_as_it_was_if_the_disk_is_full(database, monkeypatch, version, has_room_for_the_copy):
     load_old_database(database, version)
     content = database.read_bytes()
     connect = sqlite3.connect
 
     def connect_with_a_full_disk(path):
         connection = connect(path)
-        if path != ':memory:':
+        if path == str(database) or (path != ':memory:' and not has_room_for_the_copy):
             # SQLite raises it to the current size and allows no page more.
             connection.execute('PRAGMA max_page_count = 1;')
         return connection
@@ -507,11 +508,13 @@ def test_an_older_database_stays_as_it_was_if_the_disk_is_full(database, monkeyp
         with pytest.raises(RuntimeError) as caught:
             bring_up_to_date(str(database))
 
-    assert str(caught.value) == (
-        f'Could not update the database from version {version} to {CURRENT_VERSION}: database or disk is full'
+    reason = '' if has_room_for_the_copy else ', because no copy of it can be made before'
+    assert str(caught.value).startswith(
+        f'Could not update the database from version {version} to {CURRENT_VERSION}{reason}: database or disk is full'
     )
     assert classify_failed_run(caught.value) is RunFailureKind.DISK_FULL
     assert database.read_bytes() == content
+    assert list(database.parent.iterdir()) == [database]
 
 
 def test_a_new_database_in_a_missing_folder_says_what_failed(tmp_path):
@@ -750,3 +753,4 @@ def test_two_programs_at_once_update_a_database_without_a_loss(database, tmp_pat
 
     assert load_rows(database) == expected
     assert load_shape(database) == shape_of_a_new_database(tmp_path)
+    assert len(list(tmp_path.glob('moodle_state.*'))) == (1 if version is None else 2), 'one copy and nothing else'

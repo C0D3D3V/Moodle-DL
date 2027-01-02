@@ -212,7 +212,8 @@ def follow(workdir, old, new, **changes):
 
 
 def copies(workdir):
-    return sorted(workdir.glob('moodle_state.before_move*'))
+    "Also an unfinished one"
+    return sorted(path for path in workdir.glob('moodle_state.*') if not path.name.startswith('moodle_state.db'))
 
 
 def rows(path):
@@ -811,8 +812,8 @@ DIES = """
     if moment == 'during the copy':
         os.rename = die
     elif moment == 'before the change':
-        make_copy = moved_database._copy_database
-        moved_database._copy_database = lambda path: (make_copy(path), die())
+        make_copy = moved_database.copy_database
+        moved_database.copy_database = lambda *args: (make_copy(*args), die())
     elif moment == 'during the change':
         class Connection(sqlite3.Connection):
             def commit(self):
@@ -858,7 +859,8 @@ def test_a_run_that_is_killed_changes_everything_or_nothing(workdir, renamed, mo
     assert json.loads((workdir / 'config.json').read_text(encoding='utf-8'))['token']
     follow(workdir, old, new)
     check_that_nothing_is_new(workdir, new)
-    assert all(rows(copy) == before for copy in copies(workdir))
+    [copy] = copies(workdir)
+    assert rows(copy) == before
 
 
 def lock(path):
