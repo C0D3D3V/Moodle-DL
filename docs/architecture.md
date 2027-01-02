@@ -347,10 +347,18 @@ Ctrl+C and the end of the window cancel the task of each file. Before it removes
 (`file_work.py`), because a late thread would empty or replace the old version. A wait of more than a second is logged once.
 Every write of a download that goes on in a thread goes through `file_work.py`.
 
-The process can also end at any moment: the window ends it two seconds after the stop, and a run can be killed or lose its power. So the database always names a
-complete version of a file. The old version has both names, the first and the one with `_old`, until the database knows the second, and the same on the way back.
-On drives without second names it is renamed, and for a moment the database names a path where nothing is. A new version is flushed to the disk before the
-database names it. A saved error message of Moodle is the exception: its entry keeps the first path and is marked until the file has arrived.
+The process can also end at any moment: the window ends it two seconds after the stop, and a run can be killed or lose its power. So the path of the old version
+is stored directly after it got `_old`, and after it got its name back. Only between these two steps the database names a path where nothing is. A new version is
+flushed to the disk before the database names it. Two things can not be promised after a power failure: on macOS a flush does not reach the drive itself, and if the
+files are on another drive than the database, the new name of the old version can arrive later than its entry.
+
+With the path of the old version, its first path is noted until the new version is stored: in `moves_with_outdated_links`, as a move of this path to itself, which
+changes no links (`get_unfinished_replacements()`). A run that finds the note leaves the old version where it is. What lies at the path of the new version
+can be the unfinished file of the ended run or a file of the student. So the new version gets a temporary name (`.moodle-dl-<entry>-<number>`, the same in each run) until
+it is complete. It replaces the other file only if the whole content of that file is the start of the new version. Otherwise the file stays, and the new version gets
+a number. If Moodle does not list the file any more, or has changed it again, nothing can tell, and the unfinished file stays. yt-dlp continues or keeps its own files.
+
+A saved error message of Moodle is the exception: its entry keeps the first path and is marked until the file has arrived.
 
 An activity whose page logs a view counts as opened directly before the first request, so a skip before it does not use up the only try.
 Ctrl+C is different: it ends the process, during a scan after up to three seconds for the answer to a request that logs a view, and the next run sends the news. The numbers of a download change too often for

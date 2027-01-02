@@ -145,6 +145,10 @@ class Task:
         self._created_folders: list[str] = []
 
         self._path_before_rename = ''
+        # Of an old version that an ended run renamed
+        self._first_path = stored_paths.first_paths.get(file.old_file.file_id, '') if file.old_file else ''
+        # By the temporary path of a file
+        self._wanted_paths: dict[str, str] = {}
 
         self._stored_paths = stored_paths
         # Asked before any task runs, because later another file can be at the old path.
@@ -173,13 +177,14 @@ class Task:
     @property
     def moved_file(self) -> MovedFile | None:
         "Set if the task has finished and the file is at another path than before."
+        old_path = self._first_path or self._previous.path_in_links
         if (
-            self._previous.path_in_links in ('', self.file.saved_to)
+            old_path in ('', self.file.saved_to)
             or self.status.state in (TaskState.INIT, TaskState.FAILED)
             or not os.path.isfile(self.file.saved_to)
         ):
             return None
-        return MovedFile(self._previous.path_in_links, self.file.saved_to)
+        return MovedFile(old_path, self.file.saved_to)
 
     def _has_name_from_moodle(self) -> bool:
         "All other files get their name or extension during the download."
@@ -244,9 +249,10 @@ class Task:
         Rename target_path if necessary to a unused filename and touch the target_path
         @return: Path to the touched target file
         """
-        target_path = self._find_unused_path(target_path)
+        target_path = self._take_path_of_unfinished_file(target_path) or self._find_unused_path(target_path)
         PT.touch_file(target_path)
         self._created_files.add(target_path)
+        self._stored_paths.new_paths.add(target_path)
         return target_path
 
     def _find_unused_path(self, wanted_path: str) -> str:
@@ -256,6 +262,41 @@ class Task:
         return PT.get_unused_file_path(
             wanted_path, lambda path: self._stored_paths.is_path_of_other_file(path, old_file)
         )
+
+    def _take_path_of_unfinished_file(self, wanted_path: str) -> str | None:
+        """
+        @return: None if no ended run can have left a file there. Otherwise a temporary path, because only the complete
+            new version can tell whether the file is unfinished. An empty one is replaced at once.
+        """
+        path = PT.get_path_as_saved(wanted_path)
+        number = 0
+        paths = self._stored_paths
+        paths_of_others = {*paths.first_paths.values()} - {self._first_path} | paths.new_paths
+        while self._first_path and (path in paths_of_others or paths.is_stored(path)):
+            number += 1
+            path = PT.get_numbered_path(wanted_path, number)
+        if not self._first_path or not os.path.isfile(path) or os.path.islink(path):
+            return None
+        if os.path.getsize(path) > 0:
+            # The same in each run, so a run that ends here too leaves nothing else.
+            name = f'.moodle-dl-{self.file.old_file.file_id}-{len(self._wanted_paths)}'
+            temporary_path = str(Path(path).with_name(name))
+            self._wanted_paths[temporary_path] = path
+            path = temporary_path
+        PT.remove_file(path)
+        return path
+
+    async def _replace_unfinished_files(self) -> None:
+        "A file is replaced only if its whole content is the start of the new one, so nothing of the student is lost."
+        for path, wanted_path in self._wanted_paths.items():
+            if path not in self._created_files:
+                continue
+            if os.path.lexists(wanted_path) and not await finish_in_thread(_is_start_of, wanted_path, path):
+                wanted_path = self._find_unused_path(wanted_path)
+            os.replace(path, wanted_path)
+            self._created_files ^= {path, wanted_path}
+            if self.file.saved_to == path:
+                self.file.saved_to = wanted_path
 
     def _remove_created_file(self, path: str):
         "Remove a file this task created. Afterwards another task can use the path, so it is no longer ours."
@@ -309,33 +350,23 @@ class Task:
         if self.file.replaces_error_answer:
             self._report_after_failure(DlEvent.OLD_FILE_RENAMED)
 
-    def _rename_old_version(self, new_path: str) -> None:
+    def _rename_old_version(self, new_path: str, first_path: str | None = None) -> None:
         """
-        The process can end at any moment, so the file has both names until the database knows the new one.
+        @param first_path: Is remembered until the new version is stored. None if the file gets it back.
         @raise Exception: The file keeps its name, on disk and in the database
         """
         old_file = self.file.old_file
         path = old_file.saved_to
-        has_both_names = _add_name(path, new_path)
-        if not has_both_names:
-            shutil.move(path, new_path)
+        shutil.move(path, new_path)
         old_file.saved_to = new_path
         try:
             # The repair of a saved error message starts again from its first path.
             if not self.file.replaces_error_answer:
-                self.callback(DlEvent.OLD_FILE_RENAMED, self)
+                self.callback(DlEvent.OLD_FILE_RENAMED, self, first_path=first_path)
         except Exception:
-            if has_both_names:
-                os.remove(new_path)
-            else:
-                shutil.move(new_path, path)
+            shutil.move(new_path, path)
             old_file.saved_to = path
             raise
-        if has_both_names:
-            try:
-                os.remove(path)
-            except OSError as err:
-                logging.warning('[%d] %r is now also %r: %s', self.task_id, path, new_path, err)
 
     def _report_after_failure(self, event: DlEvent) -> None:
         try:
@@ -350,6 +381,10 @@ class Task:
         if self._previous.is_shared or not os.path.isfile(old_path):
             return
 
+        if self._first_path:
+            self._path_before_rename = self._first_path
+            return
+
         logging.debug('[%d] Renaming old file', self.task_id)
 
         new_path = PT.get_unused_path_of_old_version(
@@ -358,10 +393,12 @@ class Task:
             else old_path
         )
 
+        self._path_before_rename = old_path
         try:
-            self._rename_old_version(new_path)
-            self._path_before_rename = old_path
+            self._rename_old_version(new_path, first_path=old_path)
         except Exception as err:
+            if self.file.old_file.saved_to == old_path:
+                self._path_before_rename = ''
             logging.warning('[%d] Failed to rename old file %r to %r: %s', self.task_id, old_path, new_path, err)
 
     class YtLogger:
@@ -492,6 +529,7 @@ class Task:
         rel_pos = final_filename.find(self.destination)
         if rel_pos >= 0:
             final_filename = final_filename[rel_pos:]
+        # real_run() flushes only the last video of a link, and none of an activity that logs a view.
         _flush_to_disk(final_filename)
         self.file.saved_to = final_filename
 
@@ -739,15 +777,17 @@ class Task:
     def _move_from_program(self, result: ProgramResult, name: str, new_paths: dict[str, str]) -> bool:
         path = Path(result.folder) / name
         part = result.parts[name]
-        new_path = PT.get_unused_path_without_added_dot(
-            str(Path(self.destination) / name), is_folder=name in part.folders
-        )
+        wanted_path = str(Path(self.destination) / name)
+        is_folder = name in part.folders
+        temporary_path = None if is_folder else self._take_path_of_unfinished_file(wanted_path)
+        new_path = temporary_path or PT.get_unused_path_without_added_dot(wanted_path, is_folder)
         try:
             os.rename(path, new_path)
         except OSError as err:
             logging.debug('[%d] %r can not be moved: %s', self.task_id, str(path), err)
             return False
         new_paths[name] = new_path
+        self._stored_paths.new_paths.add(new_path)
         # Noted at once, because other tasks can save files in a moved folder while the next part has to wait.
         self._created_files.update(new_path + file.removeprefix(name) for file in part.files)
         self._created_folders.extend(new_path + folder.removeprefix(name) for folder in part.folders)
@@ -979,7 +1019,8 @@ class Task:
                 ) as shortcut:
                     template_vars = {'url': self.file.content_fileurl}
                     if link_type == 'desktop':
-                        template_vars['filename'] = self.file.saved_to[: -(len(link_type) + 1)]
+                        path = self._wanted_paths.get(self.file.saved_to, self.file.saved_to)
+                        template_vars['filename'] = path[: -(len(link_type) + 1)]
                     await finish_in_thread(shortcut.write, LINK_TEMPLATES[link_type] % template_vars)
 
     def set_path(self, ignore_attributes: bool = False, force_file_extension=None):
@@ -1179,6 +1220,7 @@ class Task:
 
             logging.debug('[%d] Download finished', self.task_id)
             await finish_in_thread(_flush_to_disk, self.file.saved_to)
+            await self._replace_unfinished_files()
             self.set_utime()
             self.report_success()
         except FileNotAvailableError as reason:
@@ -1488,19 +1530,11 @@ def _is_same_file(path: str, other_path: str) -> bool:
         return False
 
 
-def _add_name(path: str, new_path: str) -> bool:
-    "@return: False if the file can only be renamed. Not every drive knows files with two names."
-    # Windows refuses it if another program has the file open. Then the first name could not be removed later.
-    os.rename(path, path)
-    # Windows can not remove one name of a write-protected file.
-    if os.path.islink(path) or not os.access(path, os.W_OK):
-        return False
-    try:
-        os.link(path, new_path)
-    except FileExistsError:
-        raise
-    except OSError:
-        return False
+def _is_start_of(path: str, other_path: str) -> bool:
+    with open(path, 'rb') as file, open(other_path, 'rb') as other_file:
+        while piece := file.read(1024 * 1024):
+            if piece != other_file.read(len(piece)):
+                return False
     return True
 
 

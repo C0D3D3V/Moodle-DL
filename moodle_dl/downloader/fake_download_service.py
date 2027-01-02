@@ -47,9 +47,10 @@ class FakeDownloadService:
         logging.info('All files stored in the Database!')
 
     def _save_files(self, course: Course) -> None:
+        unfinished_ids = {entry.file_id for entry, _ in self.database.get_unfinished_replacements()}
         for file in course.files:
-            if file.is_move_to_new_name:
-                # With its old name in the database, the next sync that moves files finds it.
+            if file.is_move_to_new_name or (file.old_file is not None and file.old_file.file_id in unfinished_ids):
+                # The entry stays as it is, so the next sync moves the file, or replaces the unfinished one.
                 continue
 
             if file.moved and os.path.exists(file.old_file.saved_to):
