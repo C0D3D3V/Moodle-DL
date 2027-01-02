@@ -164,7 +164,7 @@ def test_excluded_sections_of_a_wrong_type_do_not_keep_the_dialog_closed(qtbot, 
     options_dialog = CourseOptionsDialog(config, opts, 101, 'Linear Algebra')
     qtbot.addWidget(options_dialog)
 
-    assert options_dialog.sections_hint.text().startswith('The saved sections can not be read.')
+    assert options_dialog.sections_message.text().startswith('The saved sections can not be read.')
 
 
 def test_odd_sections_of_moodle_are_listed_once(dialog):

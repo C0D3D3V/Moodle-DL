@@ -764,12 +764,20 @@
         <translation>Leer lassen, um den Namen aus Moodle zu verwenden.</translation>
     </message>
     <message>
+        <source>Use the name from Moodle</source>
+        <translation>Namen aus Moodle verwenden</translation>
+    </message>
+    <message>
         <source>Create a folder for each section</source>
         <translation>Einen Ordner pro Abschnitt anlegen</translation>
     </message>
     <message>
         <source>Sections</source>
         <translation>Abschnitte</translation>
+    </message>
+    <message>
+        <source>Leave out no section</source>
+        <translation>Keinen Abschnitt auslassen</translation>
     </message>
     <message>
         <source>Load sections</source>
@@ -808,16 +816,16 @@
         <translation>Jeder Scan liest dann auch die Fragen und deine bisherigen Antworten. Moodle-DL lässt Versuche aus, bei denen weniger als zehn Minuten übrig sind, und alle offenen Versuche eines Kurses, der eine Prüfung mit dem Safe Exam Browser hat. Lehrende können die Zeit aber während eines Scans ändern. Ein abgegebener Versuch bleibt abgegeben, und je nach Test kann Moodle ihn auch als nie abgegeben werten.</translation>
     </message>
     <message>
+        <source>The saved name can not be read. Write it again or press the button, then save.</source>
+        <translation>Der gespeicherte Name ist nicht lesbar. Schreib ihn neu oder drücke den Knopf, dann speichere.</translation>
+    </message>
+    <message>
         <source>Save open quiz attempts</source>
         <translation>Offene Testversuche speichern</translation>
     </message>
     <message>
         <source>Moodle-DL saves no quizzes at the moment. For that, tick Quizzes under What to download.</source>
         <translation>Moodle-DL speichert gerade keine Tests. Kreuze dafür unter Welche Inhalte Tests an.</translation>
-    </message>
-    <message>
-        <source>The saved sections can not be read. Load them and untick the ones to leave out.</source>
-        <translation>Die gespeicherten Abschnitte sind nicht lesbar. Lade sie und nimm den Haken bei denen weg, die ausgelassen werden sollen.</translation>
     </message>
     <message>
         <source>Left out now: {}. Load the sections to change that.</source>
@@ -828,12 +836,12 @@
         <translation>Alle Abschnitte werden heruntergeladen. Lade sie, um welche auszulassen.</translation>
     </message>
     <message>
-        <source>The saved name can not be read. Write it again.</source>
-        <translation>Der gespeicherte Name ist nicht lesbar. Schreib ihn neu.</translation>
-    </message>
-    <message>
         <source>The saved choice can not be read. Set the tick as it was.</source>
         <translation>Die gespeicherte Wahl ist nicht lesbar. Setze den Haken wie vorher.</translation>
+    </message>
+    <message>
+        <source>The saved sections can not be read. Load them to leave some out, or press &quot;{answer}&quot;. Then save.</source>
+        <translation>Die gespeicherten Abschnitte sind nicht lesbar. Lade sie, um welche auszulassen, oder drücke &quot;{answer}&quot;. Dann speichere.</translation>
     </message>
     <message>
         <source>The sections are loading...</source>
@@ -2838,6 +2846,10 @@
         <translation>Durch Kommas getrennt.</translation>
     </message>
     <message>
+        <source>Leave out no type</source>
+        <translation>Keinen Typ auslassen</translation>
+    </message>
+    <message>
         <source>Largest file</source>
         <translation>Größte Datei</translation>
     </message>
@@ -2858,12 +2870,20 @@
         <translation>Eine Website pro Zeile. Leer heißt alle.</translation>
     </message>
     <message>
+        <source>Allow all websites</source>
+        <translation>Alle Websites erlauben</translation>
+    </message>
+    <message>
         <source>Never download from</source>
         <translation>Nie herunterladen von</translation>
     </message>
     <message>
         <source>One website per line.</source>
         <translation>Eine Website pro Zeile.</translation>
+    </message>
+    <message>
+        <source>Leave out no website</source>
+        <translation>Keine Website auslassen</translation>
     </message>
     <message>
         <source>Connection and log</source>
@@ -2878,10 +2898,6 @@
         <translation>Zertifikate nicht prüfen</translation>
     </message>
     <message>
-        <source>The saved websites can not be read. Write them again and save.</source>
-        <translation>Die gespeicherten Websites sind nicht lesbar. Schreib sie neu und speichere.</translation>
-    </message>
-    <message>
         <source>The saved folder can not be read. Choose it again and save.</source>
         <translation>Der gespeicherte Ordner ist nicht lesbar. Wähle ihn neu und speichere.</translation>
     </message>
@@ -2892,14 +2908,6 @@
     <message>
         <source>The saved choice can not be read. Set the tick as it was and save, otherwise files get other names.</source>
         <translation>Die gespeicherte Wahl ist nicht lesbar. Setze den Haken wie vorher und speichere, sonst heißen Dateien anders.</translation>
-    </message>
-    <message>
-        <source>The saved file types can not be read. Write them again and save.</source>
-        <translation>Die gespeicherten Dateitypen sind nicht lesbar. Schreib sie neu und speichere.</translation>
-    </message>
-    <message>
-        <source>The saved size can not be read. Enter it again and save.</source>
-        <translation>Die gespeicherte Größe ist nicht lesbar. Gib sie neu ein und speichere.</translation>
     </message>
     <message>
         <source>This line is not a server. Write it like files.uni.example, one per line.</source>
@@ -2936,6 +2944,18 @@
     <message>
         <source>Saving also removes the damaged list of servers without encryption.</source>
         <translation>Beim Speichern wird auch die beschädigte Liste der Server ohne Verschlüsselung entfernt.</translation>
+    </message>
+    <message>
+        <source>The saved websites can not be read. Write them again or press the button, then save.</source>
+        <translation>Die gespeicherten Websites sind nicht lesbar. Schreib sie neu oder drücke den Knopf, dann speichere.</translation>
+    </message>
+    <message>
+        <source>The saved file types can not be read. Write them again or press the button, then save.</source>
+        <translation>Die gespeicherten Dateitypen sind nicht lesbar. Schreib sie neu oder drücke den Knopf, dann speichere.</translation>
+    </message>
+    <message>
+        <source>The saved size can not be read. Enter it again, or 0 for no limit, and save.</source>
+        <translation>Die gespeicherte Größe ist nicht lesbar. Gib sie neu ein, oder 0 für ohne Grenze, und speichere.</translation>
     </message>
     <message>
         <source>The saved list is damaged, so no server is allowed. Write the servers into the field again and save. Saving the empty field removes the list.</source>
@@ -3402,6 +3422,13 @@
     <message>
         <source>{n} files are at servers without encryption: {servers}. To load them, Moodle-DL would have to send the key to your account there, and others in the same network could read it.</source>
         <translation>{n} Dateien liegen auf Servern ohne Verschlüsselung: {servers}. Um sie zu laden, müsste Moodle-DL den Schlüssel zu deinem Konto dorthin senden, und andere im selben Netz könnten ihn mitlesen.</translation>
+    </message>
+</context>
+<context>
+    <name>UnreadableField</name>
+    <message>
+        <source>Chosen: &quot;{answer}&quot;. This counts once you save.</source>
+        <translation>Gewählt: &quot;{answer}&quot;. Das gilt, sobald du speicherst.</translation>
     </message>
 </context>
 <context>

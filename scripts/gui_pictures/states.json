@@ -144,6 +144,7 @@
     "settings-switched-off": "Options are off after a damaged file",
     "settings-unreadable": "Folders that can not be read",
     "settings-unreadable-filters": "Filters that can not be read",
+    "settings-unreadable-chosen": "An empty answer for a filter that can not be read",
     "settings-flags": "Started with a flag"
   },
   "notifications": {
@@ -160,6 +161,7 @@
   "dialogs": {
     "course-options": "Options of a course",
     "course-options-unreadable": "Options of a course that can not be read",
+    "course-options-unreadable-chosen": "No section is left out, in place of options that can not be read",
     "add-public-course": "Add a public course",
     "add-public-course-searching": "Moodle is searching",
     "add-public-course-none": "No public course found",

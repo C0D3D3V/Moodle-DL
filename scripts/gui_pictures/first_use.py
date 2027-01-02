@@ -13,7 +13,7 @@ from sqlite3 import DatabaseError
 
 from PySide6.QtCore import QCoreApplication, QEvent, QPoint, QSettings, Qt
 from PySide6.QtGui import QColor, QFont, QFontDatabase, QPalette
-from PySide6.QtWidgets import QApplication, QCheckBox, QDialog, QWidget
+from PySide6.QtWidgets import QApplication, QCheckBox, QDialog, QPushButton, QWidget
 
 from gui_pictures import LARGE_FONT, PAGE_SIZES, SIZE_OF_DIALOGS, demo_site
 from gui_pictures.camera import SECONDS_FOR_A_STEP, Camera, GuideCamera, PageCamera
@@ -416,11 +416,16 @@ class _FirstUse:
             dialog.findChild(QCheckBox, 'section_218404').setChecked(False)
 
         self.camera.take_dialog(self._find('course_options_2184').click, 'course-options', leave_out_a_section)
-        if self.camera.wants('course-options-unreadable'):
+        if self.camera.wants('course-options-unreadable') or self.camera.wants('course-options-unreadable-chosen'):
             config = self.window.config
             before = config.get_property_or('options_of_courses', {})
             config.set_property('options_of_courses', {**before, '2184': [5]})
             self.camera.take_dialog(self._find('course_options_2184').click, 'course-options-unreadable')
+            self.camera.take_dialog(
+                self._find('course_options_2184').click,
+                'course-options-unreadable-chosen',
+                lambda dialog: dialog.findChild(QPushButton, 'leave_empty_excluded_sections').click(),
+            )
             config.set_property('options_of_courses', before)
 
     def _look_at_public_courses(self) -> None:
@@ -831,7 +836,8 @@ class _FirstUse:
                 UnreadableSettingError(tuple(keys), tuple(WrongValue(key, CONFIG[key].kind.expected) for key in keys))
             )
             self.camera.take(self.window, name)
-        if self.camera.wants('settings-unreadable') or self.camera.wants('settings-unreadable-filters'):
+        pictures = ('settings-unreadable', 'settings-unreadable-filters', 'settings-unreadable-chosen')
+        if any(map(self.camera.wants, pictures)):
             config = self.window.config
             before = config.get_properties(wrong)
             with config.in_one_write():
@@ -844,6 +850,12 @@ class _FirstUse:
             ):
                 show = functools.partial(self.window.settings_page.show_setting, key)
                 self.camera.take(self.window, name, scroll=show)
+            self._find('leave_empty_exclude_file_extensions').click()
+            self.camera.take(
+                self.window,
+                'settings-unreadable-chosen',
+                scroll=functools.partial(self.window.settings_page.show_setting, 'exclude_file_extensions'),
+            )
             with config.in_one_write():
                 for key in wrong:
                     config.remove_property(key)

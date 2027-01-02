@@ -37,6 +37,7 @@ from moodle_dl.gui.widgets.message import Message
 from moodle_dl.gui.widgets.page_scroll import PageScroll
 from moodle_dl.gui.widgets.save_bar import SAVE_KEY, SaveBar
 from moodle_dl.gui.widgets.switched_off_message import SwitchedOffMessage
+from moodle_dl.gui.widgets.unreadable_fields import describe_by_message, offer_to_leave_empty
 from moodle_dl.gui.widgets.updates_section import UpdatesSection
 from moodle_dl.logging_setup import set_log_verbosity
 from moodle_dl.run_options import (
@@ -189,8 +190,7 @@ class SettingsPage(QWidget):
         "@param focused: What the user needs to set the value again"
         message = Message()
         message.setObjectName(f'unreadable_{key}')
-        help_text = focused.accessibleDescription()
-        message.text_changed.connect(lambda text: focused.setAccessibleDescription(f'{help_text} {text}'.strip()))
+        describe_by_message(focused, message)
         layout.addWidget(message)
         self._messages_about_unreadable[key] = message
         return layout
@@ -260,6 +260,7 @@ class SettingsPage(QWidget):
                         self.tr('Leave out these file types'),
                         self.exclude_extensions_input,
                         self.tr('Separated by commas.'),
+                        self.tr('Leave out no type'),
                     ),
                     self._field_with_message(
                         'max_file_size', self.tr('Largest file'), self.spin_max_file_size, self.tr('0 means no limit.')
@@ -269,8 +270,16 @@ class SettingsPage(QWidget):
         )
         return section
 
-    def _field_with_message(self, key: str, label: str, widget: QWidget, help_text: str) -> QVBoxLayout:
-        return self._with_message(field(key, label, widget, help_text), widget, key)
+    def _field_with_message(
+        self, key: str, label: str, widget: QWidget, help_text: str, empty_answer: str = ''
+    ) -> QVBoxLayout:
+        "@param empty_answer: What an empty field means, if that is an answer"
+        layout = self._with_message(field(key, label, widget, help_text), widget, key)
+        if empty_answer:
+            answer_btn = offer_to_leave_empty(self._messages_about_unreadable[key], key, empty_answer, widget)
+            # The text of an empty field does not change, so "Settings saved." would stay.
+            answer_btn.clicked.connect(lambda: self.save_bar.message.clear())
+        return layout
 
     def _build_websites(self) -> Section:
         section = Section(self.tr('Websites'), 'globe')
@@ -284,12 +293,14 @@ class SettingsPage(QWidget):
                         self.tr('Download only from'),
                         self.domain_whitelist_input,
                         self.tr('One website per line. Empty means all.'),
+                        self.tr('Allow all websites'),
                     ),
                     self._field_with_message(
                         'download_domains_blacklist',
                         self.tr('Never download from'),
                         self.domain_blacklist_input,
                         self.tr('One website per line.'),
+                        self.tr('Leave out no website'),
                     ),
                 ]
             )
@@ -424,7 +435,7 @@ class SettingsPage(QWidget):
         self.spin_max_file_size.setValue(_NO_SIZE if size is None else size)
 
     def _show_what_is_unreadable(self) -> None:
-        websites = self.tr('The saved websites can not be read. Write them again and save.')
+        websites = self.tr('The saved websites can not be read. Write them again or press the button, then save.')
         texts = {
             'download_path': self.tr('The saved folder can not be read. Choose it again and save.'),
             'misc_files_path': self.tr(
@@ -434,8 +445,10 @@ class SettingsPage(QWidget):
             'restricted_filenames': self.tr(
                 'The saved choice can not be read. Set the tick as it was and save, otherwise files get other names.'
             ),
-            'exclude_file_extensions': self.tr('The saved file types can not be read. Write them again and save.'),
-            'max_file_size': self.tr('The saved size can not be read. Enter it again and save.'),
+            'exclude_file_extensions': self.tr(
+                'The saved file types can not be read. Write them again or press the button, then save.'
+            ),
+            'max_file_size': self.tr('The saved size can not be read. Enter it again, or 0 for no limit, and save.'),
             'download_domains_whitelist': websites,
             'download_domains_blacklist': websites,
         }

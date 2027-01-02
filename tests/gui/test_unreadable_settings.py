@@ -7,9 +7,10 @@ import pytest
 pytest.importorskip('PySide6')
 
 from PySide6.QtCore import Qt  # noqa: E402
-from PySide6.QtWidgets import QApplication, QDialog, QLineEdit  # noqa: E402
+from PySide6.QtWidgets import QApplication, QDialog, QLineEdit, QPushButton  # noqa: E402
 
 from moodle_dl.config_schema import COURSE_OPTIONS  # noqa: E402
+from moodle_dl.gui import workers as workers_module  # noqa: E402
 from moodle_dl.gui.dialogs.course_options_dialog import CourseOptionsDialog  # noqa: E402
 from moodle_dl.gui.pages import download_page as download_page_module  # noqa: E402
 from moodle_dl.gui.pages.download_page import Phase  # noqa: E402
@@ -130,6 +131,72 @@ def test_a_save_leaves_each_unreadable_field_that_nobody_has_changed(window, wor
     assert all(message.isVisibleTo(page) for message in page._messages_about_unreadable.values())
 
 
+WITH_EMPTY_ANSWER = ['exclude_file_extensions', 'download_domains_whitelist', 'download_domains_blacklist']
+
+
+def empty_answer_button(window, key: str) -> QPushButton:
+    return window.findChild(QPushButton, f'leave_empty_{key}')
+
+
+@pytest.fixture
+def settings(window, workdir):
+    write_by_hand(workdir, **UNREADABLE)
+    window.config.load()
+    return open_settings(window)
+
+
+@pytest.mark.parametrize('key', WITH_EMPTY_ANSWER)
+def test_one_press_chooses_the_empty_answer(settings, workdir, key):
+    message, answer_btn = settings._messages_about_unreadable[key], empty_answer_button(settings, key)
+    settings.save_bar.message.show_text('Settings saved.', 'success')
+    settings.show_setting(key)
+
+    answer_btn.click()
+
+    assert message.text() == f'Chosen: "{answer_btn.text()}". This counts once you save.'
+    assert message.text() in QApplication.focusWidget().accessibleDescription()
+    assert not answer_btn.isVisible()
+    assert settings.save_bar.message.isHidden()
+    assert settings.has_unsaved_changes()
+    settings.save_btn.click()
+    assert saved(workdir)[key] == []
+    assert message.isHidden()
+    assert {other: saved(workdir)[other] for other in UNREADABLE if other != key} == {
+        other: value for other, value in UNREADABLE.items() if other != key
+    }
+
+
+@pytest.mark.parametrize('key', WITH_EMPTY_ANSWER)
+def test_what_is_typed_after_the_press_counts(settings, qtbot, workdir, key):
+    empty_answer_button(settings, key).click()
+
+    qtbot.keyClicks(QApplication.focusWidget(), 'x')
+
+    assert settings._messages_about_unreadable[key].isHidden()
+    settings.save_btn.click()
+    assert saved(workdir)[key] == ['x']
+
+
+def test_a_discarded_empty_answer_is_offered_again(settings, workdir):
+    empty_answer_button(settings, 'exclude_file_extensions').click()
+
+    settings.discard_changes()
+
+    assert empty_answer_button(settings, 'exclude_file_extensions').isVisible()
+    assert not settings.has_unsaved_changes()
+    settings.save_btn.click()
+    assert saved(workdir)['exclude_file_extensions'] == UNREADABLE['exclude_file_extensions']
+
+
+def test_zero_is_an_answer_for_the_largest_file(settings, qtbot, workdir):
+    settings.spin_max_file_size.setFocus()
+    qtbot.keyClicks(settings.spin_max_file_size, '0')
+
+    settings.save_btn.click()
+
+    assert saved(workdir)['max_file_size'] == 0
+
+
 def test_unreadable_fields_are_empty(window, workdir):
     write_by_hand(workdir, **UNREADABLE)
     window.config.load()
@@ -193,6 +260,37 @@ def test_a_scan_after_a_correction_by_hand_works(window, qtbot, workdir):
     page = scan(window, qtbot, Phase.PREVIEW)
 
     assert page.panel.headline.text() == '2 files to download'
+
+
+def test_a_setting_damaged_after_the_scan_leads_to_its_field(window, qtbot, workdir):
+    page = scan(window, qtbot, Phase.PREVIEW)
+    write_by_hand(workdir, max_file_size='big')
+
+    page.start_btn.click()
+
+    qtbot.waitUntil(lambda: page.panel.headline.text() == 'The scan did not work', timeout=WAIT_MS)
+    assert '"Largest file"' in page.stats_label.text()
+    assert page.open_settings_btn.isVisible()
+
+
+def test_a_setting_damaged_while_the_download_starts_is_named(window, qtbot, workdir, fake_moodle, monkeypatch):
+    page = scan(window, qtbot, Phase.PREVIEW)
+    real_download = workers_module.download
+
+    async def download_with_a_damaged_setting(session, plan, control):
+        write_by_hand(workdir, max_file_size='big')
+        session.config.load()
+        return await real_download(session, plan, control)
+
+    monkeypatch.setattr(workers_module, 'download', download_with_a_damaged_setting)
+    fake_moodle.calls.clear()
+
+    page.start_btn.click()
+
+    qtbot.waitUntil(lambda: page.panel.headline.text() == 'The download stopped with an error', timeout=WAIT_MS)
+    assert 'max_file_size in config.json must be' in page.stats_label.text()
+    assert page.scan_btn.isVisible()
+    assert fake_moodle.calls == []
 
 
 def test_missing_files_do_not_look_into_a_database_in_another_folder(window, qtbot, workdir):
@@ -311,11 +409,84 @@ def test_options_that_are_no_object_stay_until_something_is_set(course_dialog, q
     dialog = course_dialog(['12'])
     assert dialog.name_message.isVisible()
     assert dialog.create_dir_message.isVisible()
-    assert 'can not be read' in dialog.sections_hint.text()
+    assert dialog.sections_message.isVisible()
 
     dialog.save_btn.click()
 
     assert saved(workdir)['options_of_courses'] == {'303': ['12']}
+
+
+SECTIONS = [{'id': 5, 'name': 'Week 1'}, {'id': 13, 'name': 'Week 2'}]
+
+
+def test_one_press_takes_the_name_from_moodle(course_dialog, workdir):
+    dialog = course_dialog({'overwrite_name_with': ['Mine'], 'excluded_sections': [13]})
+
+    empty_answer_button(dialog, 'overwrite_name_with').click()
+
+    assert dialog.focusWidget() is dialog.custom_name_input
+    dialog.save_btn.click()
+    options = saved(workdir)['options_of_courses']['303']
+    assert (options['overwrite_name_with'], options['excluded_sections']) == (None, [13])
+
+
+@pytest.mark.parametrize('loads', ['never', 'before', 'after'])
+def test_one_press_leaves_out_no_section(course_dialog, workdir, loads):
+    dialog = course_dialog({'excluded_sections': [5, 'x']})
+    if loads == 'before':
+        dialog._on_sections_fetched(SECTIONS)
+
+    empty_answer_button(dialog, 'excluded_sections').click()
+    if loads == 'after':
+        dialog._on_sections_fetched(SECTIONS)
+
+    assert all(checkbox.isChecked() for checkbox in dialog._section_checkboxes.values())
+    assert dialog.focusWidget() is dialog.load_sections_btn
+    shot(dialog, f'no_section_left_out_{loads}_loaded')
+    dialog.save_btn.click()
+    assert saved(workdir)['options_of_courses']['303']['excluded_sections'] == []
+
+
+@pytest.mark.parametrize('loads_before', [True, False])
+def test_a_section_unticked_after_the_press_is_left_out(course_dialog, workdir, loads_before):
+    dialog = course_dialog({'excluded_sections': [5, 'x']})
+    if loads_before:
+        dialog._on_sections_fetched(SECTIONS)
+    empty_answer_button(dialog, 'excluded_sections').click()
+    if not loads_before:
+        dialog._on_sections_fetched(SECTIONS)
+
+    dialog._section_checkboxes[13].click()
+
+    assert dialog.sections_message.isHidden()
+    dialog.save_btn.click()
+    assert saved(workdir)['options_of_courses']['303']['excluded_sections'] == [13]
+
+
+@pytest.mark.parametrize(
+    ('options', 'focused'),
+    [
+        (ALL_WRONG, 'overwrite_name_with'),
+        ({'create_directory_structure': 'perhaps', 'excluded_sections': 'x'}, 'create_directory_structure'),
+        ({'excluded_sections': 'x'}, 'load_sections'),
+    ],
+)
+def test_the_first_option_with_a_problem_has_the_focus_and_is_in_sight(
+    course_dialog, qtbot, german, large_font, options, focused
+):
+    dialog = course_dialog(options)
+    dialog.resize(dialog.minimumSize())
+
+    control = dialog.focusWidget()
+
+    assert control.objectName() == focused
+    message = {
+        'overwrite_name_with': dialog.name_message,
+        'create_directory_structure': dialog.create_dir_message,
+        'load_sections': dialog.sections_message,
+    }[focused]
+    assert message.text() in control.accessibleDescription()
+    qtbot.waitUntil(lambda: not control.visibleRegion().isEmpty(), timeout=WAIT_MS)
 
 
 def test_settings_follow_permissions_that_another_program_has_withdrawn(window, qtbot, workdir):

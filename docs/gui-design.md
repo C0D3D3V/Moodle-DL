@@ -123,7 +123,7 @@ details go into `details`, which scroll. If the program holds something back and
 | You need | Use | Not for |
 |---|---|---|
 | a label, a sentence of help and a control | `field()`, the label stands above | check boxes |
-| a check box or radio button with its consequence | `option()`, details as `more` | a choice from a long list: `QComboBox` in a `field()` |
+| a check box or radio button with its consequence | `option()`, details as `more`. If nobody knows the answer, `set_answer()` half ticks it, and `answer_of()` gives None | a choice from a long list: `QComboBox` in a `field()` |
 | radio buttons that belong together | `ChoiceGroup`, and `FlowRow` if they stand beside each other | |
 | an explanation for a heading | `LabelWithInfo` | a single option |
 | several lines of text, one entry per line | `lines_field()` with an example inside | |
@@ -270,7 +270,7 @@ One page to scroll, with groups in the order in which students need them: Langua
 - "Dangerous:" stands at the start of the visible sentence of the option.
 - What a student pastes into "Servers without encryption" is accepted if its meaning is clear, and the field shows the result after saving. A wrong line saves nothing, is
   named in the message of the `SaveBar`, and its field gets the focus. A new field does the same. Those for websites and file types are not checked yet.
-  A saved value that can not be read is an empty field (a half ticked box) with one line below it. A save never writes it before the user has set the field.
+  A saved value that can not be read is an empty field (a half ticked box) with a message, which has a button if empty is an answer. A save writes only what the user has set.
 - A permission is taken back where the settings show it, without a question. What a command line option sets for this session is named at the top and is not saved.
 - Nothing is installed without a click. The hint about an update is an entry in the navigation, which covers nothing and stays away for four weeks after "Remind me in 4
   weeks". Only a failed video offers the update on the page Download, because that is when it helps.
