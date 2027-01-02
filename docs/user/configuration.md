@@ -87,8 +87,9 @@ downloads it. This also holds for posts of forums and calendar events, which Moo
 
 ## Example
 
-A `config.json` can look like this. An option that is missing has its default. Write each backslash twice. Comments are not
-allowed, and there is no comma after the last entry of a list or of an object. Each of these mistakes makes the whole file unreadable.
+A `config.json` can look like this. An option that is missing has its default. Write each backslash twice. With a single
+one, the whole file is unreadable, or Moodle-DL uses a wrong folder without a message. Comments are not allowed, and there is no comma after the
+last entry of a list or of an object. A comment or such a comma makes the whole file unreadable.
 
 ```json
 {

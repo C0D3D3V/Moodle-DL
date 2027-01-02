@@ -662,12 +662,15 @@ class ConfigHelper:
         return self.get_download_quizzes() is True and is_wanted
 
     def get_options_of_courses(self) -> dict:
-        # return a stored dictionary of options for courses
+        # return a copy of the options of all courses, by the id of the course
         options_of_courses = self.get_option('options_of_courses')
         if not isinstance(options_of_courses, dict):
             self._report_once('options_of_courses in config.json must be an object. It is ignored.')
             return {}
-        return options_of_courses
+        return {
+            course_id: dict(options) if isinstance(options, dict) else options
+            for course_id, options in options_of_courses.items()
+        }
 
     def get_options_of_course(self, course_id: int) -> dict:
         # return a copy of the options of one course, empty if the course has none
@@ -825,12 +828,12 @@ class ConfigHelper:
         return always_skip_files
 
     def get_notification_config(self, channel: str) -> dict:
-        # return the settings of a notification channel, empty if the channel is not configured
+        # return a copy of the settings of a notification channel, empty if the channel is not configured
         channel_config = self.get_property_or(channel) or {}
         if not isinstance(channel_config, dict):
             self._report_once(f'{channel} in config.json must be an object. It is ignored.')
             return {}
-        return channel_config
+        return dict(channel_config)
 
     def get_saved_notification_config(self, channel: str) -> dict:
         # return the settings of a channel, also if it is paused
@@ -845,11 +848,12 @@ class ConfigHelper:
                 self.set_property(channel, {**self.get_notification_config(channel), **settings})
 
     def get_paused_notification_config(self, channel: str) -> dict:
-        # return the settings of a paused channel, empty if it is not paused. A channel that is also set up is on.
+        # return a copy of the settings of a paused channel, empty if it is not paused
+        # A channel that is also set up is on.
         if self.get_notification_config(channel):
             return {}
         paused = self._paused_channels().get(channel)
-        return paused if isinstance(paused, dict) else {}
+        return dict(paused) if isinstance(paused, dict) else {}
 
     def pause_notifications(self, channel: str):
         # Its settings move to a place where no service looks for them, so older versions send nothing there either.

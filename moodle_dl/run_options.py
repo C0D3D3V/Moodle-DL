@@ -17,7 +17,9 @@ FLAG_FOR_UNENCRYPTED_SERVERS = '--send-token-unencrypted-to'
 
 # Moodle servers are shared, so saved values stay within the range the GUI offers.
 SAVED_OPTION_LIMITS: dict[str, int] = {
-    option.key: option.kind.limit for option in RUN_OPTIONS if isinstance(option.kind, WholeNumber)
+    option.key: option.kind.limit
+    for option in RUN_OPTIONS
+    if isinstance(option.kind, WholeNumber) and option.kind.limit is not None
 }
 
 

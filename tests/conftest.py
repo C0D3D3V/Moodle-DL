@@ -64,7 +64,7 @@ def unknown_config_keys():
     "The keys that the program used and config_schema.py lacks. A test that expects some clears the list."
     unknown_keys.clear()
     yield unknown_keys
-    assert unknown_keys == [], 'These keys are missing in config_schema.py'
+    assert sorted(set(unknown_keys)) == [], 'These keys are missing in config_schema.py'
 
 
 @pytest.fixture(autouse=True)

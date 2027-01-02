@@ -53,6 +53,7 @@ def test_flat_keys_of_disabled_channels_configure_nothing(load_config, unknown_c
     assert config.get_notification_config('telegram') == {}
     assert config.get_notification_config('discord') == {}
     assert config.get_property_or('telegram_token') is None
+    assert unknown_config_keys == ['telegram_token']
     unknown_config_keys.clear()
 
 
@@ -76,6 +77,7 @@ def test_incomplete_or_malformed_flat_keys_are_kept_and_reported(load_config, ca
     assert config.get_property('telegram_token') == '1:fake'
     assert config.get_property('discord_webhook_urls') == 'https://discord.invalid/a'
     assert config.get_notification_config('telegram') == {}
+    assert unknown_config_keys == ['telegram_token', 'discord_webhook_urls']
     unknown_config_keys.clear()
 
 

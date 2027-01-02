@@ -28,7 +28,7 @@ END = '<!-- The reference ends here. -->'
 
 def write_reference() -> Iterator[str]:
     "@return: The blocks of the reference in Markdown"
-    described: set[int] = set()
+    described: dict[int, tuple[str, ...]] = {}
     for group in GROUPS:
         yield f'### {group.title}'
         if group.intro:
@@ -37,16 +37,19 @@ def write_reference() -> Iterator[str]:
 
 
 def _describe_with_inner_options(
-    options: tuple[Option, ...], described: set[int], path: tuple[str, ...] = ()
+    options: tuple[Option, ...], described: dict[int, tuple[str, ...]], path: tuple[str, ...] = ()
 ) -> Iterator[str]:
+    "@param described: The path of the object whose options were described, by the id of each option"
     yield from _describe(options)
-    described.update(map(id, options))
+    described.update((id(option), path) for option in options)
     for option in options:
         inner = _inner_options(option.kind)
-        # A paused channel has the same options as an active one.
-        if all(id(inner_option) in described for inner_option in inner):
-            continue
         inner_path = (*path, option.key)
+        if all(id(inner_option) in described for inner_option in inner):
+            # Empty for paused channels, which have the options of the whole file. Their text says it.
+            if inner and (first_path := described[id(inner[0])]):
+                yield f'`{".".join(inner_path)}` has the same options as `{".".join(first_path)}`.'
+            continue
         place = 'in each entry of' if isinstance(option.kind, (ListOf, MapOf)) else 'in'
         yield f'#### Options {place} `{".".join(inner_path)}`'
         yield from _describe_with_inner_options(inner, described, inner_path)

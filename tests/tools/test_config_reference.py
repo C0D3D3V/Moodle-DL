@@ -89,6 +89,17 @@ def test_options_inside_of_lists_and_choices_stand_in_the_reference(monkeypatch)
     assert '| `max_size` | a whole number above 0 |  | In bytes. |' in blocks[7]
 
 
+def test_the_same_options_at_a_second_place_name_the_first_one(monkeypatch):
+    rules = Option('rules', ListOf(Fields((Option('action', Text(), 'What happens.'),))), 'Rules.')
+    courses = OptionGroup('Courses', (Option('courses', MapOf(Fields((rules,))), 'Each course.'),))
+    monkeypatch.setattr(config_reference, 'GROUPS', (courses, OptionGroup('Content', (rules,))))
+
+    blocks = list(config_reference.write_reference())
+
+    assert blocks[-1] == '`rules` has the same options as `courses.rules`.'
+    assert sum('| `action` |' in block for block in blocks) == 1
+
+
 def test_no_cell_of_a_table_breaks_it():
     rows = [line for block in config_reference.write_reference() for line in block.splitlines() if line.startswith('|')]
 
@@ -104,12 +115,13 @@ def test_the_example_in_the_guide_is_valid():
 
 
 def test_the_links_of_the_reference_lead_somewhere():
-    guide = config_reference.GUIDE.read_text(encoding='utf-8')
-    anchors = {
-        re.sub(r'[^\w -]', '', title).strip().lower().replace(' ', '-')
-        for title in re.findall(r'^#+ (.+)$', guide, re.M)
-    }
-
     for target in re.findall(r'\]\(([^)]+)\)', '\n'.join(config_reference.write_reference())):
         file_name, _, anchor = target.partition('#')
-        assert anchor in anchors if not file_name else (config_reference.GUIDE.parent / file_name).is_file(), target
+        page = config_reference.GUIDE.parent / file_name if file_name else config_reference.GUIDE
+        assert page.is_file(), target
+        assert not anchor or anchor in find_anchors(page), target
+
+
+def find_anchors(page) -> set[str]:
+    titles = re.findall(r'^#+ (.+)$', page.read_text(encoding='utf-8'), re.M)
+    return {re.sub(r'[^\w -]', '', title).strip().lower().replace(' ', '-') for title in titles}

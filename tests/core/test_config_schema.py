@@ -87,6 +87,8 @@ def test_each_key_in_the_source_is_in_the_schema():
     [
         (lambda config: config.get_property_or('download_bokks'), ['download_bokks']),
         (lambda config: config.get_properties(('token', 'tokn')), ['tokn']),
+        (lambda config: config.get_options_of_course(course_id=5).pop('exluded', None), ['a course: exluded']),
+        (lambda config: config.get_notification_config('ntfy').setdefault('sever', ''), ['ntfy: sever']),
         (lambda config: config.set_property('download_bokks', True), ['download_bokks']),
         (lambda config: config.get_options_of_course(5).get('exluded'), ['a course: exluded']),
         (lambda config: config.get_options_of_courses()['5'].get('exluded'), ['a course: exluded']),
@@ -102,6 +104,40 @@ def test_the_tests_note_each_key_that_the_schema_lacks(load_config, unknown_conf
     found = list(unknown_config_keys)
     unknown_config_keys.clear()
     assert found == noted
+
+
+def test_the_watched_accessors_work_as_in_the_program(load_config):
+    config = load_config(token='t', options_of_courses={'5': {'excluded_sections': [1]}})
+
+    config.update_options_of_course(course_id=5, changes={'excluded_sections': [2]})
+
+    assert config.get_properties(key for key in ('token',)) == {'token': 't'}
+    assert config.get_options_of_course(course_id=5) == {'excluded_sections': [2]}
+
+
+@pytest.mark.parametrize(
+    ('getter', 'argument', 'key'),
+    [
+        ('get_notification_config', ['ntfy'], 'topic'),
+        ('get_paused_notification_config', ['telegram'], 'token'),
+        ('get_options_of_courses', [], '5'),
+    ],
+)
+def test_nobody_changes_the_config_by_changing_what_a_getter_gave(load_config, getter, argument, key):
+    settings = {
+        'ntfy': {'topic': 'a topic'},
+        'paused_notifications': {'telegram': {'token': '1:fake'}},
+        'options_of_courses': {'5': {'excluded_sections': [1]}},
+    }
+    config = load_config(**settings)
+    # The watch of the tests gives copies itself, so this asks the getter of the program.
+    given = getattr(ConfigHelper, getter).__wrapped__(config, *argument)
+
+    if isinstance(given[key], dict):
+        given[key].clear()
+    del given[key]
+
+    assert config.get_properties(settings) == settings
 
 
 def test_each_key_of_the_schema_is_used():

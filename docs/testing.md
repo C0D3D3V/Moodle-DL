@@ -179,7 +179,8 @@ Fixtures (`tests/conftest.py`): `fake_moodle`, `workdir` (a fresh `--path`), `co
 `ConfigHelper` and opts), and the helpers `make_opts()` and `write_config()`.
 
 Each test fails if the program asks for or saves a key of `config.json` that `config_schema.py` lacks, also a key of a course or a channel
-(`tests/known_config_keys.py`). A test that needs invented keys clears the fixture `unknown_config_keys` at its end.
+(`tests/known_config_keys.py`). A test that needs invented keys compares them with the fixture `unknown_config_keys` and clears it. Not seen are keys
+inside an object that is given to `set_property()`, and programs that a test starts as a process of their own.
 
 ### Adding a scenario from a real site
 

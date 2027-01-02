@@ -38,6 +38,14 @@ class _WatchedSettings(dict):
         _note_unknown([key], self._known, self._place)
         return super().get(key, default)
 
+    def pop(self, key, *default):
+        _note_unknown([key], self._known, self._place)
+        return super().pop(key, *default)
+
+    def setdefault(self, key, default=None):
+        _note_unknown([key], self._known, self._place)
+        return super().setdefault(key, default)
+
 
 def _watch_course(options: Any) -> Any:
     return _WatchedSettings(options, COURSE_OPTIONS, 'a course: ') if isinstance(options, dict) else options
@@ -64,10 +72,7 @@ def watch_config_keys() -> None:
     def note_key(key, *_args, **_kwargs):
         _note_unknown([key], CONFIG)
 
-    def note_keys(keys, *_args):
-        _note_unknown(keys, CONFIG)
-
-    def note_course_options(_course_id, changes, removed_keys=()):
+    def note_course_options(course_id, changes, removed_keys=()):
         _note_unknown([*changes, *removed_keys], COURSE_OPTIONS, 'a course: ')
 
     def note_channel_options(channel, settings):
@@ -76,6 +81,14 @@ def watch_config_keys() -> None:
     def watch_channel(settings, channel):
         return _WatchedSettings(settings, CHANNELS[channel], f'{channel}: ')
 
+    get_properties = ConfigHelper.get_properties
+
+    def note_and_get_properties(config, keys):
+        keys = tuple(keys)
+        _note_unknown(keys, CONFIG)
+        return get_properties(config, keys)
+
+    ConfigHelper.get_properties = note_and_get_properties
     change = ConfigHelper._change
 
     # set_property(), remove_property() and all other changes go through it. The program looks for secrets in everything
@@ -88,12 +101,11 @@ def watch_config_keys() -> None:
     for name, before in {
         'get_property': note_key,
         'get_property_or': note_key,
-        'get_properties': note_keys,
         'update_options_of_course': note_course_options,
         'update_notification_config': note_channel_options,
     }.items():
         _wrap(name, before=before)
-    _wrap('get_options_of_course', after=lambda options, _course_id: _watch_course(options))
+    _wrap('get_options_of_course', after=lambda options, course_id: _watch_course(options))
     _wrap(
         'get_options_of_courses',
         after=lambda courses: {course_id: _watch_course(options) for course_id, options in courses.items()},
