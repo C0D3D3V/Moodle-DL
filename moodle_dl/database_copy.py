@@ -20,9 +20,12 @@ def copy_before_change(connection: sqlite3.Connection, db_file: str, reason: str
     A new copy goes again if the change has failed for sure, so that not each try leaves one more. Else it stays, and
     the next try finds the same content and uses it.
     @param reason: Becomes a part of the name of the copy. A number follows if the name is taken.
-    @raise sqlite3.Error: Nothing was changed. An OSError is only raised if no copy can be made.
+    @raise sqlite3.Error: Nothing was changed, except perhaps after an I/O error in the commit.
+    @raise OSError: No copy can be made, and nothing was changed.
     """
     copy, is_new = _save_copy(Path(db_file), reason)
+    # Not after the change, because Ctrl+C can end the program before that.
+    logging.info('A copy of the database is in %s', copy)
     try:
         yield copy
     except BaseException:
@@ -48,7 +51,7 @@ def _save_copy(path: Path, reason: str) -> tuple[Path, bool]:
         copy, number = path.with_name(f'{name}{path.suffix}'), 1
         while os.path.lexists(copy):
             if _is_same_copy(unfinished, copy, path):
-                unfinished.unlink()
+                _remove_if_possible(unfinished)
                 return copy, False
             number += 1
             copy = path.with_name(f'{name}_{number}{path.suffix}')
@@ -92,6 +95,6 @@ def _is_same_copy(file: Path, copy: Path, database: Path) -> bool:
 
 
 def _remove_if_possible(file: Path) -> None:
-    "After an error that is more important. On Windows another program can have the file open."
+    "A file that stays does no harm. On Windows another program can have it open."
     with contextlib.suppress(OSError):
         file.unlink(missing_ok=True)

@@ -22,7 +22,7 @@ def change_address(db_file: str, change: AddressChange) -> Path | None:
     All entries or none, also if the program is killed. The caller holds the lock of the run. The hash of a text stays,
     because the text itself is not stored. FormerAddresses compares it.
     @return: The copy of the database before, None if there was nothing to change
-    @raise sqlite3.Error: Nothing was changed. The same for an OSError.
+    @raise sqlite3.Error: Nothing was changed, see copy_before_change(). The same for an OSError.
     """
     if find_entry_of(db_file, change.old) is None:
         # The last run can have ended right after its change. What is left are links to somebody else.

@@ -38,7 +38,8 @@ def bring_up_to_date(db_file: str) -> None:
     """
     Creates the database if there is none. Writes nothing if all is there, so it also works in a read only folder and
     beside a program that writes. If there are entries, a copy of the database is saved before.
-    @raise RuntimeError: The database stays as it was. Its cause is the sqlite3.Error, or the OSError of the copy.
+    @raise RuntimeError: The database stays as it was, except perhaps after an I/O error in the commit.
+        Its cause is the sqlite3.Error, or the OSError of the copy.
     """
     task = 'open the database'
     try:
@@ -69,7 +70,7 @@ def _complete_after_copy(cursor: sqlite3.Cursor, db_file: str, task: str) -> Non
     logging.info('The database gets a new structure. Before that, a copy of it is saved.')
     is_copied = False
     try:
-        with copy_before_change(cursor.connection, db_file, f'before_update_to_{__version__}') as copy:
+        with copy_before_change(cursor.connection, db_file, f'before_update_to_{__version__}'):
             is_copied = True
             _complete(cursor)
     except (OSError, sqlite3.Error) as error:
@@ -79,7 +80,7 @@ def _complete_after_copy(cursor: sqlite3.Cursor, db_file: str, task: str) -> Non
             f'Could not {task}, because no copy of it can be made before: {error}. Nothing was changed.'
             ' Usually the disk is full, or Moodle-DL may not write into the folder of the database.'
         ) from error
-    logging.info('The database has its new structure. The copy of the one from before is in %s', copy)
+    logging.info('The database has its new structure.')
 
 
 def _refuse_if_unsuitable(cursor: sqlite3.Cursor) -> None:

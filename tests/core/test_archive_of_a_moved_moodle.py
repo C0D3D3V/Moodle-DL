@@ -33,6 +33,7 @@ from tests.conftest import changed_files, load_configured, sync
 from tests.fake_moodle import moodle_error, resource_module, section
 from tests.moved_moodle import many_names, parse
 from tests.old_databases import interrupt_after_commit
+from tests.waiting import LIMIT_SECONDS
 
 HTTP, HTTPS = 'http://moodle.uni.example:{http_port}', 'https://moodle.uni.example:{https_port}'
 NEW = 'http://learn.uni.example:{http_port}'
@@ -814,7 +815,10 @@ DIES = """
         os.rename = die
     elif moment == 'before the change':
         make_copy = moved_database.copy_before_change
-        moved_database.copy_before_change = lambda *args: ((running := make_copy(*args)).__enter__(), die())
+        def die_after_copy(*args):
+            with make_copy(*args):
+                die()
+        moved_database.copy_before_change = die_after_copy
     elif moment == 'during the change':
         class Connection(sqlite3.Connection):
             def commit(self):
@@ -851,7 +855,8 @@ def test_a_run_that_is_killed_changes_everything_or_nothing(workdir, renamed, mo
     fill(new)
     configure(workdir, new, moodle_moved_from=old.base_url)
 
-    killed = subprocess.run([sys.executable, '-c', textwrap.dedent(DIES), moment, str(workdir)], check=False)
+    command = [sys.executable, '-c', textwrap.dedent(DIES), moment, str(workdir)]
+    killed = subprocess.run(command, check=False, timeout=LIMIT_SECONDS)
 
     assert killed.returncode == 9
     shutil.copytree(workdir, workdir / 'look')

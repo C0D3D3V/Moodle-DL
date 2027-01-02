@@ -203,11 +203,11 @@ def test_an_update_that_fails_each_time_leaves_no_copies(database, monkeypatch, 
     assert files_beside(database) == []
 
 
-def test_an_interrupt_in_the_commit_leaves_the_copy(database, monkeypatch):
+def test_an_interrupt_in_the_commit_leaves_the_copy_and_its_name_in_the_log(database, monkeypatch, caplog):
     load_old_database(database, 5)
     before = dump(database)
 
-    with monkeypatch.context() as patch:
+    with monkeypatch.context() as patch, caplog.at_level(logging.INFO):
         interrupt_after_commit(patch, database)
         with pytest.raises(KeyboardInterrupt):
             bring_up_to_date(str(database))
@@ -215,6 +215,27 @@ def test_an_interrupt_in_the_commit_leaves_the_copy(database, monkeypatch):
     assert dump(database)[0] == CURRENT_VERSION
     assert files_beside(database) == [f'{NAME}.db']
     assert dump(database.with_name(f'{NAME}.db')) == before
+    assert str(database.with_name(f'{NAME}.db')) in caplog.text
+
+
+def test_a_leftover_that_can_not_be_removed_is_no_obstacle(database, monkeypatch):
+    "On Windows a virus scanner can have it open."
+    load_old_database(database, 5)
+    first = sqlite3.connect(database)
+    with closing(first):
+        first.execute('BEGIN IMMEDIATE;')
+        copy, _ = database_copy._save_copy(database, f'before_update_to_{__version__}')
+
+    def refuse(file, missing_ok=False):
+        if file.exists():
+            raise PermissionError(13, 'The file is in use')
+
+    with monkeypatch.context() as patch:
+        patch.setattr(Path, 'unlink', refuse)
+        bring_up_to_date(str(database))
+
+    assert dump(database)[0] == CURRENT_VERSION
+    assert files_beside(database) == [copy.name, 'moodle_state.copy.tmp']
 
 
 def test_a_commit_that_another_program_holds_up_leaves_no_copy(database, monkeypatch):
@@ -311,7 +332,10 @@ if sys.argv[2] == 'before the copy has its name':
     os.rename = die
 elif sys.argv[2] == 'after the copy':
     make_copy = database_schema.copy_before_change
-    database_schema.copy_before_change = lambda *args: ((running := make_copy(*args)).__enter__(), die())
+    def die_after_copy(*args):
+        with make_copy(*args):
+            die()
+    database_schema.copy_before_change = die_after_copy
 else:
     database_schema._complete = die_after(database_schema._complete)
 database_schema.bring_up_to_date(sys.argv[1])
