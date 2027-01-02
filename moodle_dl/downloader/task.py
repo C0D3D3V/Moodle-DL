@@ -251,7 +251,7 @@ class Task:
 
     def _find_unused_path(self, wanted_path: str) -> str:
         old_file = self.file.old_file
-        if old_file is None:
+        if old_file is None or not self.file.gets_another_place:
             return PT.get_unused_file_path(wanted_path)
         return PT.get_unused_file_path(
             wanted_path, lambda path: self._stored_paths.is_path_of_other_file(path, old_file)

@@ -218,6 +218,10 @@ class File:
         )
 
     @property
+    def gets_another_place(self) -> bool:
+        return bool(self.moved or self.has_renamed_activity)
+
+    @property
     def is_move_to_new_name(self) -> bool:
         "Only the name of the activity is new, so nothing is downloaded, also if the old file is gone."
         return bool(self.moved and self.has_renamed_activity)

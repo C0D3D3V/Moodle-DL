@@ -108,8 +108,7 @@ class StoredPaths:
                 # The file at the new path can be the moved one with changes of the student.
                 return PreviousPlace('' if others else path)
 
-        gets_another_place = file.moved or file.has_renamed_activity
-        if gets_another_place and path and not is_at_old_path and self.is_out_of_reach(path):
+        if file.gets_another_place and path and not is_at_old_path and self.is_out_of_reach(path):
             return PreviousPlace(has_to_wait=True)
 
         if others:
@@ -207,13 +206,13 @@ class StoredPaths:
 
     def is_path_of_other_file(self, path: str, old_file: File) -> bool:
         """
-        @return: Whether another entry still names the path, also if its file is gone. Saved pages link to it there, so
-            they would show the wrong file, and moves are stored only as pairs of paths, see join_moves().
+        @return: Whether only another entry still names the path, also if its file is gone. Saved pages link to it
+            there, so they would show the wrong file, and moves are stored only as pairs of paths, see join_moves().
         """
-        return any(
+        entries = self._get_entries_at(path)
+        return all(entry.file_id != old_file.file_id for entry in entries) and any(
             entry.file_id not in self._ids_of_moved_entries and not entry.deleted and entry.time_stamp > 0
-            for entry in self._get_entries_at(path)
-            if entry.file_id != old_file.file_id
+            for entry in entries
         )
 
     def note_stored_move(self, old_file: File) -> None:
