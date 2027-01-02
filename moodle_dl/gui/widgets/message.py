@@ -1,6 +1,9 @@
+import logging
+
 from PySide6.QtCore import Qt, Signal
 from PySide6.QtWidgets import QFrame, QHBoxLayout, QLabel, QPushButton, QVBoxLayout, QWidget
 
+from moodle_dl.config_file import ConfigInUseError, DamagedConfigError
 from moodle_dl.error_text import describe_error
 from moodle_dl.gui.accessibility import announce
 from moodle_dl.gui.icon_loader import set_label_icon
@@ -57,12 +60,32 @@ class Message(QFrame):
             announce(self, text)
         self.text_changed.emit(text)
 
-    def show_failed_save(self, error: OSError | str) -> None:
-        "For a file with settings that could not be written. A text is an error that is described already."
-        advice = self.tr(
-            'This could not be saved. Check that the disk is not full and that config.json can be changed.'
-        )
-        self.show_text(f'{advice}\n{error if isinstance(error, str) else describe_error(error)}', 'error')
+    def show_failed_save(self, error: OSError, consequence: str = '') -> None:
+        """
+        For settings that could not be written. After a damaged config.json was named here, the next save replaces it.
+        @param consequence: A sentence about what that means here
+        """
+        details = ''
+        if isinstance(error, DamagedConfigError):
+            advice = self.tr(
+                'This could not be saved, because the file with your settings (config.json) is damaged. If you changed'
+                ' it yourself, correct it. Otherwise try it once more: Moodle-DL then writes it anew and keeps the'
+                ' damaged one as a copy. Options with a warning are off after that.'
+            )
+            details = error.reason
+            error.is_known_to_the_user = True
+        elif isinstance(error, ConfigInUseError):
+            advice = self.tr(
+                'This could not be saved, because Moodle-DL is also saving somewhere else. Try it once more in a'
+                ' moment. If that does not help, close Moodle-DL there or restart the computer.'
+            )
+            logging.warning('config.json could not be saved: %s', describe_error(error))
+        else:
+            advice = self.tr(
+                'This could not be saved. Check that the disk is not full and that config.json can be changed.'
+            )
+            details = describe_error(error)
+        self.show_text(f'{consequence} {advice}\n{details}'.strip(), 'error')
 
     def _limit_width(self) -> None:
         self.ensurePolished()

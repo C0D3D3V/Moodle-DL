@@ -15,7 +15,7 @@ from yt_dlp.networking import Request
 from yt_dlp.networking.exceptions import RequestError
 from yt_dlp.utils import DownloadError
 
-from moodle_dl.config import view_logging_option
+from moodle_dl.config_schema import view_logging_option
 from moodle_dl.core.login import check_password, check_token
 from moodle_dl.core.run_control import RunControl
 from moodle_dl.core.session import Session

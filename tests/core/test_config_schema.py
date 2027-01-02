@@ -9,15 +9,9 @@ from pathlib import Path
 import pytest
 
 import moodle_dl
-from moodle_dl.config import (
-    _PERMISSIONS,
-    ConfigHelper,
-    _find_permissions,
-    _without_permissions,
-    default_options_of_course,
-)
+from moodle_dl.config import ConfigHelper, default_options_of_course
 from moodle_dl.config_file import ConfigFile, FoundConfig
-from moodle_dl.config_kinds import Switch
+from moodle_dl.config_kinds import Risk, Switch
 from moodle_dl.config_schema import (
     CHANNELS,
     CONFIG,
@@ -25,12 +19,15 @@ from moodle_dl.config_schema import (
     FORMER_KEYS,
     KEY_OF_AN_OLD_WIZARD,
     RUN_OPTIONS,
+    SEEN_BY_TEACHERS,
+    keys_of_permissions,
     view_logging_option,
 )
 from moodle_dl.main import get_parser
 from moodle_dl.notifications import get_all_notify_services
 from moodle_dl.notifications.notifier import notify_about_error
 from moodle_dl.notifications.ntfy.ntfy_shooter import NtfyShooter
+from moodle_dl.switched_off import name_keys_of, note_losses, read_note, without_permissions
 from moodle_dl.types import VIEW_LOGGING_MODS, VIEW_LOGGING_WARNING
 from tests.conftest import load_configured, make_opts, sync
 from tests.fake_moodle import resource_module, section
@@ -320,33 +317,57 @@ def test_each_run_option_has_its_flag():
     assert {f'--{option.key.replace("_", "-")}' for option in RUN_OPTIONS} <= flags
 
 
-def test_options_that_teachers_can_notice_say_so():
-    keys = ['download_submissions', 'download_lessons', *map(view_logging_option, VIEW_LOGGING_MODS)]
-
-    for key in keys:
-        assert VIEW_LOGGING_WARNING in CONFIG[key].text
-    assert 'Teachers then also see views' in CONFIG['download_all_lesson_pages'].text
-    for options in (CONFIG, COURSE_OPTIONS):
-        assert 'Moodle can hand it in' in options['download_open_quiz_attempts'].text
-    assert 'Dangerous' in CONFIG['send_token_unencrypted_to'].text
-    assert 'Dangerous' in CONFIG['skip_cert_verify'].text
+def test_each_option_that_teachers_can_notice_needs_a_permission():
+    for option in SEEN_BY_TEACHERS.options:
+        assert option.needs_permission is Risk.SEEN_BY_TEACHERS, option.key
 
 
-def test_each_permission_has_a_warning():
-    warnings = (VIEW_LOGGING_WARNING, 'Teachers then also see views', 'Risk: ', 'Dangerous', 'less safe', 'insecure')
+def test_an_option_of_a_course_has_the_marks_of_the_one_for_all_courses():
+    for option in COURSE_OPTIONS.options:
+        if option.key in CONFIG:
+            for_all = CONFIG[option.key]
+            assert option.needs_permission is for_all.needs_permission, option.key
+            assert option.only_with == for_all.only_with, option.key
 
-    for options in (CONFIG, COURSE_OPTIONS):
-        for option in options.options:
-            if option.key in _PERMISSIONS:
-                assert any(warning in option.text for warning in warnings), option.key
+
+WARNINGS = {
+    Risk.SEEN_BY_TEACHERS: (VIEW_LOGGING_WARNING, 'Teachers then also see views'),
+    Risk.HANDED_IN: ('Moodle can hand it in',),
+    Risk.WEAKER_CHECK: ('Dangerous', 'less safe', 'insecure'),
+    Risk.TOKEN_READABLE: ('Dangerous',),
+}
 
 
-@pytest.mark.parametrize('key', [option.key for option in COURSE_OPTIONS.options if option.key in _PERMISSIONS])
+def test_an_option_has_a_warning_exactly_if_it_needs_a_permission():
+    for option in (*CONFIG.options, *COURSE_OPTIONS.options):
+        warnings = WARNINGS.get(option.needs_permission, sum(WARNINGS.values(), ()))
+        has_warning = any(warning in option.text for warning in warnings)
+        assert has_warning is (option.needs_permission is not None), option.key
+
+
+def test_every_permission_is_off_by_default():
+    for option in (*CONFIG.options, *COURSE_OPTIONS.options):
+        assert option.needs_permission is None or not option.default, option.key
+
+
+def test_an_option_that_needs_another_one_says_so():
+    for option in (*CONFIG.options, *COURSE_OPTIONS.options):
+        if option.only_with:
+            assert option.only_with in CONFIG
+            assert f'Only has an effect if `{option.only_with}` is `true`' in option.text
+
+
+@pytest.mark.parametrize('key', keys_of_permissions(COURSE_OPTIONS))
 def test_a_permission_for_one_course_is_withdrawn_after_a_damage(key):
-    settings = {'options_of_courses': {'5': {key: True, 'excluded_sections': [1]}}}
+    only_with = COURSE_OPTIONS[key].only_with
+    others = {only_with: True} if only_with else {}
+    settings = {**others, 'options_of_courses': {'5': {key: True, 'excluded_sections': [1]}}}
 
-    assert _find_permissions(settings) == [f'{key} of the course 5']
-    assert _without_permissions(settings) == {'options_of_courses': {'5': {'excluded_sections': [1]}}}
+    kept = without_permissions(settings)
+
+    assert kept.pop(only_with, True)
+    assert kept == {'options_of_courses': {'5': {'excluded_sections': [1]}}}
+    assert name_keys_of(read_note(note_losses({}, settings, copy=''))) == [f'{key} of the course 5']
 
 
 def test_the_default_server_of_ntfy_stays():

@@ -5,6 +5,7 @@ one after another (ConfigFile.reserved_for_a_save()), but an editor knows nothin
 
 import contextlib
 import errno
+import hashlib
 import json
 import logging
 import os
@@ -37,6 +38,21 @@ class UnreadableConfigError(OSError):
 class DamagedConfigError(UnreadableConfigError):
     "The file could be opened, but its content is no configuration."
 
+    def __init__(self, path: Path, cause: Exception, content: bytes):
+        super().__init__(f'Configuration could not be loaded from {path}\n{cause!s}')
+        # With the place in the file, but without its content
+        self.reason = str(cause)
+        self.content_hash = hashlib.sha256(content).digest()
+        # Set by the page that shows it. Then the next write may replace the file, see ConfigHelper.in_one_write().
+        self.is_known_to_the_user = False
+
+
+class ConfigInUseError(OSError):
+    "Another program of Moodle-DL saves for too long."
+
+    def __init__(self, lock_path: Path):
+        super().__init__(errno.EBUSY, os.strerror(errno.EBUSY), str(lock_path))
+
 
 @dataclass(frozen=True)
 class FoundConfig:
@@ -46,6 +62,13 @@ class FoundConfig:
     is_unreadable: bool = False
     # Of settings in an old form
     problems: tuple[str, ...] = ()
+
+
+@dataclass(frozen=True)
+class KeptCopy:
+    path: Path
+    # False if an older copy already has the same content
+    is_new: bool
 
 
 class ConfigFile:
@@ -69,27 +92,29 @@ class ConfigFile:
             except FileNotFoundError:
                 if not self._was_there:
                     raise
+            except DamagedConfigError:
+                pass
             except OSError:
                 if not _ON_WINDOWS:
                     break
-            except (ValueError, RecursionError):
-                pass
             time.sleep(_SECONDS_BETWEEN_READS)
         try:
             return self._read_once()
-        except FileNotFoundError:
+        except (FileNotFoundError, DamagedConfigError):
             raise
-        except (OSError, ValueError, RecursionError) as error:
-            kind = UnreadableConfigError if isinstance(error, OSError) else DamagedConfigError
-            raise kind(f'Configuration could not be loaded from {self.path}\n{error!s}') from error
+        except OSError as error:
+            raise UnreadableConfigError(f'Configuration could not be loaded from {self.path}\n{error!s}') from error
 
     def _read_once(self) -> FoundConfig:
         content = self.path.read_bytes()
         self._was_there = True
-        settings = json.loads(content.decode('utf-8'))
-        if not isinstance(settings, dict):
-            raise ValueError('The file must contain a JSON object.')
-        problems = move_flat_notification_keys(settings)
+        try:
+            settings = json.loads(content.decode('utf-8'))
+            if not isinstance(settings, dict):
+                raise ValueError('The file must contain a JSON object.')
+            problems = move_flat_notification_keys(settings)
+        except (ValueError, RecursionError) as error:
+            raise DamagedConfigError(self.path, error, content) from error
         return FoundConfig(content, settings, problems=tuple(problems))
 
     @contextlib.contextmanager
@@ -97,7 +122,7 @@ class ConfigFile:
         """
         No other Moodle-DL saves in this block. Where no lock is possible, for example because Docker mounts only the
         file into a write protected folder, the block runs without one.
-        @raise OSError: Another program saves for too long.
+        @raise ConfigInUseError: Another program saves for too long.
         """
         lock = FileLock(Path(os.path.realpath(self.path) + '.lock'))
         self._wait_for(lock)
@@ -130,7 +155,7 @@ class ConfigFile:
             time.sleep(_SECONDS_BETWEEN_TRIES)
 
         if lock.leftover is None and not lock.is_of_another_user:
-            raise OSError(errno.EBUSY, os.strerror(errno.EBUSY), str(lock.path))
+            raise ConfigInUseError(lock.path)
         useless_lock_file = _identity_of(lock.path)
         if lock.leftover is not None:
             try:
@@ -155,8 +180,8 @@ class ConfigFile:
         "After an OSError the file has its old content."
         replace_private_file(self.path, content)
 
-    def keep_copy(self) -> Path | None:
-        "@return: None if there is nothing to copy or a copy already has the same content."
+    def keep_copy(self) -> KeptCopy | None:
+        "@return: None if there is nothing to copy."
         if not self.is_present():
             return None
         content = self.path.read_bytes()
@@ -167,11 +192,11 @@ class ConfigFile:
             with contextlib.suppress(OSError):
                 if copy_path.read_bytes() == content:
                     copy_path.chmod(0o600)
-                    return None
+                    return KeptCopy(copy_path, is_new=False)
             number += 1
             copy_path = Path(f'{self.path}.broken{number}')
         create_private_file(copy_path, content)
-        return copy_path
+        return KeptCopy(copy_path, is_new=True)
 
 
 def _identity_of(path: Path) -> tuple[int, int] | None:

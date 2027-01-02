@@ -27,6 +27,7 @@ from moodle_dl.gui.widgets.info import close_explanations
 from moodle_dl.gui.widgets.message import Message
 from moodle_dl.gui.widgets.page_scroll import PageScroll, bring_into_sight
 from moodle_dl.gui.widgets.save_bar import SAVE_KEY, on_changes_in
+from moodle_dl.gui.widgets.switched_off_message import SwitchedOffMessage
 from moodle_dl.shown_settings import ShownSettings
 
 DEFAULT_MAIL_PORT = 587
@@ -342,6 +343,8 @@ class NotificationsPage(QWidget):
         layout.setContentsMargins(SPACE_BESIDE_A_PAGE, SPACE_LARGE, SPACE_BESIDE_A_PAGE, SPACE_LARGE)
         layout.setSpacing(SPACE)
         layout.addWidget(text_label(self.tr('Notifications'), 'title'))
+        self.switched_off_message = SwitchedOffMessage()
+        layout.addWidget(self.switched_off_message)
         layout.addWidget(
             text_label(self.tr('Moodle-DL can send you a message when it has found something new.'), 'muted')
         )

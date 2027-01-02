@@ -15,6 +15,7 @@ from moodle_dl.config_kinds import (
     Nothing,
     OneOf,
     Option,
+    Risk,
     Switch,
     Text,
     WholeNumber,
@@ -127,6 +128,8 @@ COURSE_OPTIONS = Fields(
             f' **{_RISK_OF_OPEN_ATTEMPTS}** The option for all courses has the details.',
             default_in_words='as for all courses',
             since='2.4.0',
+            needs_permission=Risk.HANDED_IN,
+            only_with='download_quizzes',
         ),
     )
 )
@@ -242,6 +245,8 @@ CONTENT = OptionGroup(
                 ' course in `options_of_courses`.'
             ),
             since='2.4.0',
+            needs_permission=Risk.HANDED_IN,
+            only_with='download_quizzes',
         ),
     ),
 )
@@ -260,6 +265,7 @@ SEEN_BY_TEACHERS = OptionGroup(
             f' also need `download_descriptions`. {_LOGGED_ONCE_MORE_AFTER_A_CHANGE}',
             False,
             since='1.2',
+            needs_permission=Risk.SEEN_BY_TEACHERS,
         ),
         Option(
             'download_lessons',
@@ -274,6 +280,7 @@ SEEN_BY_TEACHERS = OptionGroup(
                 f' {_LIMITS_OF_SAVED_PAGES}'
             ),
             since='2.2.0.8',
+            needs_permission=Risk.SEEN_BY_TEACHERS,
         ),
         Option(
             'download_all_lesson_pages',
@@ -290,6 +297,8 @@ SEEN_BY_TEACHERS = OptionGroup(
                 ' way.'
             ),
             since='2.4.0',
+            needs_permission=Risk.SEEN_BY_TEACHERS,
+            only_with='download_lessons',
         ),
         *(
             Option(
@@ -299,6 +308,7 @@ SEEN_BY_TEACHERS = OptionGroup(
                 ' activity.',
                 False,
                 since='2.4.0',
+                needs_permission=Risk.SEEN_BY_TEACHERS,
             )
             for mod, content in VIEW_LOGGING_MODS.items()
         ),
@@ -489,12 +499,23 @@ CONNECTION = OptionGroup(
             since='2.4.0',
         ),
         Option(
+            'skip_cert_verify',
+            Switch(),
+            'Does not check the certificate of a server. Dangerous: somebody in the same network can pretend to be your'
+            ' Moodle and get your login.',
+            False,
+            has_flag=True,
+            since='2.4.0',
+            needs_permission=Risk.WEAKER_CHECK,
+        ),
+        Option(
             'allow_insecure_ssl',
             Switch(),
             'Allows connections to servers that were not updated for a long time. They are less safe.',
             False,
             has_flag=True,
             since='2.4.0',
+            needs_permission=Risk.WEAKER_CHECK,
         ),
         Option(
             'use_all_ciphers',
@@ -504,15 +525,7 @@ CONNECTION = OptionGroup(
             False,
             has_flag=True,
             since='2.4.0',
-        ),
-        Option(
-            'skip_cert_verify',
-            Switch(),
-            'Does not check the certificate of a server. Dangerous: somebody in the same network can pretend to be your'
-            ' Moodle and get your login.',
-            False,
-            has_flag=True,
-            since='2.4.0',
+            needs_permission=Risk.WEAKER_CHECK,
         ),
         Option(
             'verbose',
@@ -538,6 +551,7 @@ CONNECTION = OptionGroup(
                 ' account keeps it.'
             ),
             since='2.4.0',
+            needs_permission=Risk.TOKEN_READABLE,
         ),
     ),
 )
@@ -686,6 +700,15 @@ OTHERS = OptionGroup(
             since='1.0',
         ),
         Option(
+            'switched_off_after_damage',
+            # switched_off.py reads it. A newer version can write more into it.
+            Fields((), has_foreign_keys=True),
+            'A note of Moodle-DL, you never have to write it. After a [damaged file](#if-configjson-cannot-be-read) was'
+            ' replaced, it says what is off now. It switches nothing on. Normally it is missing.',
+            default_in_words='written by Moodle-DL',
+            since='2.4.0',
+        ),
+        Option(
             '$schema',
             Text(),
             'Lets an editor check the file, see [Check the file in an editor](#check-the-file-in-an-editor). Moodle-DL'
@@ -710,6 +733,20 @@ GROUPS = (
 
 CONFIG = Fields(tuple(option for group in GROUPS for option in group.options))
 RUN_OPTIONS = tuple(option for option in CONFIG.options if option.has_flag)
+
+
+def keys_of_permissions(options: Fields, *risks: Risk) -> tuple[str, ...]:
+    """
+    @param risks: Without one, all options that need a permission
+    @return: Sorted by risk, then as in the schema. The log names them in this order.
+    """
+    return tuple(
+        option.key
+        for risk in Risk
+        for option in options.options
+        if option.needs_permission is risk and (not risks or risk in risks)
+    )
+
 
 # Older versions read them. The value is the name of today, None if there is no such option any more.
 FORMER_KEYS: Mapping[str, str | None] = {
