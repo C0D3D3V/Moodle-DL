@@ -148,7 +148,30 @@ Interestingly, this function often still returns the page data even though `mod_
 Interestingly, this function often still returns the page data even though `mod_lesson_get_page_data` already disallows access to the lesson. So this would be the best option to download the lessons, because it provides the longest time the data and provides all the data at once, but [the data must be prepared nicely](https://github.com/moodle/moodle/blob/511a87f5fc357f18a4c53911f6e6c7f7b526246e/mod/lesson/report.php#L278-L366).
 
 
-To finally download all pages as a single html file you need to merge all pages into one HTML file and add a stylesheed (https://your.moodle/theme/styles.php/boost/-1/all)
+The saved page needs no stylesheet and no script of the Moodle, see `moodle_dl/moodle/offline_page.py`.
+
+### Answers and feedback
+
+`mod_lesson_get_user_attempt` answers with the report for teachers (`lesson_get_user_detailed_report_data()` in `mod/lesson/locallib.php`), one
+attempt for each call, from 0. It logs nothing. A student can not open this report in the browser, and it has more than the lesson shows (read and tried in 4.5.17):
+
+| In the answer | What the student sees | In the saved page |
+| --- | --- | --- |
+| `grayout` 1: a question without an answer, with all its options | nothing, if it was not reached | left out |
+| a badge for the right options, and how many students chose each one | neither | left out |
+| `score` of a question | only for an essay, in the mail | only for an essay that was sent |
+| `response`, if the teacher wrote none: "That's the correct answer" or the opposite, in the language of the user | only with the setting `feedback`, or after a wrong answer with `review` | the same |
+| `response` of an essay | in a mail that the teacher sends after grading | if `sent` is 1 |
+
+- `sent` is only in `useranswer` of `mod_lesson_get_questions_attempts`, as an object that PHP has serialized.
+- Nothing says whether `response` is the standard text. Feedback of a teacher comes from an editor and has tags, the standard text has none.
+- For several chosen options, `response` belongs to the first one. For pairs (matching) it is always the standard text, because Moodle looks for the
+  feedback in the wrong field.
+- **While a lesson is closed, needs a password or waits for another lesson, `mod_lesson_get_lessons_by_courses` leaves out `feedback` and `review`**
+  (`get_lesson_summary_for_exporter()` in `mod/lesson/classes/external.php`), but `mod_lesson_get_user_attempt` still answers. A missing
+  setting is unknown and not off, so the last known one counts.
+- Pictures are in the areas `page_contents`, `page_answers`, `page_responses`, `essay_answers` and `essay_responses`. `answers` of `mod_lesson_get_page_data` lists
+  the files of all options, also of those the student did not choose, so only the files that the page shows are downloaded.
 
 ### Which of these functions log a view
 
