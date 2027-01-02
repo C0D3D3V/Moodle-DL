@@ -4,7 +4,7 @@ from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QDialog, QFrame, QHBoxLayout, QPushButton, QVBoxLayout, QWidget
 
 from moodle_dl.config import ConfigHelper
-from moodle_dl.core.errors import LoginNeededError
+from moodle_dl.core.errors import LoggedOutError, LoginNeededError
 from moodle_dl.core.public_courses import (
     COURSES_PER_PAGE,
     AddressOfAnotherServerError,
@@ -426,6 +426,8 @@ class AddPublicCourseDialog(QDialog):
             )
         if isinstance(error, OldMoodleError):
             return self.tr('Your Moodle is too old for public courses. They need Moodle 3.2 or newer.')
+        if isinstance(error, LoggedOutError):
+            return self.tr('Moodle-DL was logged out somewhere else. Log in again, then add the course.')
         if isinstance(error, LoginNeededError) and not isinstance(error, ExpiredLoginError):
             return explain_other_address(error)
         if isinstance(error, LoginNeededError):

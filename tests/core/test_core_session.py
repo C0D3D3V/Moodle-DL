@@ -56,7 +56,7 @@ def test_a_wrong_argument_is_named_and_changes_nothing(session, workdir, fake_mo
 def test_without_a_login_moodle_is_not_asked(session, fake_moodle):
     session.config.remove_property('token')
 
-    with pytest.raises(ValueError, match='Not yet configured'):
+    with pytest.raises(ValueError, match='Nobody is logged in'):
         fetch_courses(session)
 
     assert fake_moodle.requests == []

@@ -31,6 +31,7 @@ from moodle_dl.cli import (
 )
 from moodle_dl.cli.moved_folder import UnclearFolderError, follow_moved_folder
 from moodle_dl.cli.public_courses import add_public_courses, remove_public_courses
+from moodle_dl.cli.switched_off import tell_once_what_is_off
 from moodle_dl.config import ConfigHelper
 from moodle_dl.core.errors import LoginNeededError
 from moodle_dl.core.moved_folder import UnreadableDatabaseError
@@ -178,6 +179,7 @@ def run_main(config: ConfigHelper, opts: MoodleDlOpts):
     notify_services = get_all_notify_services(config)
 
     session = Session(opts, config)
+    tell_once_what_is_off(config)
 
     last_reported_error = None
     error_before_the_login = None

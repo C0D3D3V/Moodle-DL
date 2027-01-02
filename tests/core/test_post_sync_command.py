@@ -301,6 +301,8 @@ def test_expired_login_is_told_before_the_command_and_ends_the_run_after_it(
     )
 
     config, opts = load_configured(workdir, one_file, post_sync_command=script.write())
+    # The other file has to arrive before.
+    opts.max_parallel_downloads = 1
     calls_when_told = []
 
     def ask_for_login(error):

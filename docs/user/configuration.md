@@ -37,12 +37,18 @@ the preview on a locked phone.
 You can change `config.json` by hand while Moodle-DL is open. A later save in the window keeps your change, except if you change the same setting there too.
 
 A typing mistake in `config.json` makes the whole file unreadable. If you make it while Moodle-DL is open, a save in the window fails, shows
-where the mistake is and leaves your file as it is. Correct the mistake, or log out and log in again.
+where the mistake is and leaves your file as it is. Correct the mistake, or press the button once more: then Moodle-DL keeps the damaged file as a copy and writes
+a new one. If you change the damaged file in between without repairing it, the window says it once more first.
 
-A login and a log out replace the unreadable file, and so does a Moodle-DL that could not read it at its start. They first
+A login and a log out replace the unreadable file at the first try, and so does a Moodle-DL that could not read it at its start. They first
 copy it to `config.json.broken` (then `config.json.broken2` and so on). The copy still contains your token:
 repair it and rename it back, or delete it. If Moodle-DL knew your settings from before, it writes them again, but what needs your permission is off:
 servers without encryption, the options for insecure connections, submissions, lessons and all other downloads that teachers can see, open quiz attempts, and the [command after the download](history.md).
+
+After that, the window names on each page what was on and is off now, also for single courses, until you press **Do not show again**. An option that you switch on again is
+not named any more. An option that had no effect is off too but not named, for example open quiz attempts while quizzes were off. The next run on the command line or of cron says it once too, as a warning. A run with
+`--quiet` says nothing about it and leaves it to the next one without. Moodle-DL remembers all this in `switched_off_after_damage` in `config.json`.
+This note is no permission: whoever changes it switches nothing on.
 
 It makes the same copy before it replaces a damaged part of a readable file, for example a list where `paused_notifications`,
 `options_of_courses` or the settings of a channel must be an object. On Linux and macOS only you can read the copy. If saving fails, no copy stays. An older copy
@@ -310,9 +316,9 @@ Moodle-DL writes these options when you log in. A log out removes `token`, `priv
 | `max_parallel_downloads` | a whole number above 0, at most 50 | `10` | 2.4.0 | How many files are downloaded at the same time. Flag: `--max-parallel-downloads`. |
 | `max_parallel_yt_dlp` | a whole number above 0, at most 32 | `5` | 2.4.0 | How many videos are downloaded at the same time, never more than `max_parallel_downloads`. Also limits [external programs](external-downloaders.md). Flag: `--max-parallel-yt-dlp`. |
 | `download_chunk_size` | a whole number above 0, at most 10485760 | `102400` | 2.4.0 | How many bytes of a file are read at once. Flag: `--download-chunk-size`. |
+| `skip_cert_verify` | `true`, `false` | `false` | 2.4.0 | Does not check the certificate of a server. Dangerous: somebody in the same network can pretend to be your Moodle and get your login. Flag: `--skip-cert-verify`, `--no-skip-cert-verify`. |
 | `allow_insecure_ssl` | `true`, `false` | `false` | 2.4.0 | Allows connections to servers that were not updated for a long time. They are less safe. Flag: `--allow-insecure-ssl`, `--no-allow-insecure-ssl`. |
 | `use_all_ciphers` | `true`, `false` | `false` | 2.4.0 | Allows all encryption methods, also insecure ones. Only needed if the connection fails with an error about ciphers. Flag: `--use-all-ciphers`, `--no-use-all-ciphers`. |
-| `skip_cert_verify` | `true`, `false` | `false` | 2.4.0 | Does not check the certificate of a server. Dangerous: somebody in the same network can pretend to be your Moodle and get your login. Flag: `--skip-cert-verify`, `--no-skip-cert-verify`. |
 | `verbose` | `true`, `false` | `false` | 2.4.0 | Writes more details into the log. `--quiet` wins over it. Flag: `--verbose`, `--no-verbose`. |
 | `send_token_unencrypted_to` | a list of server names | `[]` | 2.4.0 | Servers without encryption that get your token, for example `["files.uni.example"]`. **Dangerous: others in the same network can read the token, and with it they can see your courses, grades and messages, and act in your name.** |
 
@@ -385,6 +391,7 @@ In the window they are under **Settings** (language) and under **Notifications**
 | --- | --- | --- | --- | --- |
 | `post_sync_command` | a text | no command | 2.4.0 | A command that Moodle-DL runs after each run that brought something new, for example for a backup or a history with git, see [a command after the download](history.md). No shell runs it. Dangerous with a command that you do not know, because it may do all that you may do. After a [damaged file](#if-configjson-cannot-be-read) was replaced, it is off. |
 | `sentry_dsn` | a text |  | 1.0 | The address (DSN) of your own Sentry project that receives error reports. It looks like `"https://PUBLIC_KEY@SENTRY_HOST/PROJECT_ID"`. |
+| `switched_off_after_damage` | an object | written by Moodle-DL | 2.4.0 | A note of Moodle-DL, you never have to write it. After a [damaged file](#if-configjson-cannot-be-read) was replaced, it says what is off now. It switches nothing on. Normally it is missing. |
 | `$schema` | a text |  | 2.4.0 | Lets an editor check the file, see [Check the file in an editor](#check-the-file-in-an-editor). Moodle-DL ignores it. |
 
 **`sentry_dsn`:** A report holds the error, the log lines before it and the name of your computer. The tokens and cookies that Moodle-DL knows are censored. Arguments and output of your own programs are not in it.

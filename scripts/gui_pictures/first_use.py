@@ -17,6 +17,9 @@ from PySide6.QtWidgets import QApplication, QCheckBox, QDialog, QWidget
 from gui_pictures import LARGE_FONT, PAGE_SIZES, SIZE_OF_DIALOGS, demo_site
 from gui_pictures.camera import SECONDS_FOR_A_STEP, Camera, GuideCamera, PageCamera
 from gui_pictures.components import sample_of_components
+from moodle_dl import config_file
+from moodle_dl.config_schema import CONFIG, keys_of_permissions
+from moodle_dl.core.errors import LoggedOutError
 from moodle_dl.core.folder_choice import FolderState
 from moodle_dl.core.login import CheckedLogin, OldCookiesError
 from moodle_dl.core.login_ways import LoginWay
@@ -46,7 +49,7 @@ from moodle_dl.failures import (
     PostSyncCommandError,
     UnencryptedMoodleError,
 )
-from moodle_dl.file_lock import LeftoverFile
+from moodle_dl.file_lock import FileLock, LeftoverFile
 from moodle_dl.gui import desktop_window, gui_settings
 from moodle_dl.gui import updates as gui_updates
 from moodle_dl.gui.browser_check import BrowserFault
@@ -70,6 +73,7 @@ from moodle_dl.left_out_courses import LeftOutCourse, Reason, whole_list_is_refu
 from moodle_dl.moodle.login_guard import UnencryptedFileError
 from moodle_dl.moodle.request_helper import RequestRejectedError
 from moodle_dl.sqlite_transaction import transaction
+from moodle_dl.switched_off import KEY_OF_THE_NOTE, OPEN_ATTEMPTS
 from moodle_dl.types import MoodleDlOpts, TaskState
 from tests.conftest import make_opts
 from tests.gui.fake_browser import FakeWebLoginView
@@ -217,6 +221,7 @@ class _FirstUse:
         if self.camera.wants('focus-dialog'):
             self.camera.take_dialog(self.window.act_logout.trigger, 'focus-dialog', has_focus=True)
         self.fail_to_log_out()
+        self._look_at_the_login_after_a_damaged_file()
         self.fail_to_delete_old_cookies()
         self.look_at_unreadable_settings()
         self.start_with_a_double_click()
@@ -632,7 +637,87 @@ class _FirstUse:
         self.camera.take(self.window, 'focus-button', focused=self.page.start_btn)
         self.page.table_view.setCurrentIndex(self.page._preview_model.index(1, self.page._preview_model.COL_FILENAME))
         self.camera.take(self.window, 'focus-list', focused=self.page.table_view)
+        self._look_at_failed_saves()
+        self._look_at_options_that_are_off()
         self._tick(demo_site.RECORDING, is_ticked=False)
+
+    def _look_at_failed_saves(self) -> None:
+        if self.camera.wants('skip-not-saved'):
+            with self._damaged_config():
+                self.page.skip_bar.always_skip_btn.click()
+            self.camera.take(self.window, 'skip-not-saved', focused=self.page.skip_bar.always_skip_btn)
+        if self.camera.wants('skip-not-undone'):
+            lock = FileLock(self._config_path.with_name('config.json.lock'))
+            lock.try_acquire()
+            with unittest.mock.patch.object(config_file, '_LONGEST_WAIT_SECONDS', 0.05):
+                self.page._remove_always_skip_entries(self.page._preview_model.always_skipped_rows())
+            lock.release()
+            self.camera.take(self.window, 'skip-not-undone')
+        self.page.skip_message.clear()
+
+    @property
+    def _config_path(self) -> Path:
+        return Path(self.opts.path) / 'config.json'
+
+    @contextlib.contextmanager
+    def _damaged_config(self) -> Iterator[None]:
+        before = self._config_path.read_bytes()
+        self._config_path.write_text('{\n    "language": "en"\n    "token": "x"\n}', encoding='utf-8')
+        yield
+        self._config_path.write_bytes(before)
+
+    @contextlib.contextmanager
+    def _options_that_are_off(self, **note: list | dict) -> Iterator[None]:
+        copy = self._config_path.with_name('config.json.broken')
+        copy.write_text('{', encoding='utf-8')
+        message = self.page.switched_off_message
+        self.window.config.set_property(KEY_OF_THE_NOTE, {**note, 'copy': copy.name})
+        self.camera.wait_until(lambda: not message.isHidden(), 'the options that are off')
+        yield
+        message.hide_btn.click()
+        copy.unlink()
+
+    def _look_at_options_that_are_off(self) -> None:
+        if self.camera.wants('few-options-switched-off'):
+            with self._options_that_are_off(options=['download_submissions']):
+                self.camera.take(self.window, 'few-options-switched-off')
+        if self.camera.wants('options-switched-off') or self.camera.wants('courses-switched-off'):
+            courses = list(self.window.config_page._course_checkboxes)[:1]
+            with self._options_that_are_off(
+                options=[key for key in keys_of_permissions(CONFIG) if key not in (OPEN_ATTEMPTS, 'use_all_ciphers')],
+                courses={OPEN_ATTEMPTS: courses},
+                servers=['files.nordhaven.example', 'media.nordhaven.example:8080'],
+            ):
+                self.camera.take(self.window, 'options-switched-off')
+                self.window.act_config.trigger()
+                self.camera.take(self.window, 'courses-switched-off')
+                self.window.act_download.trigger()
+
+        if self.camera.wants('settings-switched-off') or self.camera.wants('notifications-switched-off'):
+            with self._options_that_are_off(
+                options=['download_submissions', 'skip_cert_verify'], servers=['files.nordhaven.example']
+            ):
+                self.window.act_settings.trigger()
+                self.camera.take(self.window, 'settings-switched-off')
+                self._leave_out_the_invented_folder(self.window)
+                self.window.act_notifications.trigger()
+                self.camera.take(self.window, 'notifications-switched-off')
+                self.window.act_download.trigger()
+
+    def _look_at_the_login_after_a_damaged_file(self) -> None:
+        if not self.camera.wants('logged-out-with-copy'):
+            return
+        with self._options_that_are_off(options=['download_submissions']):
+            self.window._set_logged_in(False)
+            self.window.stack.setCurrentIndex(self.window.PAGE_LOGIN)
+            address = self.window.login_page.address_step.url_input
+            saved_address = address.text()
+            address.setText(SHOWN_ADDRESS)
+            self.window.login_page.show_logged_out()
+            self.camera.take(self.window, 'logged-out-with-copy')
+            address.setText(saved_address)
+            self.window._set_logged_in(True)
+            self.window._show_page(self.window.PAGE_DOWNLOAD)
 
     def _tick(self, file: demo_site.Material, is_ticked: bool = True) -> None:
         model = self.page.table_view.model()
@@ -703,6 +788,7 @@ class _FirstUse:
                 ('scan-moved', MovedMoodleError(host)),
                 ('scan-moved-for-now', MovedMoodleError(host, is_temporary=True)),
                 ('scan-unencrypted', UnencryptedMoodleError(SHOWN_ADDRESS)),
+                ('logged-out-elsewhere', LoggedOutError()),
             ):
                 self.page.login_needed_message.show_before_a_scan(reason)
                 self.camera.take(self.window, name)
@@ -968,6 +1054,11 @@ class _FirstUse:
         self.window.act_settings.trigger()
         self.camera.take(self.window, 'settings')
         page = self.window.settings_page
+        if self.camera.wants('settings-not-saved'):
+            with self._damaged_config():
+                page.save()
+            self.camera.take(self.window, 'settings-not-saved')
+            page.save_bar.message.clear()
         if not self.camera.wants('settings-end'):
             self._leave_out_the_invented_folder(self.window)
             return

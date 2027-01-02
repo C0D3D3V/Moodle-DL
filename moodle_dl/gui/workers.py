@@ -15,7 +15,7 @@ from PySide6.QtCore import QThread, Signal
 
 from moodle_dl.config import ConfigHelper
 from moodle_dl.core.courses import fetch_courses, fetch_sections
-from moodle_dl.core.errors import LoginNeededError
+from moodle_dl.core.errors import LoggedOutError, LoginNeededError
 from moodle_dl.core.left_out_courses import tell_about_left_out_courses
 from moodle_dl.core.moved_folder import Move, MoveKind, UnreadableDatabaseError, find_move, follow
 from moodle_dl.core.moved_moodle import find_noted_address, follow_moved_moodle
@@ -424,7 +424,8 @@ class DownloadWorker(_RunWorker):
                     [f'{task.file.content_filename}: {task.status.get_error_text()}' for task in failed_tasks]
                 )
                 changes = self._send_news(self.plan, failed_tasks)
-                if needed_login is not None:
+                # Somebody has logged out on purpose.
+                if needed_login is not None and not isinstance(needed_login, LoggedOutError):
                     self._use_channels(lambda services: report_failed_run(services, needed_login))
                 self._run_command(session, changes)
         except RunLockedError as e:

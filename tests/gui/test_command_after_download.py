@@ -196,6 +196,8 @@ def test_stop_ends_only_the_command(page_with, command, qtbot, channel):
 def test_expired_login_is_told_before_the_command(page_with, command, qtbot, channel, fake_moodle):
     page = page_with(command.entry, telegram={'token': '1:fake', 'chat_id': '42', 'send_error_msg': True})
     fake_moodle.expires_before = 'sheet.pdf'
+    # The other file has to arrive before.
+    page.opts.max_parallel_downloads = 1
 
     download_until_the_command_is_shown(qtbot, page)
     told_while_it_runs = [message for message in channel if 'log in again' in message]

@@ -218,7 +218,7 @@ def test_the_link_of_an_earlier_visit_is_refused_and_a_new_one_works(page, open_
     assert steps.link_input.text() == ''
     assert not steps.link_input.isUndoAvailable()
     assert page.window().focusWidget() is steps._open_buttons[0]
-    with pytest.raises(ValueError, match='Not yet configured'):
+    with pytest.raises(ValueError, match='Nobody is logged in'):
         page.config.get_token()
     assert steps.web_login.start_address != refused_login.start_address
     with qtbot.waitSignal(page.login_successful, timeout=WAIT_MS):

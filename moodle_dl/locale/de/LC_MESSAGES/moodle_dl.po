@@ -350,6 +350,10 @@ msgid "Moodle-DL does not delete your copies of deleted files."
 msgstr "Deine Kopien gelöschter Dateien löscht Moodle-DL nicht."
 
 #: moodle_dl/notifications/message_builder.py
+msgid "Moodle-DL is logged out"
+msgstr "Moodle-DL ist abgemeldet"
+
+#: moodle_dl/notifications/message_builder.py
 msgid "Moodle-DL may not save anything"
 msgstr "Moodle-DL darf nichts speichern"
 
@@ -420,6 +424,10 @@ msgid "No space left for Moodle-DL"
 msgstr "Kein Platz mehr für Moodle-DL"
 
 #: moodle_dl/notifications/message_builder.py
+msgid "Nobody is logged in any more, so Moodle-DL finds no new files. Your files stay."
+msgstr "Niemand ist mehr angemeldet, daher findet Moodle-DL keine neuen Dateien. Deine Dateien bleiben."
+
+#: moodle_dl/notifications/message_builder.py
 msgid "Not all videos of the activity could be downloaded. Moodle-DL opens it only once, because teachers see each view."
 msgstr ""
 "Nicht alle Videos der Aktivität konnten heruntergeladen werden. Moodle-DL öffnet sie nur einmal, weil Lehrende jeden "
@@ -441,6 +449,11 @@ msgstr "Oktober"
 #, python-brace-format
 msgid "Open Moodle-DL and choose \"Log in again\", or run {command}."
 msgstr "Öffne Moodle-DL und wähle \"Neu anmelden\", oder starte {command}."
+
+#: moodle_dl/notifications/message_builder.py
+#, python-brace-format
+msgid "Open Moodle-DL and log in, or run {command}."
+msgstr "Öffne Moodle-DL und melde dich an, oder führe {command} aus."
 
 #: moodle_dl/notifications/message_builder.py
 #, python-brace-format
