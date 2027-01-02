@@ -4,6 +4,7 @@ from collections.abc import Callable
 from typing import Any
 
 from moodle_dl.config import ConfigHelper
+from moodle_dl.config_kinds import Switch
 from moodle_dl.config_schema import CHANNELS
 from moodle_dl.downloader.task import Task
 from moodle_dl.error_text import describe_error, describe_traceback
@@ -38,12 +39,19 @@ class NotificationService(metaclass=ABCMeta):
                 ', '.join(missing_keys),
             )
             return {}
-        return channel_config
+        return CHANNELS[self.CHANNEL].read(channel_config).value
 
     @classmethod
     def _missing_keys(cls, channel_config: dict) -> list[str]:
-        options = CHANNELS[cls.CHANNEL].options
-        return [option.key for option in options if option.is_required and not channel_config.get(option.key)]
+        "With those that nobody can read, because a default could send the messages to somebody else"
+        reading = CHANNELS[cls.CHANNEL].read(channel_config)
+        unreadable = {wrong.path for wrong in reading.wrong_values if not wrong.is_understood}
+        return [
+            option.key
+            for option in CHANNELS[cls.CHANNEL].options
+            if (option.is_required and not reading.value.get(option.key))
+            or (option.key in unreadable and not isinstance(option.kind, Switch))
+        ]
 
     @classmethod
     def can_use(cls, channel_config: dict) -> bool:
@@ -55,7 +63,7 @@ class NotificationService(metaclass=ABCMeta):
 
     @classmethod
     def wants_error_reports(cls, channel_config: dict) -> bool:
-        return bool(channel_config.get('send_error_msg', CHANNELS[cls.CHANNEL].default_of('send_error_msg')))
+        return CHANNELS[cls.CHANNEL]['send_error_msg'].read_from(channel_config).value
 
     def sends_error_reports(self) -> bool:
         return self.is_configured() and self.wants_error_reports(self.channel_config)

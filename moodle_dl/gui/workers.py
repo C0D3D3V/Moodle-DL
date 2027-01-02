@@ -298,6 +298,8 @@ class FetchWorker(_RunWorker):
     async def do_work(self) -> None:
         session = Session(self.opts, self.config)
         try:
+            # The lock lies in a folder that config.json names.
+            self.config.check_settings_of_a_run()
             with run_lock(session):
                 if not self._is_folder_settled(session):
                     return

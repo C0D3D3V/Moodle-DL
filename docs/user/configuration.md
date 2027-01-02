@@ -60,9 +60,24 @@ user, that save waits for some seconds first. If it still stays, delete it while
 
 ## If the choice of courses cannot be read
 
-`course_filter_mode` must be `"whitelist"` or `"blacklist"`, in small letters. With `"whitelist"`, only the courses in `download_course_ids` are
+`course_filter_mode` must be `"whitelist"` or `"blacklist"`. With `"whitelist"`, only the courses in `download_course_ids` are
 downloaded. With `"blacklist"`, or without a mode, all courses except the ones in `dont_download_course_ids` are. The list of your mode must hold course
 ids, for example `[101, 102]`. If the mode or its list is something else, a sync ends with an error before it downloads anything.
+If you choose your courses anew with `moodle-dl --config`, it asks before it replaces a list that is still there.
+
+## If a value in config.json is wrong
+
+Moodle-DL names a wrong value in the log, but never shows it there. It stays in the file until you change this setting.
+
+- **Its meaning is clear:** it is used. `"false"`, `"no"` and `0` mean `false`, `"true"`, `"yes"` and `1` mean `true`, `"10"` means `10`, one text or several with commas mean a
+  list, and `null` means that the key is missing.
+- **Nobody can read it:** the default counts, for example `10` for `max_parallel_downloads`.
+- **Nobody can read it, and it leaves something out or says where files go:** no default takes its place. A run ends before it downloads anything if it is `download_path`,
+  `misc_files_path`, `restricted_filenames`, `exclude_file_extensions`, `max_file_size`, `always_skip_files`, `options_of_courses`, or `download_domains_whitelist` or
+  `download_domains_blacklist` while `download_linked_files` is on. If it is the name, the folders or the sections of one course, only this course is left out. Its files stay.
+- **What teachers can notice and what is risky** is only on with a real `true`, also for a single course. `1` and `"true"` leave it off.
+
+A key that Moodle-DL does not know is named in the log too, because it is usually a typing mistake. It stays in the file.
 
 ## Settings that also exist as a command line flag
 

@@ -5,8 +5,10 @@ import os
 from PySide6.QtCore import QCoreApplication
 
 from moodle_dl.config import ConfigHelper
+from moodle_dl.config_reading import UnreadableSettingError
 from moodle_dl.failures import ArchiveNotMovedError, RunFailureKind, classify_failed_run, find_folder_of_problem
 from moodle_dl.gui.pages.chosen_courses_texts import advise_to_choose_courses
+from moodle_dl.gui.widgets.unreadable_settings_texts import explain_unreadable_settings
 
 
 def explain_failed_scan(error: BaseException, config: ConfigHelper) -> str:
@@ -16,6 +18,8 @@ def explain_failed_scan(error: BaseException, config: ConfigHelper) -> str:
             'FailedScan',
             'Moodle-DL can not read your settings. Scan again. If it keeps happening, log out and log in again.',
         )
+    if isinstance(error, UnreadableSettingError):
+        return explain_unreadable_settings(error.keys)
     kinds = RunFailureKind
     unexpected = QCoreApplication.translate(
         'FailedScan',
@@ -66,7 +70,7 @@ def explain_failed_scan(error: BaseException, config: ConfigHelper) -> str:
     kind = classify_failed_run(error)
     text = texts.get(kind, unexpected)
     if kind in (kinds.DISK_FULL, kinds.NOT_WRITABLE):
-        folder = find_folder_of_problem(error, config.get_download_path(), config.get_misc_files_path())
+        folder = find_folder_of_problem(error, *config.get_folders_for_a_message())
         text = text.format(os.path.abspath(folder))
     if isinstance(error, ArchiveNotMovedError):
         not_moved = QCoreApplication.translate(

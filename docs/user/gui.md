@@ -212,6 +212,10 @@ If something is wrong with one course, Moodle-DL leaves out only this course, an
   like that, open the course in your browser and tell the support of your university. **Open in Moodle** leads there.
 - **A [public course](public-courses.md):** it is gone, or you may not see it or its content any more. Each scan looks for it again.
 - **All public courses:** Moodle does not answer the question about them at the moment.
+- **A course whose options can not be read,** usually after `config.json` was changed by hand: **Open options** leads to them. Set them again and save, then the course is scanned at once.
+
+If a setting for all courses can not be read, for example the largest file, a scan downloads nothing and says which one it is. **Open settings** leads to its field. See
+[wrong values in config.json](configuration.md#if-a-value-in-configjson-is-wrong).
 
 You see the hint after each scan until you press **Do not show again**. After that it comes back only if the course has worked in between and then fails again, or if another course fails. **Show public courses** leads to the button that removes a public course.
 

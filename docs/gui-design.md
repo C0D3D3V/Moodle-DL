@@ -236,13 +236,13 @@ The daily page. The panel says what is going on and offers the next step. Below 
   download", which scans again first if another run or program has changed something. What waits for another run goes on by itself.
 - The state of the run stands in the panel: one headline, a few short sentences (one or two, more only if the user has to know them), the buttons that make sense now, at
   the right the next step. A `Message` below it is for something beside the run that the user can do.
-- During a scan or download, the only button of the panel stops it. After found files "Start download" is filled, after an error what helps ("Choose courses", "Open
-  Moodle", else "Scan again"). After a download, "Scan again" is filled if it was cancelled, if a failed file can still come, or if none failed but one was not available.
+- During a scan or download, the only button of the panel stops it. After found files "Start download" is filled, after an error what helps (like "Open settings", else
+  "Scan again"). After a download, "Scan again" is filled if it was cancelled, if a failed file can still come, or if none failed but one was not available.
 - In a narrow window course and size move below the name, with a large font the state too. The state is never shortened, the course gives way first.
 - "Full scan..." is rare, so it stands small in the line of the title and asks before it starts. "Stop scan" does not ask, because the next scan finds everything again.
 - A hint about courses that are left out comes after each scan until "Do not show again", and then only if a course has worked in between or another one fails. A course at
   which only the server fails stands in the panel, behind the result, and in the hint after more than a day and three scans. While one is named there, "No new files"
-  speaks only of the other courses.
+  speaks only of the other courses. If its options can not be read, the hint leads to them, also if it was hidden for another reason before.
 - A message about a run goes with the next scan. Its buttons are plain, because the panel has the main one. Only "Log in again" and "Restart Moodle-DL" are filled, and
   then no button of the panel is. The button for the real solution (write to the support) stands before the one for a way around it (allow the server). What stops the
   work (`LoginNeededMessage`) stands above what stays for days (`SwitchedOffMessage`), on Courses too.
@@ -270,8 +270,8 @@ One page to scroll, with groups in the order in which students need them: Langua
 - "Dangerous:" stands at the start of the visible sentence of the option.
 - What a student pastes into "Servers without encryption" is accepted if its meaning is clear, and the field shows the result after saving. A wrong line saves nothing, is
   named in the message of the `SaveBar`, and its field gets the focus. A new field does the same. Those for websites and file types are not checked yet.
-- A permission is taken back where the settings show it, without a question.
-- What an option on the command line sets for this session is named at the top and is not saved.
+  A saved value that can not be read is an empty field (a half ticked box) with one line below it. A save never writes it before the user has set the field.
+- A permission is taken back where the settings show it, without a question. What a command line option sets for this session is named at the top and is not saved.
 - Nothing is installed without a click. The hint about an update is an entry in the navigation, which covers nothing and stays away for four weeks after "Remind me in 4
   weeks". Only a failed video offers the update on the page Download, because that is when it helps.
 

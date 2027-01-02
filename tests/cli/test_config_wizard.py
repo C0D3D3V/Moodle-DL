@@ -584,9 +584,71 @@ def test_the_choice_of_courses_keeps_what_the_window_changed(
     assert saved_in(workdir / 'config.json')['dont_download_course_ids'] == [101, 102]
 
 
+@pytest.mark.parametrize('is_wanted', [False, True])
+def test_a_list_of_courses_is_replaced_after_an_unknown_mode_only_if_the_user_wants_it(
+    configured, workdir, answer_with, monkeypatch, capsys, is_wanted
+):
+    config, _ = configured
+    config.set_property('course_filter_mode', 'white')
+    config.set_property('download_course_ids', [101, 102])
+    answer_with({}, other_answers=('choose your courses anew',) if is_wanted else ())
+    monkeypatch.setattr(Cutie, 'select_multiple', lambda options, ticked_indices: ticked_indices)
+
+    ConfigWizard(*configured)._select_courses_to_download([make_course(101, 'Linear Algebra')])
+
+    saved = saved_in(workdir / 'config.json')
+    shown = capsys.readouterr().out
+    assert 'download_course_ids in config.json has 2 entries' in shown
+    if is_wanted:
+        assert saved['course_filter_mode'] == 'blacklist'
+        assert 'download_course_ids' not in saved
+    else:
+        assert (saved['course_filter_mode'], saved['download_course_ids']) == ('white', [101, 102])
+
+
+def test_the_answers_about_a_course_replace_what_nobody_can_read(configured, workdir, answer_with):
+    wrong = {
+        'overwrite_name_with': ['Mine'],
+        'create_directory_structure': 'perhaps',
+        'excluded_sections': 'Week 1',
+    }
+    configured[0].set_property('options_of_courses', {'101': wrong})
+    answer_with({})
+
+    ConfigWizard(*configured)._change_settings_of(make_course(101, 'Linear Algebra'))
+
+    assert saved_in(workdir / 'config.json')['options_of_courses']['101'] == {
+        'overwrite_name_with': None,
+        'create_directory_structure': True,
+        'excluded_sections': [],
+    }
+
+
+def test_sections_that_can_not_be_loaded_replace_nothing(configured, workdir, answer_with, monkeypatch):
+    def fail(*_args):
+        raise ConnectionError('no way')
+
+    monkeypatch.setattr('moodle_dl.cli.config_wizard.fetch_sections', fail)
+    configured[0].set_property('options_of_courses', {'101': {'excluded_sections': 'Week 1'}})
+    answer_with({}, other_answers=('sections',))
+
+    ConfigWizard(*configured)._change_settings_of(make_course(101, 'Linear Algebra'))
+
+    assert saved_in(workdir / 'config.json')['options_of_courses']['101'] == {'excluded_sections': 'Week 1'}
+
+
+def test_an_answer_replaces_a_wrong_value_also_if_it_is_what_counted(configured, workdir, answer_with):
+    configured[0].set_property('download_books', 'perhaps')
+    answer_with({})
+
+    ConfigWizard(*configured)._ask_and_save('download_books', 'Books?', False)
+
+    assert saved_in(workdir / 'config.json')['download_books'] is False
+
+
 def test_enter_replaces_a_choice_of_courses_that_nobody_can_read(configured, workdir, answer_with, monkeypatch):
     config, _ = configured
-    config.set_property('course_filter_mode', 'Whitelist')
+    config.set_property('course_filter_mode', 'both')
     answer_with({})
     monkeypatch.setattr(Cutie, 'select_multiple', lambda options, ticked_indices: ticked_indices)
 
@@ -600,7 +662,7 @@ def test_enter_keeps_a_choice_of_courses_that_the_window_repaired(
     configured, two_courses, window, workdir, answer_with, monkeypatch
 ):
     config, _ = configured
-    config.set_property('course_filter_mode', 'Whitelist')
+    config.set_property('course_filter_mode', 'both')
     answer_with({})
 
     def repair_and_press_enter(options, ticked_indices):

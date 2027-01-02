@@ -17,8 +17,6 @@ SERVERS = 'send_token_unencrypted_to'
 OPEN_ATTEMPTS = 'download_open_quiz_attempts'
 ALL_LESSON_PAGES = 'download_all_lesson_pages'
 
-# For these, every value that is not empty counts as true.
-_LOOSELY_READ_OPTIONS = ('download_submissions', 'download_lessons')
 _NAME_OF_A_COPY = re.compile(r'config\.json\.broken[0-9]{0,9}')
 _LONGEST_SERVER = 300
 _LONGEST_ID = 18
@@ -255,8 +253,7 @@ def _is_course_id(value: str) -> bool:
 
 
 def _is_on(settings: Mapping[str, Any], key: str) -> bool:
-    value = settings.get(key)
-    return bool(value) if key in _LOOSELY_READ_OPTIONS else value is True
+    return key in CONFIG and CONFIG[key].read_from(settings).value is True
 
 
 def _options_of(settings: Mapping[str, Any], course_id: int) -> dict[str, Any]:

@@ -1,4 +1,4 @@
-"""Courses that Moodle does not give to a run, and what the user already knows about them."""
+"""Courses that a run leaves out although the user wants them, and what he already knows about them."""
 
 import logging
 import sqlite3
@@ -18,6 +18,14 @@ class Reason(Enum):
     SERVER_FAILS = 'server_fails'
     # Of all public courses together
     LIST_REFUSED = 'list_refused'
+    LIST_UNREADABLE = 'list_unreadable'
+    # Of this course in config.json
+    UNREADABLE_OPTIONS = 'unreadable_options'
+
+
+# The user has to correct config.json, and Moodle has nothing to do with it.
+REASONS_IN_CONFIG = (Reason.LIST_UNREADABLE, Reason.UNREADABLE_OPTIONS)
+REASONS_OF_THE_WHOLE_LIST = (Reason.LIST_REFUSED, Reason.LIST_UNREADABLE)
 
 
 # Moodle gives no course this id.
@@ -38,6 +46,12 @@ class LeftOutCourse:
     name: str = ''
     # In English and without secrets
     technical_text: str = ''
+    # Keys of config.json
+    unreadable_options: tuple[str, ...] = ()
+
+
+def list_of_public_courses_is_unreadable() -> LeftOutCourse:
+    return LeftOutCourse(ID_OF_THE_WHOLE_LIST, Reason.LIST_UNREADABLE)
 
 
 def whole_list_is_refused(technical_text: str) -> LeftOutCourse:
@@ -58,6 +72,9 @@ class LeftOutCourseStore:
         "Those that the log has explained already"
         return self._load_ids('reason IS NOT NULL')
 
+    def load_ids_with_a_reason_in_config(self) -> set[int]:
+        return self._load_ids('reason IN (?, ?)', *(reason.value for reason in REASONS_IN_CONFIG))
+
     def load_ids_with_a_fault(self) -> set[int]:
         "Those at which the server failed in the last scan"
         return self._load_ids('runs_with_a_fault > 0')
@@ -77,8 +94,8 @@ class LeftOutCourseStore:
         self, refused: Iterable[LeftOutCourse], missed_ids: Collection[int], unknown_ids: Collection[int]
     ) -> set[int]:
         """
-        Takes over what a scan has found. A course that is still left out keeps its marks, also with another reason. All
-        others are forgotten.
+        Takes over what a scan has found. A course that is still left out keeps its marks, also with another reason,
+        except if config.json is the reason now or was it before. All others are forgotten.
         @param missed_ids: Courses at which the server has failed
         @param unknown_ids: Other courses of which this scan could not find out anything
         @return: The missed ones at which the server has failed for so long that the user has to know it
@@ -106,6 +123,12 @@ class LeftOutCourseStore:
                 cursor.executemany(
                     'DELETE FROM left_out_courses WHERE course_id = ?;',
                     [(course_id,) for course_id in saved_ids - set(reasons) - missed_ids - set(unknown_ids)],
+                )
+                in_config = f'({", ".join(repr(reason.value) for reason in REASONS_IN_CONFIG)})'
+                cursor.executemany(
+                    f"""UPDATE left_out_courses SET is_notified = 0, is_hidden = 0
+                    WHERE course_id = ? AND (ifnull(reason, '') IN {in_config}) <> (? IN {in_config});""",
+                    list(reasons.items()),
                 )
                 cursor.executemany(
                     """INSERT INTO left_out_courses (course_id, reason) VALUES (?, ?)

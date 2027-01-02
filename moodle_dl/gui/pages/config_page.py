@@ -187,7 +187,7 @@ class ConfigPage(QWidget):
         self.course_list_layout.setSpacing(0)
         self.course_list_layout.setAlignment(Qt.AlignmentFlag.AlignTop)
         self.public_courses = PublicCoursesList()
-        self.public_courses.options_requested.connect(self._open_course_options)
+        self.public_courses.options_requested.connect(self.open_options_of_course)
         self.public_courses.removal_requested.connect(self._on_remove_public_course)
         self.course_list_layout.addWidget(self.public_courses)
         layout.addWidget(self.course_scroll, 1)
@@ -596,7 +596,7 @@ class ConfigPage(QWidget):
                 continue
             fullname = str(course_info['fullname'])
             row = CourseRow(course_id, fullname, self.tr('Options'))
-            row.options_requested.connect(self._open_course_options)
+            row.options_requested.connect(self.open_options_of_course)
             self.course_list_layout.insertWidget(self.course_list_layout.count() - 1, row)
             self._course_rows[course_id] = row
             self._course_checkboxes[course_id] = row.checkbox
@@ -848,7 +848,7 @@ class ConfigPage(QWidget):
         self.select_all_btn.setEnabled(matches > 0)
         self.deselect_all_btn.setEnabled(matches > 0)
 
-    def _open_course_options(self, course_id: int, course_name: str) -> None:
+    def open_options_of_course(self, course_id: int, course_name: str) -> None:
         """Open per-course options dialog."""
         from moodle_dl.gui.dialogs.course_options_dialog import CourseOptionsDialog
 

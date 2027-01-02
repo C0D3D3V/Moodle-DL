@@ -217,16 +217,22 @@ def test_a_token_with_a_trailing_space_works_and_is_censored(run_with_channels, 
 
 
 def test_webhook_urls_that_are_no_list_are_reported(run_with_channels):
-    result = run_with_channels(discord={'webhook_urls': f'{UNREACHABLE}/hook'})
+    result = run_with_channels(discord={'webhook_urls': 5})
 
     assert result.returncode == 0, result.stderr
-    assert 'must be a list of URLs' in result.stderr
+    assert 'discord.webhook_urls in config.json must be a list of addresses' in result.stderr
+
+
+def test_one_webhook_without_the_brackets_of_a_list_gets_the_messages(run_with_channels, messenger):
+    run_with_channels(discord={'webhook_urls': f'{messenger.url}/hook'})
+
+    assert [path for path, _body in messenger.received] == ['/hook']
 
 
 def test_an_invalid_webhook_does_not_disable_the_valid_one(run_with_channels, messenger):
     result = run_with_channels(discord={'webhook_urls': [None, f'{messenger.url}/hook']})
 
-    assert 'must be a list of URLs' in result.stderr
+    assert 'discord.webhook_urls[0] in config.json must be a text. It is ignored.' in result.stderr
     assert [path for path, _body in messenger.received] == ['/hook']
 
 

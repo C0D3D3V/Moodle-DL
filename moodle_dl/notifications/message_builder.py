@@ -17,7 +17,7 @@ from moodle_dl.failures import (
     describe_for_a_bug_report,
 )
 from moodle_dl.language import N_
-from moodle_dl.left_out_courses import LeftOutCourse, Reason
+from moodle_dl.left_out_courses import REASONS_IN_CONFIG, REASONS_OF_THE_WHOLE_LIST, LeftOutCourse, Reason
 from moodle_dl.notifications.message import Entry, Group, Link, Message, MessageKind, Room
 from moodle_dl.notifications.news import Change, CourseNews, State
 from moodle_dl.types import SEPARATOR_OF_SECTIONS
@@ -214,6 +214,14 @@ _RUN_FAILURES = {
         N_('Nothing was downloaded. The files you already have stay as they are.'),
         N_('Choose your courses again on the page Courses, or run moodle-dl --config.'),
     ),
+    RunFailureKind.SETTING: (
+        N_('Moodle-DL can not read a setting'),
+        N_('Nothing was downloaded. The files you already have stay as they are.'),
+        N_(
+            'Open Moodle-DL and scan. It names the setting and leads you there. Or correct config.json, the text below'
+            ' says where.'
+        ),
+    ),
     RunFailureKind.UNEXPECTED: (
         N_('Moodle-DL stopped unexpectedly'),
         N_('The files you already have stay as they are. Moodle-DL tries again next time.'),
@@ -228,6 +236,7 @@ _WITH_TECHNICAL_TEXT = (
     RunFailureKind.NOT_WRITABLE,
     RunFailureKind.DATABASE,
     RunFailureKind.CHOICE_OF_COURSES,
+    RunFailureKind.SETTING,
     RunFailureKind.UNEXPECTED,
 )
 
@@ -512,10 +521,22 @@ class MessageBuilder:
 
     def build_left_out_courses(self, courses: list[LeftOutCourse], room: Room) -> Message:
         "@param courses: At least one"
+        unreadable = [course for course in courses if course.reason is Reason.UNREADABLE_OPTIONS]
         lasting = [course for course in courses if course.reason is Reason.SERVER_FAILS]
-        others = [course for course in courses if course.reason is not Reason.SERVER_FAILS]
+        others = [course for course in courses if course.reason not in (*REASONS_IN_CONFIG, Reason.SERVER_FAILS)]
         own = [course for course in others if course.is_own]
-        groups = [self._group_of_own_courses(own, room)] if own else []
+        groups = [self._group_of_unreadable_options(unreadable, room)] if unreadable else []
+        if any(course.reason is Reason.LIST_UNREADABLE for course in courses):
+            groups.append(
+                Group(
+                    heading=self._gettext(
+                        'Moodle-DL can not read in config.json which public courses you have chosen.'
+                    ),
+                    advice=self._gettext('Add them again in Moodle-DL under Courses.'),
+                )
+            )
+        if own:
+            groups.append(self._group_of_own_courses(own, room))
         for reason in Reason:
             public = [course for course in others if course.reason is reason and not course.is_own]
             if public:
@@ -526,7 +547,10 @@ class MessageBuilder:
             groups[-1] = replace(groups[-1], advice=self._explain_how_to_remove(removable))
         if lasting:
             groups.append(self._group_of_courses_with_a_lasting_fault(lasting, room))
-        promise = self._gettext('Your files stay. Moodle-DL tries again each time, and tells you only once.')
+        if others or lasting:
+            promise = self._gettext('Your files stay. Moodle-DL tries again each time, and tells you only once.')
+        else:
+            promise = self._gettext('Your files stay. Moodle-DL tells you this only once.')
         return self._create_message(
             MessageKind.PROBLEM,
             self._title_of_left_out_courses(courses, sum(course.is_own for course in courses)),
@@ -537,7 +561,7 @@ class MessageBuilder:
 
     def _title_of_left_out_courses(self, courses: list[LeftOutCourse], number_of_own: int) -> str:
         count = len(courses)
-        if any(course.reason is Reason.LIST_REFUSED for course in courses):
+        if any(course.reason in REASONS_OF_THE_WHOLE_LIST for course in courses):
             if number_of_own:
                 return self._gettext('Courses left out')
             return self._gettext('Your public courses are left out')
@@ -554,6 +578,22 @@ class MessageBuilder:
 
     def _name_of_left_out_course(self, course: LeftOutCourse, max_length: int) -> str:
         return one_line(course.name, max_length) or self._gettext('course {id}').format(id=course.course_id)
+
+    def _group_of_unreadable_options(self, courses: list[LeftOutCourse], room: Room) -> Group:
+        advice = self._gettext('Open Moodle-DL and scan. It leads you to the options.')
+        if all(course.is_own for course in courses):
+            # The wizard does not ask about public courses.
+            advice += ' ' + self._gettext('Or run {command}.').format(command='moodle-dl --config')
+        return self._group_of_left_out_courses(
+            self._ngettext(
+                'Moodle-DL can not read some options of this course in config.json.',
+                'Moodle-DL can not read some options of these courses in config.json.',
+                len(courses),
+            ),
+            courses,
+            room,
+            advice=advice,
+        )
 
     def _group_of_own_courses(self, courses: list[LeftOutCourse], room: Room) -> Group:
         count = len(courses)
@@ -627,7 +667,8 @@ class MessageBuilder:
                         name=one_line(course.name, _NAME_IN_LIST), id=course.course_id
                     )
                     if course.name
-                    else self._gettext('ID {id}').format(id=course.course_id)
+                    else self._gettext('ID {id}').format(id=course.course_id),
+                    technical_text=', '.join(course.unreadable_options),
                 )
                 for course in shown
             ],

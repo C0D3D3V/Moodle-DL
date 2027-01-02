@@ -119,8 +119,11 @@
           "excluded_sections": {
             "type": "array",
             "items": {
-              "type": "integer",
-              "minimum": 0
+              "type": [
+                "integer",
+                "string"
+              ],
+              "pattern": "^\\s*[0-9]+\\s*$"
             },
             "description": "These sections of the course are not downloaded. The window and the wizard show the sections with their ids.",
             "default": []

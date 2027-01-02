@@ -5,10 +5,12 @@ from moodle_dl.bundled_tools import find_ffmpeg
 from moodle_dl.cli.prompts import Cutie
 from moodle_dl.config import (
     ConfigHelper,
+    UnreadableChoiceError,
     default_options_of_course,
     exclude_unticked_sections,
     own_name_from,
 )
+from moodle_dl.config_reading import keys_of_options_of_course
 from moodle_dl.config_schema import view_logging_option
 from moodle_dl.core.courses import (
     fetch_all_visible_courses,
@@ -181,6 +183,8 @@ class ConfigWizard:
             Log.blue('Which of the courses should NOT be downloaded?')
             Log.info('If you select no course, all of these courses are downloaded.')
         mode = 'whitelist' if use_whitelist else 'blacklist'
+        if not is_old_choice_readable and not self._may_replace_unreadable_choice():
+            return
         offered_ids = [course.id for course in courses]
         self._tell_about_courses_not_offered(offered_ids, mode)
         Log.info('[You can select with the space bar and confirm your selection with the enter key]')
@@ -199,6 +203,27 @@ class ConfigWizard:
                 self.config.save_changed_choice_of_courses(ticks, shown_ticks, mode, shown_mode)
             else:
                 self.config.save_chosen_courses(offered_ids, chosen_ids, mode)
+
+    def _may_replace_unreadable_choice(self) -> bool:
+        "Asks only if there is a list of courses that would be lost."
+        lists = {
+            key: self.config.get_property_or(key)
+            for key in ('download_course_ids', 'dont_download_course_ids')
+            if self.config.get_property_or(key)
+        }
+        if not lists:
+            return True
+        try:
+            self.config.check_choice_of_courses()
+        except UnreadableChoiceError as error:
+            Log.warning(f'{error}')
+        for key, course_ids in lists.items():
+            number = f'{len(course_ids)} entries' if isinstance(course_ids, list) else 'a value that is no list'
+            Log.warning(f'{key} in config.json has {number}. Your new choice replaces this list.')
+        if Cutie.prompt_yes_or_no(Log.blue_str('Do you want to choose your courses anew?'), default_is_yes=False):
+            return True
+        Log.info('Your choice of courses stays as it is. Correct it in config.json.')
+        return False
 
     def _tell_about_courses_not_offered(self, offered_ids: list[int], new_mode: str):
         saved_mode = self.config.get_course_filter_mode()
@@ -299,7 +324,11 @@ class ConfigWizard:
         sections.
         """
         defaults = default_options_of_course(course.fullname)
-        old_options = {**defaults, **self.config.get_options_of_course(course.id)}
+        unreadable_keys = keys_of_options_of_course(self.config.find_unreadable_options_of_course(course.id))
+        old_options = {
+            key: self.config.get_option_of_course(course.id, key)
+            for key in ('overwrite_name_with', 'create_directory_structure')
+        }
         answers = {
             'overwrite_name_with': self._ask_for_name_of(course, old_options['overwrite_name_with']),
             'create_directory_structure': Cutie.prompt_yes_or_no(
@@ -309,19 +338,23 @@ class ConfigWizard:
         }
         old_open_attempts = self.config.get_own_choice_of_open_quiz_attempts(course.id)
         open_attempts = self._ask_for_open_attempts_of(old_open_attempts)
-        ticks, shown_ticks = self._ask_for_sections_of(course)
-        changes = {key: answer for key, answer in answers.items() if answer != old_options[key]}
+        sections = self._ask_for_sections_of(course)
+        ticks, shown_ticks = sections or ({}, {})
+        has_new_sections = ticks != shown_ticks or (sections is not None and 'excluded_sections' in unreadable_keys)
+        changes = {
+            key: answer for key, answer in answers.items() if answer != old_options[key] or key in unreadable_keys
+        }
         removed_keys = []
         if open_attempts != old_open_attempts:
             if open_attempts is None:
                 removed_keys.append('download_open_quiz_attempts')
             else:
                 changes['download_open_quiz_attempts'] = open_attempts
-        if not changes and not removed_keys and ticks == shown_ticks:
+        if not changes and not removed_keys and not has_new_sections:
             return
         with self.config.in_one_write():
             # Another program can have changed them during the questions.
-            if ticks != shown_ticks:
+            if has_new_sections:
                 changes['excluded_sections'] = exclude_unticked_sections(
                     self.config.get_excluded_sections(course.id), ticks, shown_ticks
                 )
@@ -374,10 +407,10 @@ class ConfigWizard:
                 Log.error(f'{error} The name stays.')
         return own_name
 
-    def _ask_for_sections_of(self, course: Course) -> tuple[dict[int, bool], dict[int, bool]]:
+    def _ask_for_sections_of(self, course: Course) -> tuple[dict[int, bool], dict[int, bool]] | None:
         """
         @return: Whether each section is wanted, and the same before the question. Both are empty if the user keeps the
-            selection or the sections can not be loaded.
+            selection. None if the sections can not be loaded.
         """
         excluded_sections = self.config.get_excluded_sections(course.id)
         question = 'Do you want to exclude individual sections of this course from download?'
@@ -397,7 +430,7 @@ class ConfigWizard:
                 f'The sections of this course could not be loaded. ({describe_error(error)})'
                 ' Their selection stays as it was, your other answers are kept.'
             )
-            return {}, {}
+            return None
         if not sections:
             Log.info('Moodle lists no sections for this course.')
             return {}, {}
@@ -729,7 +762,7 @@ class ConfigWizard:
         """
         shown = self.config.note_what_a_page_shows({key: default})
         answer = Cutie.prompt_yes_or_no(Log.blue_str(question), default_is_yes=default)
-        self.config.save_settings_of_a_page({key: answer}, shown)
+        self.config.save_settings_of_a_page({key: answer}, shown, keeps_wrong_values=False)
         return self.config.get_option(key)
 
     def section_seperator(self):

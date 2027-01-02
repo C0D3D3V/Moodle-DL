@@ -747,12 +747,12 @@ def test_ticks_of_the_user_join_the_choice_of_another_program(program, path, by_
 
 
 def test_old_ticks_do_not_replace_a_choice_that_nobody_can_read(program, path):
-    edit(path, course_filter_mode='Whitelist', download_course_ids=[1])
+    edit(path, course_filter_mode='both', download_course_ids=[1])
     ticks = {1: True, 2: True}
 
     program.save_changed_choice_of_courses(ticks, ticks, 'blacklist', 'blacklist')
 
-    assert saved_in(path)['course_filter_mode'] == 'Whitelist'
+    assert saved_in(path)['course_filter_mode'] == 'both'
 
 
 def test_a_withdrawn_server_stays_withdrawn_if_the_user_adds_another_one(program, path):

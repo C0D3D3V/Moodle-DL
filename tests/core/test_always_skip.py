@@ -55,17 +55,14 @@ def test_deletion_of_a_skipped_file_is_still_recorded(configured, fake_moodle):
     assert changed_files(second) == []
 
 
-@pytest.mark.parametrize('value', ['101::501::/::slides01.pdf', [1, 2], {'a': 1}])
-def test_malformed_list_is_reported_and_the_sync_goes_on(configured, fake_moodle, caplog, value):
+def test_one_entry_without_the_brackets_of_a_list_counts(configured, fake_moodle):
     config, opts = configured
     add_lecture_course(fake_moodle)
-    config.set_property('always_skip_files', value)
+    config.set_property('always_skip_files', SLIDES_KEY)
 
     changes, failed = sync(config, opts)
 
-    assert len(changed_files(changes)) == 1
-    assert failed == []
-    assert 'always_skip_files' in caplog.text
+    assert (changed_files(changes), failed) == ([], [])
 
 
 @pytest.mark.parametrize(

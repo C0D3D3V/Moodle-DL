@@ -403,7 +403,7 @@ QCheckBox::indicator:hover, QRadioButton::indicator:hover { border-color: $accen
 QCheckBox::indicator:checked, QTreeView::indicator:checked {
     background: $accent; border-color: $accent; image: url($pictures/check.svg);
 }
-QTreeView::indicator:indeterminate {
+QCheckBox::indicator:indeterminate, QTreeView::indicator:indeterminate {
     background: $accent; border-color: $accent; image: url($pictures/minus.svg);
 }
 QRadioButton::indicator:checked {

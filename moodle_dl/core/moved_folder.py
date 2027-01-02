@@ -112,9 +112,11 @@ class _SavedFile:
 def find_move(session: 'Session') -> Move | None:
     """
     @return: None if there is nothing to correct
+    @raise UnreadableSettingError: config.json does not say which folders to use
     @raise UnreadableDatabaseError: Nothing may use the folders of config.json
     @raise sqlite3.Error: The database can not be read, and the settings name no old folder
     """
+    session.config.check_folders()
     return find_move_of(Path(session.opts.path), *_read_saved_folders(session.config))
 
 

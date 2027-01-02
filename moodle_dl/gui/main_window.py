@@ -9,6 +9,7 @@ from PySide6.QtGui import QAction, QKeySequence
 from PySide6.QtWidgets import QApplication, QHBoxLayout, QMainWindow, QStackedWidget, QWidget
 
 from moodle_dl.config import ConfigHelper
+from moodle_dl.config_reading import UnreadableSettingError
 from moodle_dl.core.errors import LoginNeededError
 from moodle_dl.core.login import log_out
 from moodle_dl.core.moved_folder import UnreadableDatabaseError, find_move
@@ -181,6 +182,8 @@ class MainWindow(QMainWindow):
             page.login_needed_message.new_login_wanted.connect(self._on_new_login_wanted)
         self.download_page.course_choice_wanted.connect(self._on_course_choice_wanted)
         self.download_page.public_course_wanted.connect(self._on_public_course_wanted)
+        self.download_page.course_options_wanted.connect(self._on_course_options_wanted)
+        self.download_page.setting_wanted.connect(self._on_setting_wanted)
         self.switched_off_notice = SwitchedOffNotice(
             self._view_of_folder,
             self.config,
@@ -195,6 +198,9 @@ class MainWindow(QMainWindow):
         # Parts of this page and the windows above it save on their own while it has unsaved ticks.
         self.switched_off_notice.changed.connect(
             self.config_page.show_options_changed_elsewhere, Qt.ConnectionType.QueuedConnection
+        )
+        self.switched_off_notice.changed.connect(
+            self.settings_page.show_permissions_changed_elsewhere, Qt.ConnectionType.QueuedConnection
         )
         for page in (self.download_page, self.config_page, self.settings_page, self.notifications_page):
             page.switched_off_message.options_wanted.connect(self._on_switched_off_option_wanted)
@@ -437,6 +443,15 @@ class MainWindow(QMainWindow):
         if self._go_to(self.PAGE_SETTINGS):
             self.settings_page.show_connection()
 
+    def _on_setting_wanted(self, key: str) -> None:
+        if self._go_to(self.PAGE_SETTINGS):
+            self.settings_page.show_setting(key)
+
+    def _on_course_options_wanted(self, course_id: int, course_name: str) -> None:
+        self.config_page.open_options_of_course(course_id, course_name)
+        # The window of the course is open above any page, so the Download page does not notice that it is shown again.
+        self.download_page.scan_if_outdated()
+
     def _on_public_course_wanted(self, course_id: int) -> None:
         self._navigate(self.PAGE_CONFIG)
         self.config_page.show_public_course(course_id)
@@ -499,14 +514,14 @@ class MainWindow(QMainWindow):
             move = find_move(Session(self.opts, self.config))
             if move is None or move.can_wait and self.download_page.keeps_old_paths:
                 return False
-        except UnreadableDatabaseError as error:
+        except (UnreadableDatabaseError, UnreadableSettingError) as error:
             logging.debug('No files are listed: %s', error)
         except sqlite3.Error:
             # The dialog reports it.
             return False
         if not self._may_leave_page():
             return True
-        # The scan corrects the paths, asks, or says that the database can not be read.
+        # The scan corrects the paths, asks, or says what can not be read.
         self.download_page.invalidate()
         self._navigate(self.PAGE_DOWNLOAD)
         return True

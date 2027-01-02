@@ -43,22 +43,17 @@ def use_saved_run_options(opts: MoodleDlOpts, config: ConfigHelper) -> None:
 
 
 def get_saved_run_options(config: ConfigHelper) -> dict[str, Any]:
-    "Return the valid run options of config.json. Invalid ones are reported and left out."
+    "@return: Those of config.json that are readable. ConfigHelper.load() names the others."
     saved = {}
     for option in RUN_OPTIONS:
         name = option.key
-        value = config.get_property_or(name)
-        if value is None:
+        if config.get_property_or(name) is None or config.is_unreadable(name):
             continue
-        if option.kind.accepts(value):
-            limit = SAVED_OPTION_LIMITS.get(name, value)
-            if value > limit:
-                logging.warning('%s in config.json is limited to %d.', name, limit)
-            saved[name] = min(value, limit)
-        else:
-            logging.error(
-                '%s in config.json must be %s. The default (%s) is used.', name, option.kind.expected, option.default
-            )
+        value = config.get_option(name)
+        limit = SAVED_OPTION_LIMITS.get(name, value)
+        if value > limit:
+            logging.warning('%s in config.json is limited to %d.', name, limit)
+        saved[name] = min(value, limit)
     return saved
 
 

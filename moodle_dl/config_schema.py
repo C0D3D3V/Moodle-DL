@@ -47,10 +47,11 @@ def view_logging_option(mod: str) -> str:
     return f'download_{mod}_and_log_view'
 
 
-_COURSE_IDS = ListOf(Identifier(), 'course ids')
-_SERVERS = 'server names'
+_COURSE_IDS = ListOf(Identifier(), 'course ids', can_be_split=True)
+_SERVERS = ListOf(Text(), 'server names', can_be_split=True)
 _SEE_LISTS_OF_WEBSITES = 'see [linked files](linked-files.md#whitelist-and-blacklist)'
-_PASSWORDS = OneOf((Text(), ListOf(Text(), 'passwords')))
+_NAME = Text(can_be_a_number=True)
+_PASSWORDS = OneOf((_NAME, ListOf(_NAME, 'passwords')))
 
 LOGIN = OptionGroup(
     'Login',
@@ -84,6 +85,7 @@ LOGIN = OptionGroup(
             'The old address of your Moodle. Normally missing. Written if you say that your Moodle has moved, or if'
             ' only http or `www.` changes, and removed by the next run.',
             since='2.4.0',
+            is_read_elsewhere=True,
         ),
     ),
 )
@@ -92,16 +94,17 @@ COURSE_OPTIONS = Fields(
     (
         Option(
             'original_name',
-            Text(),
+            _NAME,
             'The name of the course in Moodle when its options were saved first. It is not needed.',
             since='1.6',
         ),
         Option(
             'overwrite_name_with',
-            OneOf((Text(), Nothing())),
+            OneOf((_NAME, Nothing())),
             'Your own name for the course. Its folder gets this name too.',
             default_in_words='the name in Moodle',
             since='1.6',
+            must_be_readable=True,
         ),
         Option(
             'create_directory_structure',
@@ -109,14 +112,16 @@ COURSE_OPTIONS = Fields(
             'With `false`, the folder of the course has no subfolders.',
             True,
             since='1.6',
+            must_be_readable=True,
         ),
         Option(
             'excluded_sections',
-            ListOf(WholeNumber(), 'section ids'),
+            ListOf(Identifier(), 'section ids', can_be_split=True),
             'These sections of the course are not downloaded. The window and the wizard show the sections with'
             ' their ids.',
             [],
             since='2.2.1.3',
+            must_be_readable=True,
         ),
         Option(
             'download_open_quiz_attempts',
@@ -141,6 +146,7 @@ COURSES = OptionGroup(
             'Which list of courses counts, see [the choice of courses](#if-the-choice-of-courses-cannot-be-read).',
             'blacklist',
             since='2.4.0',
+            must_be_readable=True,
         ),
         Option(
             'download_course_ids',
@@ -148,6 +154,7 @@ COURSES = OptionGroup(
             'With the mode `"whitelist"`, only these courses are downloaded.',
             [],
             since='1.4',
+            must_be_readable=True,
         ),
         Option(
             'dont_download_course_ids',
@@ -155,6 +162,7 @@ COURSES = OptionGroup(
             'With the mode `"blacklist"`, these courses are not downloaded.',
             [],
             since='1.0',
+            must_be_readable=True,
         ),
         Option(
             'download_public_course_ids',
@@ -169,6 +177,7 @@ COURSES = OptionGroup(
             'Further options for single courses. Each key is the id of a course, for example `"27288"`.',
             {},
             since='1.6',
+            must_be_readable=True,
         ),
     ),
 )
@@ -325,19 +334,21 @@ LINKS = OptionGroup(
         ),
         Option(
             'download_domains_whitelist',
-            ListOf(Text(), _SERVERS),
+            _SERVERS,
             'If it is not empty, only linked files of these websites and their subdomains are downloaded. Needs'
             f' `download_linked_files`, {_SEE_LISTS_OF_WEBSITES}.',
             [],
             since='1.9',
+            must_be_readable=True,
         ),
         Option(
             'download_domains_blacklist',
-            ListOf(Text(), _SERVERS),
+            _SERVERS,
             'Linked files of these websites and their subdomains are not downloaded. Needs `download_linked_files`,'
             f' {_SEE_LISTS_OF_WEBSITES}.',
             [],
             since='1.9',
+            must_be_readable=True,
         ),
         Option(
             'download_also_with_cookie',
@@ -366,6 +377,7 @@ LINKS = OptionGroup(
                 ' playlist.'
             ),
             since='2.2.2.0',
+            is_read_elsewhere=True,
         ),
         Option(
             'video_passwords',
@@ -383,6 +395,7 @@ LINKS = OptionGroup(
             ' shell runs the command, see [external programs](external-downloaders.md).',
             {},
             since='2.2.0.2',
+            is_read_elsewhere=True,
         ),
     ),
 )
@@ -392,11 +405,12 @@ LEFT_OUT_FILES = OptionGroup(
     options=(
         Option(
             'exclude_file_extensions',
-            OneOf((ListOf(Text()), Text())),
+            OneOf((ListOf(_NAME), Text())),
             'Files with these endings are not downloaded, see [file extensions](exclude-file-extensions.md). With or'
             ' without a dot, upper and lower case are the same.',
             [],
             since='2.2.0.1',
+            must_be_readable=True,
         ),
         Option(
             'max_file_size',
@@ -406,6 +420,7 @@ LEFT_OUT_FILES = OptionGroup(
             ' websites.',
             0,
             since='2.3.2.4',
+            must_be_readable=True,
         ),
         Option(
             'always_skip_files',
@@ -413,6 +428,7 @@ LEFT_OUT_FILES = OptionGroup(
             'Files that no run downloads, see [files that are always skipped](#files-that-are-always-skipped).',
             [],
             since='2.4.0',
+            must_be_readable=True,
         ),
     ),
 )
@@ -426,6 +442,7 @@ PLACES = OptionGroup(
             'The folder for the downloaded files.',
             default_in_words='the folder of `config.json`',
             since='2.3.1.5',
+            must_be_readable=True,
         ),
         Option(
             'misc_files_path',
@@ -433,6 +450,7 @@ PLACES = OptionGroup(
             'The folder for the files that Moodle-DL needs itself, like `moodle_state.db` and `Cookies.txt`.',
             default_in_words='the folder of `config.json`',
             since='2.3.1.5',
+            must_be_readable=True,
         ),
         Option(
             'restricted_filenames',
@@ -446,6 +464,7 @@ PLACES = OptionGroup(
                 ' stay.'
             ),
             since='2.0.9',
+            must_be_readable=True,
         ),
         Option(
             'write_link',
@@ -535,7 +554,7 @@ CONNECTION = OptionGroup(
         ),
         Option(
             'send_token_unencrypted_to',
-            ListOf(Text(), _SERVERS),
+            _SERVERS,
             'Servers without encryption that get your token, for example `["files.uni.example"]`. **Dangerous:'
             ' others in the same network can read the token, and with it they can see your courses, grades and'
             ' messages, and act in your name.**',
@@ -550,6 +569,7 @@ CONNECTION = OptionGroup(
             ),
             since='2.4.0',
             needs_permission=Risk.TOKEN_READABLE,
+            is_read_elsewhere=True,
         ),
     ),
 )
@@ -589,8 +609,8 @@ CHANNELS: dict[str, Fields] = {
             Option('sender', Text(), 'The address that sends the mails.', is_required=True),
             Option('server_host', Text(), 'The SMTP server of your mail provider.', is_required=True),
             Option('server_port', Identifier(), 'The port of this server, usually 587.', is_required=True),
-            Option('username', Text(), 'Your user name at this server.', ''),
-            Option('password', Text(), 'Your password at this server.', '', is_secret=True),
+            Option('username', _NAME, 'Your user name at this server.', ''),
+            Option('password', _NAME, 'Your password at this server.', '', is_secret=True),
             Option('target', Text(), 'The address that gets the mails.', is_required=True),
             _send_error_msg(True),
         )
@@ -599,7 +619,7 @@ CHANNELS: dict[str, Fields] = {
         (
             Option(
                 'topic',
-                Text(),
+                _NAME,
                 'The name of your topic. Everybody who knows it can read the messages.',
                 is_secret=True,
                 is_required=True,
@@ -616,7 +636,7 @@ CHANNELS: dict[str, Fields] = {
     'xmpp': Fields(
         (
             Option('sender', Text(), 'The address (JID) that sends the messages.', is_required=True),
-            Option('password', Text(), 'The password of the sender.', '', is_secret=True),
+            Option('password', _NAME, 'The password of the sender.', '', is_secret=True),
             Option('target', Text(), 'The address (JID) that gets the messages.', is_required=True),
             _send_error_msg(True),
         )
@@ -645,6 +665,7 @@ NOTIFICATIONS = OptionGroup(
             ' that are already saved keep their language. Every other language gives English.',
             SYSTEM_LANGUAGE,
             since='2.4.0',
+            is_read_elsewhere=True,
         ),
         Option(
             'system_language',
@@ -654,6 +675,7 @@ NOTIFICATIONS = OptionGroup(
             ' environment, or else English.',
             default_in_words='written by Moodle-DL',
             since='2.4.0',
+            is_read_elsewhere=True,
         ),
         Option(
             'complete_lists_in_notifications',
@@ -696,6 +718,7 @@ OTHERS = OptionGroup(
                 ' cookies that Moodle-DL knows are censored.'
             ),
             since='1.0',
+            is_read_elsewhere=True,
         ),
         Option(
             'switched_off_after_damage',

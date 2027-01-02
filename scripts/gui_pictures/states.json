@@ -66,6 +66,10 @@
     "no-chosen-course": "No course ticked",
     "chosen-course-not-listed": "The ticked course is not listed",
     "scan-with-unreadable-choice": "The choice can not be read",
+    "scan-with-unreadable-setting": "A setting can not be read",
+    "scan-with-unreadable-skip-list": "The list of skipped files can not be read",
+    "course-with-unreadable-options": "The options of a course can not be read",
+    "courses-with-unreadable-options": "The options of several courses can not be read",
     "own-course-left-out": "One of your courses is left out",
     "course-with-a-lasting-fault": "The server fails at a course for days",
     "course-with-a-fault": "The server failed at a course",
@@ -138,6 +142,8 @@
     "settings-wrong-server": "A line is no server",
     "settings-not-saved": "Settings not saved, damaged file",
     "settings-switched-off": "Options are off after a damaged file",
+    "settings-unreadable": "Folders that can not be read",
+    "settings-unreadable-filters": "Filters that can not be read",
     "settings-flags": "Started with a flag"
   },
   "notifications": {
@@ -153,6 +159,7 @@
   },
   "dialogs": {
     "course-options": "Options of a course",
+    "course-options-unreadable": "Options of a course that can not be read",
     "add-public-course": "Add a public course",
     "add-public-course-searching": "Moodle is searching",
     "add-public-course-none": "No public course found",

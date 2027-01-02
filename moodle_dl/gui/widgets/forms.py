@@ -263,6 +263,22 @@ class SearchField(QLineEdit):
         painter.end()
 
 
+def set_answer(checkbox: QCheckBox, is_ticked: bool | None) -> None:
+    "@param is_ticked: None if nobody knows it. Then the box is half ticked until the user presses it."
+    if is_ticked is None:
+        checkbox.setCheckState(Qt.CheckState.PartiallyChecked)
+        # Otherwise the third state would come back with every third click.
+        checkbox.clicked.connect(lambda: checkbox.setTristate(False))
+    else:
+        checkbox.setTristate(False)
+        checkbox.setCheckState(Qt.CheckState.Checked if is_ticked else Qt.CheckState.Unchecked)
+
+
+def answer_of(checkbox: QCheckBox) -> bool | None:
+    "isChecked() is true for a box that is half ticked."
+    return None if checkbox.checkState() == Qt.CheckState.PartiallyChecked else checkbox.isChecked()
+
+
 class ElidedCheckBox(QCheckBox):
     "Shortens a long text with dots in place of making the page wider. The tooltip shows all of it."
 

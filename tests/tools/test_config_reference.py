@@ -27,8 +27,10 @@ def run(monkeypatch, *arguments) -> int:
 
 def test_an_old_file_is_found_and_written_anew(copies, monkeypatch, capsys):
     current = [path.read_text(encoding='utf-8') for path in copies]
-    for path in copies:
-        path.write_text(path.read_text(encoding='utf-8').replace('website', 'page'), encoding='utf-8')
+    start = config_reference.START
+    old_texts = (current[0].replace(start, f'{start}\n\nAn old line'), '{}')
+    for path, old in zip(copies, old_texts, strict=True):
+        path.write_text(old, encoding='utf-8')
 
         assert run(monkeypatch, '--check') == 1
         assert f'{path.name} is old' in capsys.readouterr().out

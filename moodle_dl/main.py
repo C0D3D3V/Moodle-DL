@@ -33,6 +33,7 @@ from moodle_dl.cli.moved_folder import UnclearFolderError, follow_moved_folder
 from moodle_dl.cli.public_courses import add_public_courses, remove_public_courses
 from moodle_dl.cli.switched_off import tell_once_what_is_off
 from moodle_dl.config import ConfigHelper
+from moodle_dl.config_reading import UnreadableSettingError
 from moodle_dl.core.errors import LoginNeededError
 from moodle_dl.core.moved_folder import UnreadableDatabaseError
 from moodle_dl.core.moved_moodle import note_former_address
@@ -769,6 +770,12 @@ def _run_program(args, asks_for_folder: bool):
 
     try:
         session = Session(opts, config)
+        try:
+            # The lock lies in one of them.
+            config.check_folders()
+        except UnreadableSettingError as error:
+            report_failed_run(get_all_notify_services(config), error)
+            raise
         with run_lock(session):
             try:
                 follow_moved_folder(session)

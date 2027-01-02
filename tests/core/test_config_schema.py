@@ -161,6 +161,10 @@ class RecordingDict(dict):
         self.asked_keys.add(key)
         return super().__getitem__(key)
 
+    def __contains__(self, key):
+        self.asked_keys.add(key)
+        return super().__contains__(key)
+
     def get(self, key, default=None):
         self.asked_keys.add(key)
         return super().get(key, default)
@@ -189,7 +193,7 @@ def test_a_run_asks_only_for_keys_of_the_schema(workdir, fake_moodle, monkeypatc
     sync(config, opts)
     notify_about_error(get_all_notify_services(config), 'Something failed')
 
-    assert asked_keys - {option.key for option in CONFIG.options} == set()
+    assert asked_keys - {option.key for option in CONFIG.options} - {*FORMER_KEYS} == set()
     only_with_a_lesson = {'download_all_lesson_pages'}
     assert asked_keys >= {*switches, *CHANNELS, 'max_file_size', 'write_link'} - only_with_a_lesson
 
@@ -272,36 +276,46 @@ def test_each_default_is_a_value_that_its_option_accepts():
 @pytest.mark.parametrize(
     ('settings', 'getter', 'value'),
     [
-        ({'download_forums': 'false'}, 'get_download_forums', 'false'),
-        ({'download_forums': None}, 'get_download_forums', None),
+        ({'download_forums': 'false'}, 'get_download_forums', False),
+        ({'download_forums': None}, 'get_download_forums', False),
         ({'download_open_quiz_attempts': 'true'}, 'get_download_open_quiz_attempts', False),
         ({'download_all_lesson_pages': 1}, 'get_download_all_lesson_pages', False),
         ({'download_lti_and_log_view': 'true'}, 'get_view_logging_mods', []),
-        ({'max_file_size': '10'}, 'get_max_file_size', '10'),
-        ({'course_filter_mode': 'Whitelist'}, 'get_course_filter_mode', 'blacklist'),
+        ({'max_file_size': '10'}, 'get_max_file_size', 10),
+        ({'max_file_size': 10.0}, 'get_max_file_size', 10),
+        ({'max_file_size': None}, 'get_max_file_size', 0),
+        ({'course_filter_mode': ' Whitelist '}, 'get_course_filter_mode', 'whitelist'),
+        ({'course_filter_mode': 'both'}, 'get_course_filter_mode', 'blacklist'),
         ({'course_filter_mode': None}, 'get_course_filter_mode', 'blacklist'),
         ({'download_public_course_ids': ['12', 7]}, 'get_download_public_course_ids', [12, 7]),
         ({'download_public_course_ids': None}, 'get_download_public_course_ids', []),
-        ({'download_domains_blacklist': 'files.invalid'}, 'get_download_domains_blacklist', 'files.invalid'),
+        ({'download_domains_blacklist': 'files.invalid'}, 'get_download_domains_blacklist', ['files.invalid']),
+        (
+            {'download_domains_blacklist': 'a.invalid, b.invalid'},
+            'get_download_domains_blacklist',
+            ['a.invalid', 'b.invalid'],
+        ),
         ({'send_token_unencrypted_to': 'files.invalid'}, 'get_servers_allowed_without_encryption', []),
-        ({'exclude_file_extensions': '.PNG'}, 'get_exclude_file_extensions', ['png']),
-        ({'always_skip_files': ['a', 1]}, 'get_always_skip_files', []),
+        ({'exclude_file_extensions': '.PNG, jpg'}, 'get_exclude_file_extensions', ['png', 'jpg']),
         ({'yt_dlp_options': None}, 'get_yt_dlp_options', {}),
-        ({'video_passwords': []}, 'get_video_passwords', []),
+        ({'video_passwords': []}, 'get_video_passwords', {}),
+        ({'video_passwords': {'a': 5, 'b': {}}}, 'get_video_passwords', {'a': '5', 'b': []}),
         ({'options_of_courses': []}, 'get_options_of_courses', {}),
-        ({'complete_lists_in_notifications': 'true'}, 'has_complete_lists_in_notifications', False),
+        ({'complete_lists_in_notifications': 'true'}, 'has_complete_lists_in_notifications', True),
+        ({'download_submissions': 1}, 'get_download_submissions', False),
+        ({'download_lessons': 'true'}, 'get_download_lessons', False),
         ({'language': 'de-AT'}, 'get_language_choice', 'de'),
         ({'language': None}, 'get_language_choice', 'en'),
     ],
 )
-def test_what_a_getter_makes_of_an_odd_value_stays(load_config, settings, getter, value):
+def test_what_a_getter_makes_of_an_odd_value(load_config, settings, getter, value):
     found = getattr(load_config(**settings), getter)()
 
     assert repr(found) == repr(value)
 
 
 def test_a_wrong_mode_of_the_course_list_names_the_allowed_ones(load_config, caplog):
-    load_config(course_filter_mode='Whitelist').get_course_filter_mode()
+    load_config(course_filter_mode='both').get_course_filter_mode()
 
     assert 'course_filter_mode in config.json must be "whitelist" or "blacklist"' in caplog.text
 

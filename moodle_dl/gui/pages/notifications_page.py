@@ -97,8 +97,8 @@ class DiscordPanel(ChannelPanel):
         self.add_error_reports_option()
 
     def show_settings(self, settings: dict) -> None:
-        webhook_urls = settings.get('webhook_urls')
-        self.webhooks_input.setPlainText('\n'.join(map(str, webhook_urls)) if isinstance(webhook_urls, list) else '')
+        webhook_urls = CHANNELS['discord']['webhook_urls'].read_from(settings).value
+        self.webhooks_input.setPlainText('\n'.join(webhook_urls or []))
         self.show_error_reports_option(settings)
 
     def settings(self) -> dict:

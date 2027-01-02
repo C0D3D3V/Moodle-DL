@@ -816,12 +816,24 @@
         <translation>Moodle-DL speichert gerade keine Tests. Kreuze dafür unter Welche Inhalte Tests an.</translation>
     </message>
     <message>
+        <source>The saved sections can not be read. Load them and untick the ones to leave out.</source>
+        <translation>Die gespeicherten Abschnitte sind nicht lesbar. Lade sie und nimm den Haken bei denen weg, die ausgelassen werden sollen.</translation>
+    </message>
+    <message>
         <source>Left out now: {}. Load the sections to change that.</source>
         <translation>Zurzeit ausgelassen: {}. Lade die Abschnitte, um das zu ändern.</translation>
     </message>
     <message>
         <source>All sections are downloaded. Load them to leave some out.</source>
         <translation>Alle Abschnitte werden heruntergeladen. Lade sie, um welche auszulassen.</translation>
+    </message>
+    <message>
+        <source>The saved name can not be read. Write it again.</source>
+        <translation>Der gespeicherte Name ist nicht lesbar. Schreib ihn neu.</translation>
+    </message>
+    <message>
+        <source>The saved choice can not be read. Set the tick as it was.</source>
+        <translation>Die gespeicherte Wahl ist nicht lesbar. Setze den Haken wie vorher.</translation>
     </message>
     <message>
         <source>The sections are loading...</source>
@@ -1009,6 +1021,14 @@
         <translation>Kurse auswählen</translation>
     </message>
     <message>
+        <source>Open settings</source>
+        <translation>Einstellungen öffnen</translation>
+    </message>
+    <message>
+        <source>Open folder</source>
+        <translation>Ordner öffnen</translation>
+    </message>
+    <message>
         <source>Stop waiting</source>
         <translation>Nicht mehr warten</translation>
     </message>
@@ -1153,12 +1173,28 @@
         <translation>Moodle-DL lädt nur angekreuzte Kurse herunter.</translation>
     </message>
     <message>
+        <source>All chosen courses are left out. The message below says why.</source>
+        <translation>Alle gewählten Kurse werden ausgelassen. Die Meldung darunter sagt, warum.</translation>
+    </message>
+    <message>
+        <source>All chosen courses are left out, because Moodle-DL can not read their options.</source>
+        <translation>Alle gewählten Kurse werden ausgelassen, weil Moodle-DL ihre Optionen nicht lesen kann.</translation>
+    </message>
+    <message>
+        <source>No course was scanned</source>
+        <translation>Kein Kurs wurde gescannt</translation>
+    </message>
+    <message>
         <source>Space ticks a file that you want to skip, {} ticks all. Shift+Tab leads to the buttons for the ticked files.</source>
         <translation>Die Leertaste kreuzt eine Datei an, die du überspringen möchtest, {} alle. Umschalt+Tab führt zu den Schaltflächen für die angekreuzten Dateien.</translation>
     </message>
     <message>
         <source>You are logged in again.</source>
         <translation>Du bist wieder angemeldet.</translation>
+    </message>
+    <message>
+        <source>The folder did not open. Open it yourself: {}</source>
+        <translation>Der Ordner ließ sich nicht öffnen. Öffne ihn selbst: {}</translation>
     </message>
     <message>
         <source>Your browser did not open. Open this address yourself: {}</source>
@@ -1438,6 +1474,22 @@
         <source>Your files do not have the new address yet. Nothing was changed, and you stay logged in.</source>
         <translation>Deine Dateien haben die neue Adresse noch nicht. Es wurde nichts geändert, und du bleibst angemeldet.</translation>
     </message>
+    <message>
+        <source>Moodle-DL can not read your setting {name}, so nothing was downloaded. Probably the file with your settings (config.json) was changed by hand. Open the settings, set it again there and save.</source>
+        <translation>Moodle-DL kann deine Einstellung {name} nicht lesen, deshalb wurde nichts heruntergeladen. Vermutlich wurde die Datei mit deinen Einstellungen (config.json) von Hand geändert. Öffne die Einstellungen, stelle sie dort neu ein und speichere.</translation>
+    </message>
+    <message>
+        <source>Moodle-DL can not read these settings: {names}. So nothing was downloaded. Probably the file with your settings (config.json) was changed by hand. Open the settings, set them again there and save.</source>
+        <translation>Moodle-DL kann diese Einstellungen nicht lesen: {names}. Deshalb wurde nichts heruntergeladen. Vermutlich wurde die Datei mit deinen Einstellungen (config.json) von Hand geändert. Öffne die Einstellungen, stelle sie dort neu ein und speichere.</translation>
+    </message>
+    <message>
+        <source>Moodle-DL can not read the list of files that you always skip, so nothing was downloaded. Open the folder and correct &quot;always_skip_files&quot; in config.json, the file with your settings, with a text editor. There must be a list of texts, like [&quot;a&quot;, &quot;b&quot;]. If you do not know what it was, write []. Then you can skip the files again.</source>
+        <translation>Moodle-DL kann die Liste der Dateien, die du immer überspringst, nicht lesen, deshalb wurde nichts heruntergeladen. Öffne den Ordner und korrigiere &quot;always_skip_files&quot; in config.json, der Datei mit deinen Einstellungen, mit einem Texteditor. Dort muss eine Liste von Texten stehen, wie [&quot;a&quot;, &quot;b&quot;]. Weißt du nicht mehr, was es war, schreib []. Dann kannst du die Dateien neu überspringen.</translation>
+    </message>
+    <message>
+        <source>Moodle-DL can not read the options of your single courses, so nothing was downloaded. Open the folder and correct &quot;options_of_courses&quot; in config.json, the file with your settings, with a text editor. There must be an object in curly brackets. If you do not know what it was, write {}. Then all courses have the usual options, without your own folder names and with all sections.</source>
+        <translation>Moodle-DL kann die Optionen deiner einzelnen Kurse nicht lesen, deshalb wurde nichts heruntergeladen. Öffne den Ordner und korrigiere &quot;options_of_courses&quot; in config.json, der Datei mit deinen Einstellungen, mit einem Texteditor. Dort muss ein Objekt in geschweiften Klammern stehen. Weißt du nicht mehr, was es war, schreib {}. Dann haben alle Kurse die üblichen Optionen, ohne deine eigenen Ordnernamen und mit allen Abschnitten.</translation>
+    </message>
 </context>
 <context>
     <name>FfmpegHint</name>
@@ -1707,6 +1759,14 @@
 <context>
     <name>LeftOutCoursesMessage</name>
     <message>
+        <source>Open options</source>
+        <translation>Optionen öffnen</translation>
+    </message>
+    <message>
+        <source>Choose courses</source>
+        <translation>Kurse auswählen</translation>
+    </message>
+    <message>
         <source>Open in Moodle</source>
         <translation>In Moodle öffnen</translation>
     </message>
@@ -1727,8 +1787,20 @@
         <translation>Dein Moodle hatte ein Problem mit diesen Kursen: {names}. Dieser Scan hat sie ausgelassen, der nächste versucht es wieder.</translation>
     </message>
     <message>
+        <source>Moodle-DL can not read which public courses you have chosen, so they are left out. Your files stay. Add them again under Courses.</source>
+        <translation>Moodle-DL kann nicht lesen, welche öffentlichen Kurse du gewählt hast, deshalb werden sie ausgelassen. Deine Dateien bleiben. Füge sie unter Kurse neu hinzu.</translation>
+    </message>
+    <message>
         <source>Moodle does not answer the question about public courses, so they are left out. Your files stay, and each scan tries it again.</source>
         <translation>Moodle beantwortet die Frage nach öffentlichen Kursen nicht, deshalb werden sie ausgelassen. Deine Dateien bleiben, und jeder Scan versucht es wieder.</translation>
+    </message>
+    <message>
+        <source>The course &quot;{name}&quot; is left out, because Moodle-DL can not read these options of it: {options}. Probably the file with your settings (config.json) was changed by hand. Your files stay. Open the options, set them again and save.</source>
+        <translation>Der Kurs &quot;{name}&quot; wird ausgelassen, weil Moodle-DL diese Optionen nicht lesen kann: {options}. Vermutlich wurde die Datei mit deinen Einstellungen (config.json) von Hand geändert. Deine Dateien bleiben. Öffne die Optionen, stelle sie neu ein und speichere.</translation>
+    </message>
+    <message>
+        <source>{n} courses are left out, because Moodle-DL can not read some of their options: {names}. Probably the file with your settings (config.json) was changed by hand. Your files stay. Open &quot;Options&quot; at each of them under Courses, set them again and save.</source>
+        <translation>{n} Kurse werden ausgelassen, weil Moodle-DL einige ihrer Optionen nicht lesen kann: {names}. Vermutlich wurde die Datei mit deinen Einstellungen (config.json) von Hand geändert. Deine Dateien bleiben. Öffne unter Kurse bei jedem davon &quot;Optionen&quot;, stelle sie neu ein und speichere.</translation>
     </message>
     <message>
         <source>Moodle has had a problem with {n} courses for more than a day: {names}. Your files stay, and each scan tries it again. Open the courses in your browser and tell the support of your university.</source>
@@ -1957,17 +2029,6 @@
     </message>
 </context>
 <context>
-    <name>LongLists</name>
-    <message>
-        <source>{names_after_a_preposition} and {n} more</source>
-        <translation>{names_after_a_preposition} und {n} weiteren</translation>
-    </message>
-    <message>
-        <source>{names} and {n} more</source>
-        <translation>{names} und {n} weitere</translation>
-    </message>
-</context>
-<context>
     <name>LoginPage</name>
     <message>
         <source>This is another account</source>
@@ -2060,6 +2121,17 @@
     <message>
         <source>Opening...</source>
         <translation>Wird geöffnet...</translation>
+    </message>
+</context>
+<context>
+    <name>LongLists</name>
+    <message>
+        <source>{names_after_a_preposition} and {n} more</source>
+        <translation>{names_after_a_preposition} und {n} weiteren</translation>
+    </message>
+    <message>
+        <source>{names} and {n} more</source>
+        <translation>{names} und {n} weitere</translation>
     </message>
 </context>
 <context>
@@ -2804,6 +2876,30 @@
     <message>
         <source>Do not check certificates</source>
         <translation>Zertifikate nicht prüfen</translation>
+    </message>
+    <message>
+        <source>The saved websites can not be read. Write them again and save.</source>
+        <translation>Die gespeicherten Websites sind nicht lesbar. Schreib sie neu und speichere.</translation>
+    </message>
+    <message>
+        <source>The saved folder can not be read. Choose it again and save.</source>
+        <translation>Der gespeicherte Ordner ist nicht lesbar. Wähle ihn neu und speichere.</translation>
+    </message>
+    <message>
+        <source>The saved folder can not be read. Choose the one with the file moodle_state.db again and save. In another one, Moodle-DL does not know what it has already downloaded.</source>
+        <translation>Der gespeicherte Ordner ist nicht lesbar. Wähle wieder den mit der Datei moodle_state.db und speichere. In einem anderen weiß Moodle-DL nicht, was es schon heruntergeladen hat.</translation>
+    </message>
+    <message>
+        <source>The saved choice can not be read. Set the tick as it was and save, otherwise files get other names.</source>
+        <translation>Die gespeicherte Wahl ist nicht lesbar. Setze den Haken wie vorher und speichere, sonst heißen Dateien anders.</translation>
+    </message>
+    <message>
+        <source>The saved file types can not be read. Write them again and save.</source>
+        <translation>Die gespeicherten Dateitypen sind nicht lesbar. Schreib sie neu und speichere.</translation>
+    </message>
+    <message>
+        <source>The saved size can not be read. Enter it again and save.</source>
+        <translation>Die gespeicherte Größe ist nicht lesbar. Gib sie neu ein und speichere.</translation>
     </message>
     <message>
         <source>This line is not a server. Write it like files.uni.example, one per line.</source>
