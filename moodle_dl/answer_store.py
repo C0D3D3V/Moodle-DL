@@ -10,6 +10,8 @@ from typing import NamedTuple
 from moodle_dl.sqlite_transaction import transaction
 
 SECONDS_PER_DAY = 24 * 60 * 60
+# In the place of a user id, for what belongs to the archive. Moodle counts its users from 1.
+ALL_USERS = 0
 
 
 class StoredAnswer(NamedTuple):
@@ -28,6 +30,10 @@ class AnswerStore:
         self.db_file = db_file
         self._owner = {'site_url': site_url, 'user_id': user_id}
         self._has_table = False
+
+    def for_all_users(self) -> 'AnswerStore':
+        "What is stored there is never too old, and another user of the same archive has it too."
+        return AnswerStore(self.db_file, self._owner['site_url'], ALL_USERS)
 
     def save(
         self, module_id: int, request: str, answer: dict, includes_changes_until: int, must_be_fetched_again: bool
@@ -97,12 +103,15 @@ class AnswerStore:
             )
 
     def delete_unused_for(self, days: int) -> None:
-        "Delete old answers of all users and sites. The last one stays, so that no later one gets its rowid again."
+        """
+        Delete old answers of each user and site, but nothing that is stored for all users. The last one stays, so that
+        no later one gets its rowid again.
+        """
         with self._transaction() as cursor:
             cursor.execute(
                 """DELETE FROM remembered_answers
-                WHERE last_used < ? AND rowid < (SELECT MAX(rowid) FROM remembered_answers);""",
-                (int(time.time()) - days * SECONDS_PER_DAY,),
+                WHERE last_used < ? AND user_id != ? AND rowid < (SELECT MAX(rowid) FROM remembered_answers);""",
+                (int(time.time()) - days * SECONDS_PER_DAY, ALL_USERS),
             )
 
     def _transaction(self) -> AbstractContextManager[Cursor]:

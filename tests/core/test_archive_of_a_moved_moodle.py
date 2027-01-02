@@ -681,6 +681,68 @@ def test_the_answer_of_the_new_address_wins(workdir, renamed):
     assert stores[1].load(900, 'request').answer == {'text': 'new'}
 
 
+NOTE = 'skipped_discussions'
+
+
+def stores_of_archive(workdir, addresses):
+    return [AnswerStore(str(workdir / 'moodle_state.db'), address, 7).for_all_users() for address in addresses]
+
+
+def test_notes_of_the_archive_survive_the_way_back(workdir, renamed):
+    "Newer posts are saved, so nothing else finds a skipped discussion again."
+    old, new = renamed
+    sync(*configure(workdir, old))
+    stores = stores_of_archive(workdir, [old.base_url, new.base_url])
+    stores[0].save(900, NOTE, {'1': {}}, 0, True)
+    follow(workdir, old, new)
+    after_the_move = stores[1].load(900, NOTE).answer
+    stores[1].save(900, NOTE, {'1': {}, '2': {}}, 0, True)
+    stores[1].save(901, NOTE, {'3': {}}, 0, True)
+
+    follow(workdir, new, old)
+
+    assert after_the_move == {'1': {}}
+    assert [stores[0].load(number, NOTE).answer for number in (900, 901)] == [{'1': {}, '2': {}}, {'3': {}}]
+    assert [stores[1].load(number, NOTE) for number in (900, 901)] == [None, None]
+
+
+@pytest.mark.parametrize('has_note_at_the_new_address', [True, False])
+def test_notes_of_the_archive_from_several_addresses_become_one(workdir, renamed, has_note_at_the_new_address):
+    old, new = renamed
+    sync(*configure(workdir, old))
+    encrypted = old.base_url.replace('http://', 'https://')
+    stores = stores_of_archive(workdir, [old.base_url, encrypted, new.base_url])
+    stores[0].save(900, NOTE, {'1': {'last_try': 1}, '2': {}}, 0, True)
+    stores[1].save(900, NOTE, {'4': {}}, 0, True)
+    if has_note_at_the_new_address:
+        stores[2].save(900, NOTE, {'1': {'last_try': 2}, '3': {}}, 0, True)
+
+    follow(workdir, old, new)
+
+    newer = {'1': {'last_try': 2}, '3': {}} if has_note_at_the_new_address else {'1': {'last_try': 1}}
+    assert [stores[0].load(900, NOTE), stores[1].load(900, NOTE)] == [None, None]
+    assert stores[2].load(900, NOTE).answer == {'2': {}, '4': {}, **newer}
+
+
+@pytest.mark.parametrize('damaged', [0, 1])
+def test_damaged_note_of_the_archive_costs_no_other_one(workdir, renamed, damaged):
+    old, new = renamed
+    sync(*configure(workdir, old))
+    stores = stores_of_archive(workdir, [old.base_url, new.base_url])
+    for store in stores:
+        store.save(900, NOTE, {'1': {}}, 0, True)
+    with transaction(stores[0].db_file) as cursor:
+        cursor.execute(
+            "UPDATE remembered_answers SET answer = '{' WHERE request = ? AND site_url = ?;",
+            (NOTE, [old.base_url, new.base_url][damaged]),
+        )
+        cursor.connection.commit()
+
+    follow(workdir, old, new)
+
+    assert stores[1].load(900, NOTE).answer == {'1': {}}
+
+
 def test_damaged_entries_do_not_stop_the_move(workdir, renamed):
     old, new = renamed
     sync(*configure(workdir, old))

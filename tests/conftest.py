@@ -6,6 +6,7 @@ import sqlite3
 import ssl
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 import pytest
@@ -203,6 +204,20 @@ def workdir(tmp_path) -> Path:
 def configured(workdir, fake_moodle):
     "A loaded ConfigHelper and opts for a workdir that points at the fake site."
     return load_configured(workdir, fake_moodle)
+
+
+@pytest.fixture
+def wait(monkeypatch):
+    "Let the given number of seconds pass"
+    system_time = time.time
+    offset = 0
+
+    def pass_time(seconds):
+        nonlocal offset
+        offset += seconds
+
+    monkeypatch.setattr(time, 'time', lambda: system_time() + offset)
+    return pass_time
 
 
 class FakeMessenger:

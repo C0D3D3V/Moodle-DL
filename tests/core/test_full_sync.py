@@ -408,12 +408,11 @@ def add_discussion(forum, number, changed):
 
 @pytest.mark.parametrize('has_saved_posts', [True, False])
 def test_new_post_of_a_skipped_discussion_arrives_with_the_next_normal_sync(
-    workdir, fake_moodle, configured, caplog, has_saved_posts
+    workdir, fake_moodle, configured, has_saved_posts
 ):
     forum = Forum(fake_moodle, 2)
     if has_saved_posts:
         make_old_archive(fake_moodle, configured)
-    # Two of them fail. The older one decides, although the list begins with the newer one.
     add_discussion(forum, 3, changed=30)
     add_discussion(forum, 4, changed=40)
     add_discussion(forum, 5, changed=50)
@@ -430,8 +429,7 @@ def test_new_post_of_a_skipped_discussion_arrives_with_the_next_normal_sync(
     last = names(workdir)
     changes, _ = full_sync(*configured)
 
-    assert first == [name for name in complete(forum) if not any(number in name for number in '456')]
-    assert "The newest posts of the forum 'Questions' are left for the next run" in caplog.text
+    assert first == [name for name in complete(forum) if not any(number in name for number in '46')]
     assert last == complete(forum)
     assert changes == []
 
@@ -596,6 +594,7 @@ def test_discussion_without_a_usable_id_costs_only_itself(workdir, fake_moodle, 
     full_sync(*configured)
 
     assert names(workdir) == complete(forum)
+    assert '0' not in [call['discussionid'] for call in fake_moodle.calls_of(READING)]
 
 
 def test_normal_sync_saves_no_placeholder(workdir, fake_moodle, configured):
@@ -652,14 +651,21 @@ def test_all_pages_are_read_also_below_a_pinned_old_discussion(workdir, fake_moo
     assert names(workdir) == complete(forum)
 
 
-def test_list_that_breaks_off_ends_the_run(fake_moodle, configured):
-    Forum(fake_moodle, 3)
+def test_list_that_breaks_off_loses_no_post(workdir, fake_moodle, configured, caplog):
+    forum = Forum(fake_moodle, 3)
     make_old_archive(fake_moodle, configured)
+    before = names(workdir)
     list_discussions = fake_moodle.ws[LISTING]
     fake_moodle.ws[LISTING] = lambda form: {} if form['page'] == '1' else list_discussions({**form, 'perpage': '2'})
 
-    with pytest.raises(Exception, match='no list of discussions'):
-        full_sync(*configured)
+    full_sync(*configured)
+    after_the_fault = names(workdir)
+    fake_moodle.ws[LISTING] = list_discussions
+    full_sync(*configured)
+
+    assert after_the_fault == before
+    assert 'no list of discussions' in caplog.text
+    assert names(workdir) == complete(forum)
 
 
 @pytest.mark.parametrize(
