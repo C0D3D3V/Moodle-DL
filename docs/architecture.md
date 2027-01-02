@@ -68,6 +68,7 @@ moodle_dl/
     remembered_answers.py     calls web service functions that log a view only after a change, and keeps notes, such as
                               which posts a forum discussion had when it was read
     open_attempts.py          reads open quiz attempts, only with their option and only if their time is not over
+    wanted_activities.py      which activities are left out, asked before the requests for their details
     quiz_list.py              asks for the lists of quizzes, only after a change if Moodle logs an entry for it
     quiz_rules.py             which rules block a quiz, only for the option for open attempts
     view_logging.py           opt in and "only once" for activities whose page logs a view
@@ -161,7 +162,8 @@ and after that `gui/start_error.py` shows it.
      arrives because of it, the run ends with the error;
    - every mod in `mods/` fetches its instances for all courses at once (`*_get_*_by_courses`) and the
      details per instance (attempts, submissions, discussions...), skipping work when the mod is
-     switched off and using the last known timestamp per module to load only newer content; submissions and
+     switched off and using the last known timestamp per module to load only newer content. `WantedActivities` (`wanted_activities.py`)
+     says which activities the user wants, and only these are asked for details; submissions and
      lesson pages come from `remembered_answers.py` unless Moodle reports a change, and the list of quizzes from `quiz_list.py`;
    - `ResultBuilder` turns sections, modules, descriptions, mod results and links found in HTML into
      a flat `Course.files` list of `File` objects. A file of Moodle that a text shows or links becomes an
@@ -416,6 +418,11 @@ goes on in the normal browser.
 - **A subsection lies in the folder of its section** (`moodle/subsections.py`), as on the course page. Without a listed parent, for example a hidden one, it lies in the
   folder of the course. Only the tag that Moodle adds for the app is removed from the name, because every other change of a name would move files. An excluded section
   does not exclude its subsections: the choice knows only ids, and Moodle lists each subsection with an id of its own.
+- **An excluded section** (`moodle/wanted_activities.py`) costs no request for an activity in it, and everything that the archive has of these activities counts as
+  not read, so it stays, also if the activity was in another section before. The lists of a whole course are still asked for, because only they name
+  activities that the course page does not show. A course without any wanted activity of a type is left out of its list, and without a course the list is not asked
+  for: for an empty list of ids, Moodle answers with all courses. A change of an excluded quiz is no reason to ask for the list of quizzes. Its rules are
+  asked only with `download_open_quiz_attempts` and only if the course also has a wanted quiz, because they decide whether the list of the course logs something.
 - **A damaged course page** (`moodle/course_sections.py`) never moves or repeats a file. If a section, an activity, or the name, id or type of one can not be read, nothing
   tells where its files are, so the course is left out of this run like one that Moodle refuses. An odd summary, description or address of an activity, and a file with an odd
   name or folder, are left out alone, and no file of the course counts as deleted in this run. The same holds if an activity whose only file is its address, like an external tool,

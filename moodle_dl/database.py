@@ -485,7 +485,8 @@ class StateRecorder:
                 matching_file = comparison.new_place_of(stored_file)
 
                 if matching_file is None and same_course_in_current.is_unread(stored_file):
-                    names_of_kept_activities.add(stored_file.module_name)
+                    if not same_course_in_current.is_left_out_by_user(stored_file):
+                        names_of_kept_activities.add(stored_file.module_name)
 
                 elif matching_file is None and not ignore_deleted(stored_file):
                     # No matching file was found --> file was deleted

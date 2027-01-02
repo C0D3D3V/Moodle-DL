@@ -60,8 +60,9 @@ from moodle_dl.moodle.view_logging import (
     log_activities_without_file,
     remove_files_that_would_log_a_view,
 )
+from moodle_dl.moodle.wanted_activities import WantedActivities
 from moodle_dl.moved_database import load_former_addresses
-from moodle_dl.types import SECTION_ID_OFF_COURSE_PAGE, Course, MoodleDlOpts, MoodleURL, is_off_course_page_excluded
+from moodle_dl.types import Course, MoodleDlOpts, MoodleURL, is_section_excluded
 from moodle_dl.utils import determine_ext
 
 # A label can have letters of any script, but no space and no ASCII sign except hyphen and underscore.
@@ -401,6 +402,9 @@ class MoodleService:
         ResultBuilder(moodle_url, version, get_mod_plurals(), former_addresses).add_files_to_courses(
             courses, core_contents, fetched_mods_files
         )
+        wanted_activities = WantedActivities(self.config, core_contents)
+        for course in courses:
+            course.unread_parts += wanted_activities.find_parts_left_out(course.id)
 
         await _let_a_stop_take_effect()
         logging.debug('Checking for changes...')
@@ -591,9 +595,7 @@ class MoodleService:
     @staticmethod
     def should_download_section(section_id: int, dont_download_sections_ids: list[int]) -> bool:
         "Checks if a section is not in blacklist"
-        if section_id == SECTION_ID_OFF_COURSE_PAGE:
-            return not is_off_course_page_excluded(dont_download_sections_ids)
-        return section_id not in dont_download_sections_ids or len(dont_download_sections_ids) == 0
+        return not is_section_excluded(section_id, dont_download_sections_ids)
 
     @staticmethod
     def split_moodle_url(moodle_url: str) -> tuple[str, str]:

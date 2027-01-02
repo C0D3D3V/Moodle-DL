@@ -28,7 +28,7 @@ from moodle_dl.moodle.skipped_discussions import (
     can_second_try_help,
     find_reach_of_fault,
 )
-from moodle_dl.types import Course, File, is_off_course_page_excluded
+from moodle_dl.types import Course, File
 from moodle_dl.utils import run_with_final_message
 
 DISCUSSIONS_PER_PAGE = 10
@@ -93,6 +93,8 @@ class ForumMod(MoodleMod):
     MOD_PLURAL_NAME = 'forums'
     MOD_MIN_VERSION = 2013051400  # 2.5
     READ_AFTER_CHANGE = 'forums'
+    # A skipped discussion can have moved to a forum that the user does not want.
+    NEEDS_LISTS_OF_ALL_COURSES = True
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
@@ -154,29 +156,15 @@ class ForumMod(MoodleMod):
                 },
             )
 
-        wanted_forums = {}
-        excluded_forum_ids = set()
-        for course_id, forums_of_course in result.items():
-            for module_id, forum in forums_of_course.items():
-                if self._is_in_excluded_section(course_id, module_id, core_contents):
-                    excluded_forum_ids.add(get_whole_number(forum, 'id'))
-                else:
-                    wanted_forums.setdefault(course_id, {})[module_id] = forum
+        wanted_forums = self.select_wanted(result, core_contents)
+        excluded_forum_ids = {
+            get_whole_number(forum, 'id')
+            for course_id, forums_of_course in result.items()
+            for module_id, forum in forums_of_course.items()
+            if module_id not in wanted_forums[course_id]
+        }
         await self.add_forum_posts(wanted_forums, excluded_forum_ids, {course.id for course in courses})
         return result
-
-    def _is_in_excluded_section(self, course_id: int, module_id: int, core_contents: dict[int, list[dict]]) -> bool:
-        "MoodleService.filter_courses() would drop its posts, so they would be asked for in each sync."
-        excluded_ids = self.config.get_excluded_sections(course_id)
-        section_ids = [
-            section.get('id', 0)
-            for section in core_contents.get(course_id, [])
-            for module in section.get('modules', [])
-            if module.get('id', 0) == module_id
-        ]
-        if not section_ids:
-            return is_off_course_page_excluded(excluded_ids)
-        return any(section_id in excluded_ids for section_id in section_ids)
 
     async def add_forum_posts(
         self, forums: dict[int, dict[int, dict]], excluded_forum_ids: Collection[int], course_ids: Collection[int]

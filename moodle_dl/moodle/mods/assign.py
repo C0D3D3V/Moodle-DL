@@ -57,8 +57,9 @@ class AssignMod(MoodleMod):
             course_id = assign_course.get('id', 0)
             result[course_id] = self.extract_assign_modules(assign_course.get('assignments', []))
 
-        await self.add_submissions(result)
-        await self.add_foreign_submissions(result)
+        wanted_assignments = self.select_wanted(result, core_contents)
+        await self.add_submissions(wanted_assignments)
+        await self.add_foreign_submissions(wanted_assignments)
         return result
 
     def extract_assign_modules(self, assignments: list[dict]) -> dict[int, dict]:

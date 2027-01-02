@@ -22,6 +22,7 @@ from moodle_dl.moodle.quiz_review import (
     has_all_parts,
 )
 from moodle_dl.moodle.request_helper import RequestRejectedError
+from moodle_dl.moodle.wanted_activities import WantedActivities
 from moodle_dl.types import SECTION_ID_OFF_COURSE_PAGE, Course, File
 
 _STATES_WITH_REVIEW = ('finished', 'abandoned')
@@ -70,16 +71,20 @@ class QuizMod(MoodleMod):
         courses_with_open_attempts = {
             course_id for course_id in on_course_pages if self.config.should_download_open_quiz_attempts_of(course_id)
         }
+        wanted_activities = WantedActivities(self.config, core_contents)
         quizzes_of_courses = await QuizList(self.client, self.version, self.remembered_answers).fetch(
             {course_id: modules.keys() for course_id, modules in on_course_pages.items()},
             ask_for_all=self.is_full_sync,
             courses_with_open_attempts=courses_with_open_attempts,
+            is_quiz_wanted=wanted_activities.is_wanted,
         )
 
         result = {}
         for course_id, visible_quizzes in on_course_pages.items():
             listed = quizzes_of_courses.get(course_id, QuizzesOfCourse([], []))
-            is_wanted = course_id in courses_with_open_attempts
+            is_wanted = course_id in courses_with_open_attempts and any(
+                wanted_activities.is_wanted(course_id, quiz['coursemodule']) for quiz in listed.quizzes
+            )
             # Reading an open attempt needs the current list.
             reads_open_attempts = is_wanted and not listed.names_of_logged
             if is_wanted and listed.names_of_logged:
@@ -108,7 +113,7 @@ class QuizMod(MoodleMod):
                 self.add_unread_part(quiz, _is_not_from_attempt)
                 self.add_module(result, course_id, module_id, quiz)
 
-        await self.add_quizzes_files(result)
+        await self.add_quizzes_files(self.select_wanted(result, core_contents))
         for course_id in on_course_pages.keys() - quizzes_of_courses.keys():
             quizzes_off_course_page = {'files': []}
             self.add_unread_part(quizzes_off_course_page, _is_off_course_page)

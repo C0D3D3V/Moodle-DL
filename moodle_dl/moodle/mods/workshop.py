@@ -124,7 +124,7 @@ class WorkshopMod(MoodleMod):
                 },
             )
 
-        await self.add_workshops_files(result)
+        await self.add_workshops_files(self.select_wanted(result, core_contents))
         return result
 
     async def add_workshops_files(self, workshops: dict[int, dict[int, dict]]):
