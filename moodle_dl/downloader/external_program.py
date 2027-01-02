@@ -18,7 +18,7 @@ from collections import deque
 from collections.abc import AsyncIterator, Callable, Iterator
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
-from pathlib import PureWindowsPath
+from pathlib import Path, PureWindowsPath
 from typing import Any
 
 from moodle_dl.downloader.file_work import finish_in_thread, wait_for_thread
@@ -297,6 +297,7 @@ def _find_result(folder: str, naming: FileNaming, log: logging.Logger | logging.
         # Without the right to write, a folder can not be moved, and nothing in it can be renamed or deleted.
         _make_folder_writable(path)
         entries.append((path, status))
+    _remove_links_to_other_folders(folder, entries, log)
     _make_names_storable(entries, naming, log)
 
     parts = {name: ProgramPart([], []) for name in sorted(os.listdir(folder))}
@@ -313,6 +314,21 @@ def _find_result(folder: str, naming: FileNaming, log: logging.Logger | logging.
             'The external program succeeded, but left no file that Moodle-DL can remember in its working folder'
         )
     return ProgramResult(folder, parts, largest_file)
+
+
+def _remove_links_to_other_folders(
+    folder: str, entries: list[tuple[str, os.stat_result]], log: logging.Logger | logging.LoggerAdapter
+) -> None:
+    "An activity can have the name of such a link, and its files belong into the archive. A link to a file stays."
+    real_folder = os.path.realpath(folder)
+    for path, status in list(entries):
+        if not stat.S_ISLNK(status.st_mode) and getattr(status, 'st_reparse_tag', 0) != _JUNCTION_TAG:
+            continue
+        target = os.path.realpath(path)
+        if not os.path.isfile(target) and not Path(target).is_relative_to(real_folder):
+            os.unlink(path)
+            entries.remove((path, status))
+            log.warning('Removed the link %r that the external program has left, because it leads to %r', path, target)
 
 
 def _make_names_storable(
