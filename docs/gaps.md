@@ -59,11 +59,10 @@ estimates. `T-...` are local plan tickets, `#n` GitHub issues.
 ## G1. One core for all front ends
 - **Works:** the command line and the GUI use the same functions of `moodle_dl.core` for logins, courses, syncs, stored
   files and skipping, and no setting is global.
-- **Missing:** the config is an untyped dict, and mods carry no metadata.
-- **Evidence:** [architecture.md](architecture.md) section 1.4; 19 config keys read by the code are not
-  in the user docs (counted 2026-10-16), and the docs listed `videopasswords` and `youtube_dl_options`,
-  which the code never read.
-- **Impact:** every option has to be described by hand in the GUI, the docs and later in MCP.
+- **Missing:** wrong values in the config are not checked when it is read, and mods carry no metadata.
+- **Evidence:** [architecture.md](architecture.md) section 1.4. Every option stands in one schema (`moodle_dl/config_schema.py`), from
+  which the reference in the user docs is made.
+- **Impact:** a wrong type in `config.json` fails late and unclearly, and the GUI still describes every option by hand.
 
 ## G2. Robustness of a sync run
 - **Missing:** isolation per item for Moodle errors (#240 aborts the forum load), a graceful stop on

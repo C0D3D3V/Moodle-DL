@@ -81,6 +81,7 @@ QT_QPA_PLATFORM=offscreen MOODLE_DL_UI_SHOTS=/tmp/shots uv run pytest tests/gui 
 | Paused channels | `tests/core/test_paused_channels.py`, `tests/gui/test_notifications_page.py` | a paused channel keeps its settings and gets nothing, also not from a run on the command line; what the wizard asks; damaged settings |
 | Errors of a login | `tests/core/test_login_errors.py` | an error of a mail or chat server says what happened and never what the server answered, because the answer can hold the password |
 | Writing config.json | `tests/core/test_config_file.py` | after a failed write at any point, the file and the program have the old options and nothing is left over; the file keeps its rights, its group and a link to it; copies of damaged files are private, and there is one for each content; changes that belong together are written once |
+| Options of config.json | `tests/core/test_config_schema.py`, `tests/core/test_config_kinds.py`, `tests/tools/test_config_reference.py` | every key that the code reads or the window saves is in the schema, the defaults and the results for odd values stay, files of older versions lose nothing, former names are named in the log without their value, warnings stand at their options, the example in the guide is valid |
 | Two programs with one config.json | `tests/core/test_config_of_two_programs.py`, `tests/gui/test_two_programs.py` | a logout, a login, a withdrawn permission and every other change of another program survive the next save, also of each page that was open meanwhile; no save of three programs or of threads gets lost; a file that was damaged meanwhile stays as it is, and only a login, a logout or a second try of the user replaces it, without old permissions; a file that is missing for a moment brings nothing old back; a channel never joins two logins; a killed program, a drive without locks and a write protected folder stop no save |
 | What is off after a damaged config.json | `tests/core/test_switched_off.py`, `tests/gui/test_switched_off.py`, `tests/cli/test_damaged_config.py` | the note names exactly what had an effect, also a single course and a server, survives a restart and a second damaged file, shrinks when something is on again, and switches nothing on; broken values in it do no harm; each page shows it until it is hidden, a run without a window says it once; a logout by another program leads to the login |
 | Saves that fail | `tests/gui/test_failed_saves.py` | always skip and its undo with a damaged file, a held lock and a refused write: the reason is named and read out once, rows, ticks and focus stay, and the second try replaces a damaged file |
@@ -178,6 +179,10 @@ def test_something(configured, fake_moodle, workdir):
 
 Fixtures (`tests/conftest.py`): `fake_moodle`, `workdir` (a fresh `--path`), `configured` (loaded
 `ConfigHelper` and opts), and the helpers `make_opts()` and `write_config()`.
+
+Each test fails if the program asks for or saves a key of `config.json` that `config_schema.py` lacks, also a key of a course or a channel
+(`tests/known_config_keys.py`). A test that needs invented keys compares them with the fixture `unknown_config_keys` and clears it. Not seen are keys
+inside an object that is given to `set_property()`, and programs that a test starts as a process of their own.
 
 ### Adding a scenario from a real site
 

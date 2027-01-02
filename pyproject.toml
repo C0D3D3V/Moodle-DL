@@ -140,7 +140,9 @@ source_modules = [
     "moodle_dl.censoring",
     "moodle_dl.config",
     "moodle_dl.config_file",
+    "moodle_dl.config_kinds",
     "moodle_dl.config_migrations",
+    "moodle_dl.config_schema",
     "moodle_dl.core",
     "moodle_dl.database",
     "moodle_dl.database_schema",
@@ -189,7 +191,9 @@ layers = [
     censoring :
     config :
     config_file :
+    config_kinds :
     config_migrations :
+    config_schema :
     database :
     database_schema :
     downloader :

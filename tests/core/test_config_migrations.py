@@ -46,7 +46,7 @@ def test_loading_does_not_write_the_config_file(load_config, workdir):
     assert saved_config(workdir) == FLAT_TELEGRAM
 
 
-def test_flat_keys_of_disabled_channels_configure_nothing(load_config):
+def test_flat_keys_of_disabled_channels_configure_nothing(load_config, unknown_config_keys):
     config = load_config(
         telegram_token='', telegram_chatid='', telegram_send_error_reports=False, discord_webhook_urls=[]
     )
@@ -54,6 +54,8 @@ def test_flat_keys_of_disabled_channels_configure_nothing(load_config):
     assert config.get_notification_config('telegram') == {}
     assert config.get_notification_config('discord') == {}
     assert config.get_property_or('telegram_token') is None
+    assert unknown_config_keys == ['telegram_token']
+    unknown_config_keys.clear()
 
 
 def test_existing_nested_object_wins_and_the_warning_shows_no_secret(load_config, caplog):
@@ -69,13 +71,15 @@ def test_existing_nested_object_wins_and_the_warning_shows_no_secret(load_config
     assert 'removed the next time a setting is saved' in caplog.text
 
 
-def test_incomplete_or_malformed_flat_keys_are_kept_and_reported(load_config, caplog):
+def test_incomplete_or_malformed_flat_keys_are_kept_and_reported(load_config, caplog, unknown_config_keys):
     config = load_config(telegram_token='1:fake', discord_webhook_urls='https://discord.invalid/a')
 
     assert 'telegram_chatid' in caplog.text
     assert config.get_property('telegram_token') == '1:fake'
     assert config.get_property('discord_webhook_urls') == 'https://discord.invalid/a'
     assert config.get_notification_config('telegram') == {}
+    assert unknown_config_keys == ['telegram_token', 'discord_webhook_urls']
+    unknown_config_keys.clear()
 
 
 @pytest.mark.parametrize('content', ['[]', '"text"', '{"token": '])

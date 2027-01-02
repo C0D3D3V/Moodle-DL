@@ -39,8 +39,8 @@ uv run python scripts/ci.py --fix     # format and autofix first
 ```
 
 The gates: `ruff check`, `ruff format --check`, `lint-imports` (layers), `check_style.py` (writing
-style), `pytest` (GUI tests on the offscreen platform), `check_translations.py`, and
-`core_translations.py` (texts outside the GUI). They run at the same time,
+style), `config_reference.py --check` (options of `config.json`, see below), `pytest` (GUI tests on the offscreen platform),
+`check_translations.py`, and `core_translations.py` (texts outside the GUI). They run at the same time,
 and the output of each gate is printed as one block, always in this order. `--fix` formats and fixes first,
 before the gates start. The tests are spread over worker processes (pytest-xdist), at most 5 for those without GUI
 and 6 for those with GUI. `PYTEST_XDIST_AUTO_NUM_WORKERS=2` asks for fewer of both, for example if gates of several
@@ -52,6 +52,21 @@ and the GUI tests on both systems, and uploads the GUI screenshots as artifacts.
 after a push of `main`, because its jobs can wait very long for a runner. A failure there shows up after the merge and is fixed like any red run of `main`.
 The tests, ruff and the translation check run in CI for every pull request and for every push of `main`. A push of
 a branch without a pull request starts none of them, and neither does a pull request with a merge conflict.
+
+### Options of config.json
+
+Each option stands once in `moodle_dl/config_schema.py`: its key, its kind, its default and what it does. After a change run
+`uv run python scripts/config_reference.py`. It writes the reference in [user/configuration.md](user/configuration.md) and
+`docs/config.schema.json`, with which editors check the file. The texts are for students: simple words, and a warning if teachers can notice
+something or if an option is dangerous. `since` is the first version with this key. If a key gets a new name, the old one goes into `FORMER_KEYS`.
+
+What else a new option needs:
+
+- Its default also goes into `test_the_defaults_of_the_users_stay`, so that nobody changes a default by mistake. A new `download_...` switch has
+  to be asked for by a run, otherwise `test_a_run_asks_only_for_keys_of_the_schema` fails.
+- An option that teachers can notice, or that is risky, needs the permission of the user. Its text has the warning, and its key goes into
+  `_PERMISSIONS` in `moodle_dl/config.py`, so that it is off after a damaged file. If it can also be set for one course,
+  `_without_permissions()` and `_find_permissions()` there have to know it too. They look only at the options of a course that they name.
 
 ### Dependencies and advisories
 

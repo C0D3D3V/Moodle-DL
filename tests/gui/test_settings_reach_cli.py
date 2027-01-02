@@ -11,9 +11,13 @@ import pytest
 pytest.importorskip('PySide6')
 
 from PySide6.QtCore import Qt  # noqa: E402
+from PySide6.QtWidgets import QCheckBox, QLineEdit, QTextEdit  # noqa: E402
 
+from moodle_dl.config_kinds import Switch  # noqa: E402
+from moodle_dl.config_schema import CONFIG  # noqa: E402
 from moodle_dl.downloader.download_service import DownloadService  # noqa: E402
 from moodle_dl.file_naming import FileNaming  # noqa: E402
+from moodle_dl.gui.dialogs.course_options_dialog import CourseOptionsDialog  # noqa: E402
 from moodle_dl.gui.main_window import MainWindow  # noqa: E402
 from moodle_dl.notifications.ntfy.ntfy_service import NtfyService  # noqa: E402
 from moodle_dl.types import Course, File  # noqa: E402
@@ -713,3 +717,41 @@ def test_settings_show_the_whole_path_of_a_folder_that_was_not_named(qtbot, work
     assert shown == (str(workdir), str(workdir))
     saved = json.loads((workdir / 'config.json').read_text(encoding='utf-8'))
     assert not saved.get('download_path') and not saved.get('misc_files_path')
+
+
+def test_each_page_saves_only_keys_and_values_of_the_schema(open_page, qtbot, workdir):
+    main_window = open_page(MainWindow.PAGE_CONFIG)
+    courses_page = main_window.config_page
+    qtbot.waitUntil(lambda: bool(courses_page._course_checkboxes), timeout=WAIT_MS)
+    for checkbox in courses_page.options_tab.findChildren(QCheckBox):
+        checkbox.setChecked(True)
+    courses_page._on_save()
+    options_of_course = CourseOptionsDialog(main_window.config, main_window.opts, 303, 'Databases', main_window)
+    options_of_course.custom_name_input.setText('DB')
+    options_of_course.open_attempts_choice.setCurrentIndex(1)
+    options_of_course._on_save()
+    main_window._navigate(MainWindow.PAGE_SETTINGS)
+    settings_page = main_window.settings_page
+    settings_page.spin_max_file_size.setValue(5)
+    settings_page.exclude_extensions_input.setText('mkv, png')
+    settings_page.unencrypted_servers_input.setPlainText('files.uni.example')
+    settings_page._on_save()
+    main_window._navigate(MainWindow.PAGE_NOTIFICATIONS)
+    notifications_page = main_window.notifications_page
+    for panel in (getattr(notifications_page, name) for name in CHANNELS):
+        for control in panel.findChildren(QLineEdit):
+            control.setText('12')
+        for control in panel.findChildren(QTextEdit):
+            control.setPlainText('https://discord.invalid/hook')
+        panel._on_save()
+    notifications_page.length.save_btn.click()
+
+    saved = saved_config(workdir)
+
+    assert CONFIG.find_problems(saved) == []
+    assert CONFIG.find_unknown_keys(saved) == []
+    written = {option.key for option in CONFIG.options if option.key in saved}
+    switches = {option.key for option in CONFIG.options if isinstance(option.kind, Switch)}
+    links = {'write_link', 'write_url_link', 'write_webloc_link', 'write_desktop_link'}
+    assert written >= {*CHANNELS, *switches - links, 'max_file_size', 'send_token_unencrypted_to', 'language'}
+    assert saved['options_of_courses']['303']['overwrite_name_with'] == 'DB'

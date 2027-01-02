@@ -375,7 +375,7 @@ class SettingsPage(QWidget):
         self.cb_restricted_filenames.setChecked(self.config.get_restricted_filenames())
 
         # Load download filters
-        exclude_ext = self.config.get_property_or('exclude_file_extensions', '')
+        exclude_ext = self.config.get_option('exclude_file_extensions')
         if isinstance(exclude_ext, list):
             exclude_ext = ', '.join(exclude_ext)
         self.exclude_extensions_input.setText(exclude_ext)
@@ -393,7 +393,7 @@ class SettingsPage(QWidget):
 
     def _saved_places_and_size(self) -> dict[str, Any]:
         "As the page shows them. config.json can have another form, which only a change by the user replaces."
-        size = self.config.get_property_or('max_file_size', 0)
+        size = self.config.get_max_file_size()
         return {
             # Without --path, the folder is only a dot.
             'download_path': PathTools.absolute_path(self.config.get_download_path()),

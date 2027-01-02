@@ -149,7 +149,7 @@ class CourseOptionsDialog(QDialog):
         course_opts = self.config.get_options_of_course(self.course_id)
         self.custom_name_input.setText(self.config.get_own_name_of_course(self.course_id) or '')
         self._loaded_name = self.custom_name_input.text()
-        self.cb_create_dir.setChecked(course_opts.get('create_directory_structure', True))
+        self.cb_create_dir.setChecked(self.config.get_option_of_course(self.course_id, 'create_directory_structure'))
         self._shown_settings = ShownSettings(self._settings(), course_opts)
         excluded = len(self.config.get_excluded_sections(self.course_id))
         if excluded:

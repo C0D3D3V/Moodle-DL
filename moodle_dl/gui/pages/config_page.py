@@ -12,7 +12,8 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from moodle_dl.config import ConfigHelper, view_logging_option
+from moodle_dl.config import ConfigHelper
+from moodle_dl.config_schema import view_logging_option
 from moodle_dl.core.errors import LoginNeededError
 from moodle_dl.core.public_courses import ChosenPublicCourse, ChosenPublicCourses
 from moodle_dl.gui.dialogs import run_dialog
