@@ -13,6 +13,7 @@ from moodle_dl.downloader.shortcuts import (
     build_shortcut,
     build_text_of_address,
     can_have_shortcut,
+    extensions_for,
     is_shortcut_to,
 )
 from tests.conftest import load_configured, sync
@@ -54,7 +55,7 @@ def read_address(link_type, text):
 
 @pytest.mark.parametrize('address', ORDINARY_ADDRESSES, ids=lambda address: address[:40])
 def test_shortcut_of_an_ordinary_address(address):
-    assert can_have_shortcut(address)
+    assert all(can_have_shortcut(link_type, address) for link_type in LINK_TYPES)
     assert build_shortcut('url', address, 'unused') == f'[InternetShortcut]\nURL={address}\n'
     assert build_shortcut('desktop', address, '/home/me/L\u00f6sung 100%') == (
         f'[Desktop Entry]\nEncoding=UTF-8\nName=/home/me/L\u00f6sung 100%\nType=Link\nURL={address}\nIcon=text-html\n'
@@ -116,21 +117,19 @@ def test_address_without_a_scheme_gets_the_one_of_a_browser():
     ],
 )
 def test_other_addresses_have_no_shortcut(address):
-    assert not can_have_shortcut(address)
+    assert not any(can_have_shortcut(link_type, address) for link_type in LINK_TYPES)
     assert len(build_text_of_address(address).splitlines()) == 1
 
 
 NETWORK_DRIVES = {
     'smb://nas.example/share/a b.pdf': '//nas.example/share/a%20b.pdf',
-    'SMB://DOMAIN;user:secret@nas/share/': '//nas/share/',
-    'file://nas/share/L\u00f6sung.pdf': '//nas/share/L%C3%B6sung.pdf',
+    ' file://nas/share/a%20b.PDF ': '//nas/share/a%20b.PDF',
+    'SMB://nas/share/': '//nas/share/',
     'file:////nas/share': '//nas/share',
     'file://///nas/share': '//nas/share',
-    '\\\\nas\\share\\100% #1': '//nas/share/100%25%20%231',
     'smb:\\\\nas\\share': '//nas/share',
     '\\\\192.168.0.7\\c$\\a&b': '//192.168.0.7/c%24/a%26b',
-    '\\\\nas\\share\nURL=x': '//nas/share%0AURL%3Dx',
-    '\\\\nas\\share\\exe files\\list.exe.pdf': '//nas/share/exe%20files/list.exe.pdf',
+    '\\\\nas\\v1.2\\exe files\\list.exe.pdf': '//nas/v1.2/exe%20files/list.exe.pdf',
 }
 
 
@@ -139,10 +138,19 @@ NETWORK_DRIVES = {
 def test_network_drive_has_the_address_that_the_system_opens(link_type, scheme, address, place):
     text = build_shortcut(link_type, address, 'Link')
 
-    assert can_have_shortcut(address)
+    assert can_have_shortcut(link_type, address)
     assert read_address(link_type, text) == f'{scheme}{place}'
     assert len(text.splitlines()) == len(build_shortcut(link_type, 'https://example.invalid/', 'Link').splitlines())
     assert is_shortcut_to(text, link_type, address)
+
+
+@pytest.mark.parametrize('address', ['file://nas/share/L\u00f6sung.pdf', '\\\\nas\\L\u00f6sungen'])
+def test_network_drive_with_an_umlaut_has_a_text_if_windows_should_open_it(address):
+    wanted = dict.fromkeys(LINK_TYPES, True)
+
+    assert extensions_for(address, wanted) == ['txt']
+    assert extensions_for(address, {**wanted, 'url': False}) == ['webloc', 'desktop']
+    assert 'L%C3%B6sung' in build_shortcut('desktop', address, 'Link')
 
 
 @pytest.mark.parametrize(
@@ -161,20 +169,27 @@ def test_network_drive_has_the_address_that_the_system_opens(link_type, scheme, 
         '\\\\?\\C:\\a.pdf',
         '\\\\nas@SSL\\share\\a.pdf',
         'smb://nas:445/share/a.pdf',
+        'smb://user:secret@nas/share/a.pdf',
         '\\\\nas\\share\\setup.exe',
         '\\\\nas\\share\\setup.EXE. .',
-        '\\\\nas\\share\\setup.exe:a',
+        '\\\\nas\\share\\setup.exe:a.pdf',
+        '\\\\nas\\share\\disk.iso',
+        '\\\\nas\\share\\100% #1',
+        '\\\\nas\\share\nURL=x',
         'file://nas/share/setup%2Eexe',
-        'file://nas/share/setup.exe?a=b.pdf',
-        'file://nas/share/setup.exe#a.pdf',
+        'file://nas/share/setup.exe%00.pdf',
+        'file://nas/share/L%F6sung.pdf',
+        'file://nas/share/book.pdf#page=3',
+        'file://nas/share/a.pdf?x=1',
         'file://nas/share/a%5C..%5Cb',
+        'smb://nas/share/..',
         'smb://nas/share/start.sh',
         'smb://nas/share/Installer.app/',
-        'smb://nas/share/a.desktop',
     ],
 )
-def test_file_of_this_computer_or_program_on_a_network_drive_has_no_shortcut(address):
-    assert not can_have_shortcut(address)
+def test_other_addresses_of_files_have_no_shortcut(address):
+    assert extensions_for(address, dict.fromkeys(LINK_TYPES, True)) == ['txt']
+    assert build_text_of_address(address) == f'{address}\n'.replace('\nURL', '%0AURL')
 
 
 @pytest.mark.parametrize('link_type', LINK_TYPES)

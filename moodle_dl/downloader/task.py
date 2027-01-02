@@ -974,8 +974,8 @@ class Task:
             self.set_path(True, extension)
             if extension == TEXT_EXTENSION:
                 logging.info(
-                    '[%d] The address of %r is saved as a text, because a double click on it would open nothing or'
-                    ' a program',
+                    '[%d] The address of %r is saved as a text, because a double click on it could open nothing'
+                    ' or a program',
                     self.task_id,
                     self.filename,
                 )
