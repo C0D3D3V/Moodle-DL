@@ -18,9 +18,8 @@ from moodle_dl.gui.app_icon import install_app_icon
 from moodle_dl.gui.i18n import install_translators
 from moodle_dl.gui.open_link import open_link
 from moodle_dl.language import SYSTEM_LANGUAGE
-from moodle_dl.version import __version__
+from moodle_dl.version import ISSUES_URL, __version__
 
-ISSUES_URL = 'https://github.com/C0D3D3V/Moodle-DL/issues'
 _WIDTH_IN_LETTERS = 70
 _MIN_LINES = 4
 

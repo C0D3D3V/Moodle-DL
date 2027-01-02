@@ -21,8 +21,7 @@ from moodle_dl.left_out_courses import LeftOutCourse, Reason
 from moodle_dl.notifications.message import Entry, Group, Link, Message, MessageKind, Room
 from moodle_dl.notifications.news import Change, CourseNews, State
 from moodle_dl.types import SEPARATOR_OF_SECTIONS
-
-BUG_TRACKER = 'https://github.com/C0D3D3V/Moodle-DL/issues'
+from moodle_dl.version import ISSUES_URL
 
 _COURSE_IN_TITLE = 40
 _COURSE_BESIDE_ANOTHER_IN_TITLE = 28
@@ -642,7 +641,7 @@ class MessageBuilder:
         values = {
             'folder': one_line(folder),
             'command': _COMMAND_FOR_A_NEW_LOGIN,
-            'url': BUG_TRACKER,
+            'url': ISSUES_URL,
             'host': error.host if isinstance(error, MovedMoodleError) else '',
         }
         title, text, advice = (self._gettext(part).format(**values) for part in _RUN_FAILURES[kind])
