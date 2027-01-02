@@ -5,7 +5,8 @@ from collections.abc import Callable, Mapping, Sequence
 from PySide6.QtCore import QCoreApplication, QObject, Qt, Signal
 from PySide6.QtWidgets import QWidget
 
-from moodle_dl.config import ConfigHelper, view_logging_option
+from moodle_dl.config import ConfigHelper
+from moodle_dl.config_schema import view_logging_option
 from moodle_dl.error_text import describe_error
 from moodle_dl.gui.accessibility import announce
 from moodle_dl.gui.widgets.forms import button

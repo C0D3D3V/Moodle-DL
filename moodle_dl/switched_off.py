@@ -8,6 +8,7 @@ from collections.abc import Mapping
 from dataclasses import asdict, dataclass, replace
 from typing import Any
 
+from moodle_dl.config_schema import view_logging_option
 from moodle_dl.moodle.login_guard import NoServerError, read_unencrypted_server
 from moodle_dl.types import VIEW_LOGGING_MODS
 
@@ -15,12 +16,6 @@ KEY_OF_THE_NOTE = 'switched_off_after_damage'
 SERVERS = 'send_token_unencrypted_to'
 OPEN_ATTEMPTS = 'download_open_quiz_attempts'
 ALL_LESSON_PAGES = 'download_all_lesson_pages'
-
-
-def view_logging_option(mod: str) -> str:
-    "The key in config.json that allows downloads of this activity type to log a view."
-    return f'download_{mod}_and_log_view'
-
 
 OPTIONS_THAT_LOG_A_VIEW = (
     'download_submissions',
