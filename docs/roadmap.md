@@ -30,7 +30,7 @@ sources are summarised in [gaps.md](gaps.md) G14 and G15 and in the ticket order
 | M3 Full coverage | open | every standard activity and course level content, external and plugin content, course discovery and selection rules, certificates and badges, mod_hvp and Panopto spikes, choice, feedback, chat, site home | T-014 to T-019, T-026, T-047, T-053 to T-057, T-060 | 96 to 168 h |
 | M4 MCP and learning support | open | MCP server, sync tools, local library, study tools, GUI bridge, change set, deadlines, calendar file, notification rules and reminders, scheduler, Markdown and course index, notes for agent output, phone docs | T-020 to T-023, T-042 to T-046, T-049, T-050, T-052 | 91 to 150 h |
 | M5 GUI complete | open | every option in the GUI, download page fixes, library browser, languages, presets, token in the keyring | T-027 to T-029, T-031, T-051, T-058 | 42 to 71 h |
-| M6 Verification and distribution | open | real Moodle oracle in CI, standalone packages, archive history decision, several accounts | T-007, T-009, T-033, T-059 | 28 to 49 h + human |
+| M6 Verification and distribution | open | real Moodle oracle in CI, standalone packages, a command after each sync, for example for a history of the files (done), several accounts | T-007, T-009, T-033, T-059 | 28 to 49 h + human |
 | M7 Phones and server mode | open | server mode with a web UI usable on phones, after a design spike | T-036 | spike 6 to 10 h, then per design |
 
 T-037 and T-038 come first because AGENTS.md puts rule violations and silent failures before features. T-035 comes before M1 so every following ticket can be checked against a real Moodle. Login (T-025) is

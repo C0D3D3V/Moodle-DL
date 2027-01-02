@@ -17,7 +17,7 @@ import pytest
 from pytest_httpserver import HTTPServer
 
 from moodle_dl.database import StateRecorder
-from moodle_dl.downloader import external_program
+from moodle_dl.downloader import external_program, program_run
 from moodle_dl.downloader.download_service import DownloadService
 from moodle_dl.downloader.external_program import ExternalProgram, ExternalProgramError, find_command
 from moodle_dl.downloader.task import Task
@@ -334,6 +334,30 @@ def output(caplog):
     return lines
 
 
+def test_sentry_gets_neither_the_command_line_nor_the_output(workdir, fake_moodle, program, recording_url, sentry):
+    # Sentry sends the source lines around an error, so the texts must not stand here in one piece.
+    output, argument, key = ('-'.join([word, 'secret']) for word in ('output', 'argument', 'key'))
+    link = link_module(f'{recording_url}?key={key}')
+    fake_moodle.add_course(101, 'Algebra', [section(11, 'Week 1', [link])])
+    command = program(f'print({output!r}); sys.exit(3)', f'--password {argument} %U')
+    config, opts = load_configured(
+        workdir,
+        fake_moodle,
+        external_file_downloaders={'127.0.0.1': command},
+        download_linked_files=True,
+    )
+    sentry.connect()
+
+    sync(config, opts)
+    logging.getLogger().error('Another error')
+
+    assert len(program.calls) == 1
+    events = json.dumps(sentry.events())
+    assert 'Another error' in events
+    for foreign_text in (output, argument, key, ' '.join(['my', 'program.py'])):
+        assert foreign_text not in events
+
+
 def test_long_output_does_not_block(tmp_path, program, output):
     code = """
 for number in range(20_000):
@@ -400,9 +424,6 @@ def started(tmp_path):
     return tmp_path / 'started'
 
 
-@pytest.mark.skipif(
-    sys.platform == 'win32', reason='Windows does not tell which processes an ended program has started'
-)
 def test_process_that_the_program_leaves_behind_is_ended(tmp_path, program, child):
     run_program(program(child.start_code), tmp_path)
 
@@ -492,13 +513,13 @@ def test_start_of_a_program_is_reported(tmp_path, program, caplog):
 def test_programs_share_the_threads_of_the_pool(tmp_path, program, monkeypatch):
     command = program("save('done')")
     threads = []
-    is_running = external_program._is_running
+    is_running = program_run._is_running
 
     def remember_thread(process):
         threads.append(threading.current_thread())
         return is_running(process)
 
-    monkeypatch.setattr(external_program, '_is_running', remember_thread)
+    monkeypatch.setattr(program_run, '_is_running', remember_thread)
 
     async def run_two(thread_pool):
         return await asyncio.gather(*(run_and_list_files(command, tmp_path, thread_pool) for _ in range(2)))
@@ -1204,3 +1225,21 @@ def test_program_that_can_not_be_started(tmp_path, monkeypatch):
 
     with pytest.raises(ExternalProgramError, match="'tool' could not be started"):
         run_program('tool %U', tmp_path)
+
+
+@pytest.mark.parametrize('is_there', [True, False])
+def test_sentry_does_not_get_the_folder_of_a_program(tmp_path, sentry, monkeypatch, is_there):
+    folder = '-'.join(['folder', 'secret'])
+    program = tmp_path / folder / 'tool'
+    if is_there:
+        monkeypatch.setattr(external_program.shutil, 'which', lambda path: path)
+    sentry.connect()
+
+    try:
+        run_program(f'"{program}" %U', tmp_path)
+    except ExternalProgramError:
+        logging.getLogger().exception('The link failed')
+
+    events = json.dumps(sentry.events())
+    assert "'tool'" in events
+    assert folder not in events

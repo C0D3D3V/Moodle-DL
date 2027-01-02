@@ -25,6 +25,7 @@
 - If your Moodle has moved, a run ends in the same way with "Your Moodle is now probably at ..." or "Your Moodle is redirecting to ... at the moment". Moodle-DL never sends your login to a new address by itself.
   Run `moodle-dl --new-token` once in a terminal, confirm the address, and say that your Moodle has moved. A script that logs in by itself adds `--moodle-moved-from` with
   the old address, and can keep it for the next runs, see [Your Moodle has a new address](login.md#your-moodle-has-a-new-address).
+- A command of yours can run after each run that brought something new, for example for a backup, see [a command after the download](history.md).
 - The task planner of Windows can give a run a console that nobody sees. There Moodle-DL asks for the new login, waits two minutes for a key, and then ends
   in the same way.
 

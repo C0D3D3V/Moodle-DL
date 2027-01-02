@@ -38,6 +38,7 @@ QT_QPA_PLATFORM=offscreen MOODLE_DL_UI_SHOTS=/tmp/shots uv run pytest tests/gui 
 | Deleting old versions | `tests/core/test_old_files.py`, `tests/core/test_path_identity.py`, `tests/gui/test_old_files_dialog.py` | a file that a current entry names is never offered or deleted, however its path is spelled |
 | Files of database entries | `tests/core/test_stored_paths.py` | which file on disk belongs to an entry, and that a file is left alone when nothing can tell |
 | Addresses of Moodle files | `tests/core/test_pluginfile.py`, `tests/core/test_html_addresses.py`, `tests/core/test_address_replacer.py` | all addresses of one file are recognised; only addresses in tags and Markdown links change, never text or code |
+| The command after a sync | `tests/core/test_post_sync_command.py`, `test_history_guide.py` | a command that fails, hangs, floods or is stopped never fails a sync, no secret reaches it, and the script of the guide runs with real git |
 | External programs | `tests/core/test_external_program.py` | the address stays one argument, the files end up in the target folder and overwrite nothing, a program always ends with its children |
 | Tools for videos | `tests/core/test_bundled_tools.py` | which ffmpeg and which JavaScript runtime wins, that none comes from the current folder, and that yt-dlp really uses them |
 | Running from a package | `tests/core/test_packaged_program.py` | other programs get no libraries of the package, the path of an AppImage |

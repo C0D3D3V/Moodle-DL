@@ -204,6 +204,11 @@ At the end the list stays, so you can see what happened to each file. The next s
 From now on this is all you do: start Moodle-DL, look at the list, press **Start download**. Each start of the program begins with a scan. **Scan again** starts
 one at any time. If there is nothing new, you read **No new files**. If you read **No course is ticked**, press **Choose courses**.
 
+### A command after the download
+
+If `config.json` has a [command that runs after the download](history.md), for example for a history with git, the page names it before you start the download
+and while it runs. **Stop command** ends only the command, your files stay. If it fails, a message says why. **Settings** shows the command too, at the end.
+
 ### Courses that are left out
 
 If something is wrong with one course, Moodle-DL leaves out only this course, and says so after the scan. All others are downloaded, and your files of the course stay.

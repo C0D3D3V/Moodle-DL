@@ -768,9 +768,13 @@
       "description": "The settings of paused channels. Nothing is sent there.",
       "default": {}
     },
+    "post_sync_command": {
+      "type": "string",
+      "description": "A command that Moodle-DL runs after each run that brought something new, for example for a backup or a history with git, see a command after the download. No shell runs it. Dangerous with a command that you do not know, because it may do all that you may do. After a damaged file was replaced, it is off."
+    },
     "sentry_dsn": {
       "type": "string",
-      "description": "The address (DSN) of your own Sentry project that receives error reports. It looks like `\"https://PUBLIC_KEY@SENTRY_HOST/PROJECT_ID\"`. A report holds the error, the log lines before it and the name of your computer. The tokens and cookies that Moodle-DL knows are censored."
+      "description": "The address (DSN) of your own Sentry project that receives error reports. It looks like `\"https://PUBLIC_KEY@SENTRY_HOST/PROJECT_ID\"`. A report holds the error, the log lines before it and the name of your computer. The tokens and cookies that Moodle-DL knows are censored. Arguments and output of your own programs are not in it."
     },
     "switched_off_after_damage": {
       "type": "object",

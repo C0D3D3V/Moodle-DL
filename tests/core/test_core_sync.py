@@ -208,9 +208,9 @@ def test_stop_between_scan_and_download(new_session, workdir, channel, telegram)
     plan = asyncio.run(plan_sync(session, control))
     control.request_stop()
     failed = asyncio.run(download(session, plan, control))
-    has_changes = send_news(telegram, plan.database, failed)
+    changes = send_news(telegram, plan.database, failed)
 
-    assert (failed, has_changes, channel) == ([], False, [])
+    assert (failed, changes, channel) == ([], [], [])
     assert files_on_disk(workdir) == []
     check_that_the_next_sync_completes_it(session, workdir)
 

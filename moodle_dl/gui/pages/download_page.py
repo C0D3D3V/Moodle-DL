@@ -12,6 +12,7 @@ from moodle_dl.config import ConfigHelper
 from moodle_dl.core.errors import LoggedOutError, LoginNeededError
 from moodle_dl.core.left_out_courses import close_the_hint, find_courses_for_the_hint
 from moodle_dl.core.moved_folder import Move
+from moodle_dl.core.post_sync_command import CommandResult, will_run_after_a_download
 from moodle_dl.core.run_lock import RunLockedError, check_that_no_run_is_going_on
 from moodle_dl.core.session import Session
 from moodle_dl.core.skipping import always_skip, identify, skip_this_time, stop_skipping
@@ -38,6 +39,7 @@ from moodle_dl.gui.pages.failed_files_texts import advise_after_failures, is_sca
 from moodle_dl.gui.pages.scan_failure_texts import explain_failed_scan
 from moodle_dl.gui.theme import SPACE, SPACE_BESIDE_A_PAGE, SPACE_LARGE, set_kind
 from moodle_dl.gui.updates import Updates
+from moodle_dl.gui.widgets.command_after_download import CommandMessage, CommandState
 from moodle_dl.gui.widgets.empty_state import EmptyState
 from moodle_dl.gui.widgets.file_table import SELECT_ALL_KEY, FileTable
 from moodle_dl.gui.widgets.forms import button, text_label
@@ -83,6 +85,8 @@ _LETTERS_WITH_SHORTCUTS = 65
 SCAN_KEY = 'F5'
 START_KEY = 'Ctrl+D'
 
+_SIGNALS_OF_THE_COMMAND = ('command_started', 'command_ended')
+
 
 class DownloadPage(QWidget):
     course_choice_wanted = Signal()
@@ -103,6 +107,10 @@ class DownloadPage(QWidget):
         self._workers = WorkerSlot(self)
         self._workers.ended.connect(self._on_last_run_ended)
         self._download_worker = None
+        # The one that can start the command
+        self._run_worker: FetchWorker | DownloadWorker | None = None
+        self._command = CommandState(self)
+        self._command.got_slow.connect(self._on_command_got_slow)
         self._download_service = None
         self._is_cancelled = False
         self._is_scan_wanted_after_download = False
@@ -162,6 +170,9 @@ class DownloadPage(QWidget):
         self.cancel_btn.clicked.connect(self._on_cancel_all)
         self.stop_scan_btn = button('stop_scan', self.tr('Stop scan'), 'x')
         self.stop_scan_btn.clicked.connect(self._on_stop_scan)
+        self.stop_command_btn = button('stop_command', self.tr('Stop command'), 'x')
+        self.stop_command_btn.setAccessibleDescription(self.tr('Ends only the command. Your files stay.'))
+        self.stop_command_btn.clicked.connect(self._on_stop_command)
         self.scan_btn = button('scan', self.tr('Scan Moodle'), 'search')
         self.scan_btn.clicked.connect(lambda: self._scan_for_the_user(is_full=False))
         self.start_btn = button('start_download', self.tr('Start download'), 'download', 'primary')
@@ -177,6 +188,7 @@ class DownloadPage(QWidget):
         self._run_buttons = (
             self.cancel_btn,
             self.stop_scan_btn,
+            self.stop_command_btn,
             self.go_on_btn,
             self.stop_waiting_btn,
             self.scan_btn,
@@ -203,6 +215,8 @@ class DownloadPage(QWidget):
         self.left_out_courses_message.public_course_wanted.connect(self.public_course_wanted)
         self.left_out_courses_message.hide_btn.clicked.connect(self._stop_showing_left_out_courses)
         layout.addWidget(self.left_out_courses_message)
+        self.command_message = CommandMessage()
+        layout.addWidget(self.command_message)
         self.update_message = UpdateMessage(self._updates)
         self._updates.changed.connect(self._leave_main_button_to_the_restart)
         layout.addWidget(self.update_message)
@@ -266,6 +280,7 @@ class DownloadPage(QWidget):
         for run_button in self._run_buttons:
             run_button.setVisible(run_button in buttons)
             run_button.setEnabled(run_button in buttons)
+        self._show_whether_the_command_is_stopping()
         self.full_scan_btn.setVisible(self.scan_btn in buttons)
         shortcuts = [
             text
@@ -278,8 +293,13 @@ class DownloadPage(QWidget):
         self.shortcuts.setText(', '.join(shortcuts))
         if had_focus:
             # Without a next step the panel keeps the focus, so that the keyboard goes on from here.
-            is_next_step = buttons and buttons[-1] is not self.stop_scan_btn
+            is_next_step = buttons and buttons[-1] not in (self.stop_scan_btn, self.stop_command_btn)
             (buttons[-1] if is_next_step else self.panel).setFocus()
+
+    def _show_whether_the_command_is_stopping(self) -> None:
+        self.stop_command_btn.setText(self.tr('Stopping...') if self._command.is_stopping else self.tr('Stop command'))
+        if self._command.is_stopping:
+            self.stop_command_btn.setEnabled(False)
 
     def _offer_scan(self, is_first: bool, is_next_step: bool) -> None:
         self.scan_btn.setText(self.tr('Scan Moodle') if is_first else self.tr('Scan again'))
@@ -339,20 +359,24 @@ class DownloadPage(QWidget):
         )
         self._report_state()
 
-    def _show_waiting_for_the_last_run(self) -> None:
+    def _show_waiting_for_the_last_run(self, is_announced: bool = True) -> None:
         self.panel.show_state(
             'clock',
             'accent',
             self.tr('The last run is still ending...'),
-            self.tr('The scan starts by itself after that.'),
+            self._command.describe_wait_for_a_scan(),
         )
         self.empty_state.show_reason(
             'clock', 'accent', self.tr('One moment'), self.tr('Two runs at the same time could save a file twice.')
         )
         self._show_list(False)
         self.progress_bar.hide()
-        self._show_buttons(self.stop_waiting_btn)
-        self._report_state()
+        self._show_buttons(*self._button_of_a_slow_command(), self.stop_waiting_btn)
+        if is_announced:
+            self._report_state()
+
+    def _button_of_a_slow_command(self) -> tuple[QPushButton, ...]:
+        return (self.stop_command_btn,) if self._command.is_shown_as_running else ()
 
     def _show_stopped_scan(self) -> None:
         if self._is_full_scan:
@@ -521,6 +545,8 @@ class DownloadPage(QWidget):
             else:
                 headline = self._count(len(remaining), self.tr('1 file to move'), self.tr('{} files to move'))
             self.panel.show_state('download', 'accent', headline, details)
+        if sentence := self._describe_command_in_the_preview(bool(remaining)):
+            self.panel.show_details(f'{self.panel.details.text()} {sentence}')
         if self._plan.scanned_courses.missed:
             sentence = self.left_out_courses_message.describe_missed_courses(self._plan.scanned_courses.missed)
             self.panel.show_details(f'{self.panel.details.text()} {sentence}')
@@ -543,10 +569,17 @@ class DownloadPage(QWidget):
         self._show_list(self._preview_model.rowCount() > 0)
         self._offer_scan(is_first=False, is_next_step=False)
         next_steps = [self.start_btn] if remaining else [self.choose_courses_btn] if is_no_course_chosen else []
-        self._show_buttons(self.scan_btn, *next_steps)
+        self._show_buttons(*(self._button_of_a_slow_command() or (self.scan_btn,)), *next_steps)
         self._show_ticks()
         if not remaining:
             self._is_full_scan = False
+
+    def _describe_command_in_the_preview(self, has_files: bool) -> str:
+        "The news of an earlier run can have started one. Otherwise, what comes after the download."
+        if sentence := self._command.describe():
+            return sentence
+        command = will_run_after_a_download(Session(self.opts, self.config)) if has_files else None
+        return self._command.describe_before_the_download(command.short_name) if command is not None else ''
 
     def _show_that_no_course_is_chosen(self) -> None:
         listed_ids = list(self._plan.scanned_courses.listed_ids)
@@ -640,8 +673,11 @@ class DownloadPage(QWidget):
             self._has_followed_folder = self._has_followed_moodle = False
         self._scan(is_full)
 
-    def _scan(self, is_full: bool) -> None:
-        "`is_full` is the full sync of the core, for this one scan."
+    def _scan(self, is_full: bool, follows_the_command: bool = False) -> None:
+        """
+        @param is_full: The full sync of the core, for this one scan
+        @param follows_the_command: The user has not seen yet why the command of the last run has failed.
+        """
         if self._is_asking_about_move:
             # The answer starts it.
             return
@@ -652,6 +688,9 @@ class DownloadPage(QWidget):
         self._withdraw(self.unencrypted_message)
         self._withdraw(self.left_out_courses_message)
         self._left_out_courses = []
+        if not follows_the_command:
+            self._withdraw(self.command_message)
+        self._command.forget_result()
         self.update_message.withdraw()
         self._is_full_scan = is_full
         self._has_skipped_files = False
@@ -676,14 +715,17 @@ class DownloadPage(QWidget):
         self._phase = Phase.SCANNING
         self.setCursor(QCursor(Qt.CursorShape.BusyCursor))
         self._show_scanning()
+        self._run_worker = FetchWorker(
+            self.config,
+            replace(self.opts, full_sync=is_full),
+            self._accepted_move,
+            self.keeps_old_paths,
+        )
         self._workers.start(
-            FetchWorker(
-                self.config,
-                replace(self.opts, full_sync=is_full),
-                self._accepted_move,
-                self.keeps_old_paths,
-            ),
+            self._run_worker,
             {
+                'command_started': self._command.start,
+                'command_ended': self._on_command_ended,
                 'moved_folder_followed': self._on_moved_folder_followed,
                 'moved_moodle_found': self._show_moving_to_new_address,
                 'moved_moodle_followed': self._on_moved_moodle_followed,
@@ -697,8 +739,8 @@ class DownloadPage(QWidget):
         )
 
     def _drop_scan(self) -> None:
-        "The database can already have the new folder or address, and the next scan would not notice that."
-        self._workers.drop(still_heard=('moved_folder_followed', 'moved_moodle_followed'))
+        "The database can already have the new folder or address, and the command can run for an hour."
+        self._workers.drop(still_heard=('moved_folder_followed', 'moved_moodle_followed', *_SIGNALS_OF_THE_COMMAND))
 
     def _is_second_click(self) -> bool:
         "Of a double click that started the scan: a button that stops it now stands in the same place."
@@ -732,7 +774,7 @@ class DownloadPage(QWidget):
 
     def _on_last_run_ended(self) -> None:
         if self._phase in (Phase.WAITING_FOR_THE_LAST_RUN, Phase.WAITING_TO_SCAN):
-            self._scan(self._is_full_scan)
+            self._scan(self._is_full_scan, follows_the_command=True)
         elif self._phase == Phase.WAITING_TO_DOWNLOAD and not self._is_menu_open:
             self._on_start_download()
 
@@ -882,14 +924,17 @@ class DownloadPage(QWidget):
         "Only a download, because a scan never starts before the last worker has ended."
         self._phase = Phase.WAITING_TO_DOWNLOAD
         self._waits_for_itself = True
+        self._show_waiting_for_the_own_worker()
+        self._report_state(self.panel.details.text(), keeps_place_in_the_list=True)
+
+    def _show_waiting_for_the_own_worker(self) -> None:
         self.panel.show_state(
             'clock',
             'accent',
             self.tr('The last run is still ending...'),
-            self.tr('The download starts by itself after that.'),
+            self._command.describe_wait_for_a_download(),
         )
-        self._show_buttons(self.stop_waiting_btn)
-        self._report_state(self.panel.details.text(), keeps_place_in_the_list=True)
+        self._show_buttons(*self._button_of_a_slow_command(), self.stop_waiting_btn)
 
     def _wait(self, phase: Phase, error: RunLockedError) -> None:
         self.unsetCursor()
@@ -907,8 +952,13 @@ class DownloadPage(QWidget):
         return self._phase in (Phase.WAITING_TO_SCAN, Phase.WAITING_TO_DOWNLOAD)
 
     def _end_waiting(self, phase: Phase) -> None:
-        self._workers.leave()
-        self._workers.drop()
+        if self._waits_for_itself:
+            # It goes on with the news and the command.
+            self._workers.drop(still_heard=_SIGNALS_OF_THE_COMMAND)
+            self._waits_for_itself = False
+        else:
+            self._workers.leave()
+            self._workers.drop()
         self._phase = phase
 
     def _on_go_on_anyway(self) -> None:
@@ -957,6 +1007,7 @@ class DownloadPage(QWidget):
 
         self._phase = Phase.DOWNLOADING
         self._withdraw(self.left_out_courses_message)
+        self._command.forget_result()
         self.browser_message.clear()
         self.skip_message.clear()
         self._is_cancelled = False
@@ -971,9 +1022,12 @@ class DownloadPage(QWidget):
         self._show_buttons(self.cancel_btn)
 
         self._download_worker = DownloadWorker(self.config, self.opts, replace(self._plan, courses=remaining_courses))
+        self._run_worker = self._download_worker
         self._workers.start(
             self._download_worker,
             {
+                'command_started': self._command.start,
+                'command_ended': self._on_command_ended,
                 'download_started': self._on_download_started,
                 'download_finished': self._on_download_finished,
                 'login_needed': self._on_login_needed,
@@ -1016,26 +1070,29 @@ class DownloadPage(QWidget):
         # It has fewer columns now.
         self.table_view.show_model(self._task_model)
 
-    def _show_result(self) -> None:
+    def _show_result(self, is_announced: bool = True) -> None:
         icon, color_role, headline, details = self._task_model.describe_result(
             self._is_cancelled,
             self.opts.without_downloading_files,
             can_scan_help=self.login_needed_message.isHidden(),
         )
+        about_the_command = self._command.describe()
+        if about_the_command:
+            details += ' ' + about_the_command
         if self._task_model.has_videos_of_other_websites() and is_ffmpeg_missing(
             self.config.get_valid_yt_dlp_options()
         ):
             details += ' ' + self.tr(
                 'ffmpeg is missing, so videos can have a lower quality. More under Courses, What to download.'
             )
-        if self._phase == Phase.NOTIFYING:
+        if self._phase == Phase.NOTIFYING and not about_the_command:
             details += ' ' + self.tr('The notifications are sent...')
         self.panel.show_state(icon, color_role, headline, details)
         # After a cancel, the bar stays where it was.
         if not self._is_cancelled:
             self.progress_bar.setValue(100)
-        self._show_buttons()
-        if self._phase == Phase.NOTIFYING:
+        self._show_buttons(*self._button_of_a_slow_command())
+        if self._phase == Phase.NOTIFYING and is_announced:
             self._report_state(details)
 
     def _show_failed_files(self, failed: list[str]) -> None:
@@ -1069,6 +1126,49 @@ class DownloadPage(QWidget):
                 )
             self.update_message.offer(self._task_model.count_failed_videos())
             self._leave_main_button_to_the_restart()
+
+    # -------------------------------------------------------------------
+    # The command of the user after a download, or after the news of an earlier run
+    # -------------------------------------------------------------------
+
+    def _on_command_got_slow(self) -> None:
+        self._show_state_of_the_command()
+        announce(self, self.panel.details.text() if self._is_waiting_for_the_own_run else self._command.describe())
+
+    def _on_command_ended(self, result: CommandResult) -> None:
+        was_shown_as_running = self._command.is_shown_as_running
+        self._command.end(result)
+        self._show_state_of_the_command()
+        if result.failure is not None:
+            self.command_message.show_failure(result.failure)
+            return
+        self._withdraw(self.command_message)
+        if was_shown_as_running:
+            announce(self, self._command.describe())
+
+    @property
+    def _is_waiting_for_the_own_run(self) -> bool:
+        return self._phase == Phase.WAITING_FOR_THE_LAST_RUN or self._waits_for_itself
+
+    def _show_state_of_the_command(self) -> None:
+        if self._phase == Phase.NOTIFYING:
+            self._show_result(is_announced=False)
+        elif self._phase == Phase.PREVIEW:
+            self._show_preview()
+        elif self._phase == Phase.WAITING_FOR_THE_LAST_RUN:
+            self._show_waiting_for_the_last_run(is_announced=False)
+        elif self._waits_for_itself:
+            self._show_waiting_for_the_own_worker()
+
+    def _on_stop_command(self) -> None:
+        if not self._command.is_shown_as_running or self._command.is_stopping:
+            return
+        self._command.is_stopping = True
+        self._run_worker.stop_command()
+        if self.stop_command_btn.hasFocus():
+            # Qt would give it to any other widget.
+            self.panel.setFocus()
+        self._show_whether_the_command_is_stopping()
 
     def _ask_to_allow_servers(self, servers: list[str]) -> None:
         servers = list(dict.fromkeys([*servers, *self.config.get_servers_of_a_damaged_list()]))
@@ -1337,6 +1437,8 @@ class DownloadPage(QWidget):
         "The next login can belong to somebody else, so nothing of this one stays on the page."
         self.stop_work()
         self._workers.drop()
+        self._command.reset()
+        self._withdraw(self.command_message)
         self._poll_timer.stop()
         self._download_service = None
         self._task_model.set_tasks([])
