@@ -1365,6 +1365,12 @@ class Task:
 
                     except (aiohttp.ClientError, OSError, ValueError, ContentRangeError, MoodleErrorAnswer) as err:
                         is_error_answer = isinstance(err, MoodleErrorAnswer)
+                        is_surely_this_file = not session.used_kept_connection or (
+                            first_headers.get('Content-Length') == str(self._listed_size)
+                        )
+                        if total_bytes_received > 0 and not is_error_answer and not is_surely_this_file:
+                            session.needs_new_connection = True
+                            err = OtherSizeError(f'[{self.task_id}] Maybe another file: {type(err).__name__}')
                         is_final_error = (
                             is_error_answer and (not err.can_pass_in_seconds or self._is_moodle_overloaded())
                         ) or (
