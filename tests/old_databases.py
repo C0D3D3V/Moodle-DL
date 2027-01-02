@@ -22,3 +22,19 @@ def load_old_database(path: Path, version: int, *changes: str) -> None:
         for statement in changes:
             connection.execute(statement)
         connection.commit()
+
+
+def interrupt_after_commit(monkeypatch, path: Path) -> None:
+    "Like Ctrl+C while SQLite writes: Python raises it when the commit has returned."
+    connect = sqlite3.connect
+
+    class Connection(sqlite3.Connection):
+        def commit(self):
+            super().commit()
+            raise KeyboardInterrupt
+
+    def connect_to(database, *args, **kwargs):
+        factory = {'factory': Connection} if str(database) == str(path) else {}
+        return connect(database, *args, **kwargs, **factory)
+
+    monkeypatch.setattr(sqlite3, 'connect', connect_to)

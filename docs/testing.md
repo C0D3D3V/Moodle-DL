@@ -15,6 +15,7 @@ QT_QPA_PLATFORM=offscreen MOODLE_DL_UI_SHOTS=/tmp/shots uv run pytest tests/gui 
 | Sync against the fake site | `tests/core/test_sync.py` | `fetch_state` finds new files, downloads land in course and section folders, a second sync downloads nothing, the sync calls only read only functions |
 | Sync into an older archive | `tests/core/test_existing_archive.py` | long names that an older version cut a few bytes later: nothing is moved, duplicated or downloaded again, and new files join the old ones in their folder |
 | Older databases | `tests/core/test_database_schema.py`, `tests/core/test_new_database.py` | databases of the versions 0 to 5 (`tests/fixtures/databases/`) and every half made one of an older release keep all entries, also if the program ends after any statement, on a full disk, with two programs at once and with a 2.3.13 in between; what does not fit its version or is too new stays byte for byte. A new version adds the database of the version before as a fixture |
+| Copies of the database | `tests/core/test_database_copy.py` | a database with entries gets one copy before an update, with its rights, also after a killed run and with two programs at once; without a copy nothing is updated; an invented next version gets its copy by itself |
 | Names of files | `tests/core/test_file_names.py` | every kind of activity with special and long names, with the option for simple names off, on and switched on later: files, entries, skipped files and downloads are those in `tests/fixtures/file_names.json`. If a change makes this test red, the archives of all users change |
 | Saved pages offline | `tests/core/test_local_links.py` | pages, descriptions and book chapters lead to the downloaded files, also after a change, a move or a late download, and never to a wrong one; files with the same name stay apart |
 | Embedded files | `tests/core/test_embedded_files.py` | files shown or linked in labels, section summaries, pages and forum posts arrive once, also in an older archive; the token goes only to files of the site |
@@ -203,7 +204,8 @@ inside an object that is given to `set_property()`, and programs that a test sta
 
 The test servers keep connections open like a real web server (`tests/keep_alive.py`) and answer each connection in a
 thread of its own, so handlers can run at the same time. `tests/fixtures/self_signed_localhost.pem` is the certificate of
-servers with https, valid for `127.0.0.1`.
+servers with https, valid for `127.0.0.1`. A handler that must know the connection of a
+request takes `request.environ['werkzeug.socket']`, never `REMOTE_PORT`: a new connection can get the port of a closed one.
 
 Address test servers as `127.0.0.1`. On Windows each connection of requests or urllib to `localhost` takes about
 two seconds, because `::1` is tried first. Use `localhost` only for a second site that must not share cookies with

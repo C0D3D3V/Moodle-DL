@@ -29,6 +29,7 @@ moodle_dl/
   http_connections.py     L0  HttpConnections: the connections of one run, which stay open between its asynchronous requests
   blocking_call.py        L0  waits for a blocking request to Moodle, and leaves it alone if the scan is stopped
   database.py             L1  StateRecorder: reads and writes the entries of moodle_state.db (SQLite)
+  database_copy.py        L0  a copy of moodle_state.db beside it, before its structure or its addresses change
   database_schema.py      L0  the tables of moodle_state.db and the steps from an older version to the current one
   file_comparison.py      L1  which files of a course are the same, changed, moved or new
   names_of_activities.py  L1  which activities have a folder, and which paths contain a former name of an activity
@@ -386,6 +387,10 @@ goes on in the normal browser.
   id, and an old entry that nothing matches is not reported as deleted, because Moodle most likely still has the file.
 - The version of the database is the number of `STEPS` in `database_schema.py`. A new version needs one function and its entry there. All steps and
   the indexes are one transaction, so an end in the middle changes nothing. If all is there, opening writes nothing.
+- Before the steps, `database_copy.py` saves a copy (`moodle_state.before_update_to_<version of Moodle-DL>.db`) if any table has an entry. A new step needs
+  nothing for it. It is made under the lock of the transaction, so nobody writes in between and two programs make one. Without the copy
+  nothing is updated. If the update has failed for sure, the copy is removed again. After a killed or interrupted one it stays, and
+  the next start finds the same content and uses it. The program never deletes a copy after its update.
 - What a new step may do stands at `STEPS`. An older Moodle-DL goes on with a newer database as
   long as it finds all tables and columns that it knows. If one is missing, it writes nothing and says that a newer Moodle-DL made the database.
 - A step looks before it acts, because releases up to 2.3.13 could end in the middle of an update and leave half of it behind. Since version 4
@@ -548,7 +553,9 @@ goes on in the normal browser.
   line. Neither a lower limit for large files nor a number that adapts itself was faster in measurements.
 - **Connections are shared, sessions are not** (`http_connections.py`): each call and each file has its own cookies. A server that mixes up its answers must
   not put the content of one file into another. So HEAD requests, links and files without a known size always use a new connection, because nothing else would
-  show the mix up, and a file with another size than Moodle lists is loaded once more on a new one.
+  show the mix up, and a file with another size than Moodle lists is loaded once more on a new one. A download that broke is continued only if its first part came
+  over a new connection or was announced with the listed size, otherwise it starts again. On a new connection every size is right, because Moodle can list a wrong one.
+  Two limits are accepted, because only a new connection for each request would remove them: another file with exactly the listed size is not noticed, and neither is a mixed up answer to a web service call.
 - **Which errors stop the other files** (`download_service.py`): one that Moodle checks before it looks at the file (token, account, maintenance) does so at once. A missing
   database connection can pass in seconds, so it does so only after three failures in a row. A status 503 without an error of Moodle never does, because a cache or
   firewall can send it for single files in every run, and all files behind them would never arrive.
