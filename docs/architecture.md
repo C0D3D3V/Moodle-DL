@@ -386,8 +386,8 @@ goes on in the normal browser.
   the indexes are one transaction, so an end in the middle changes nothing. If all is there, opening writes nothing.
 - Before the steps, `database_copy.py` saves a copy (`moodle_state.before_update_to_<version of Moodle-DL>.db`) if any table has an entry. A new step needs
   nothing for it. It is made under the lock of the transaction, so nobody writes in between and two programs make one. Without the copy
-  nothing is updated. If the update fails, the copy is removed again. After a killed one, the next start makes a copy, finds the same content and
-  keeps the one that is there. The program never deletes a copy after its update.
+  nothing is updated. If the update has failed for sure, the copy is removed again. After a killed or interrupted one it stays, and
+  the next start finds the same content and uses it. The program never deletes a copy after its update.
 - What a new step may do stands at `STEPS`. An older Moodle-DL goes on with a newer database as
   long as it finds all tables and columns that it knows. If one is missing, it writes nothing and says that a newer Moodle-DL made the database.
 - A step looks before it acts, because releases up to 2.3.13 could end in the middle of an update and leave half of it behind. Since version 4

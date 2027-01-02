@@ -4,7 +4,7 @@ import logging
 import sqlite3
 from functools import cache
 
-from moodle_dl.database_copy import DatabaseCopy, copy_database
+from moodle_dl.database_copy import copy_before_change
 from moodle_dl.sqlite_transaction import error_code, transaction
 from moodle_dl.version import ISSUES_URL, __version__
 
@@ -65,24 +65,27 @@ def bring_up_to_date(db_file: str) -> None:
 
 
 def _complete_after_copy(cursor: sqlite3.Cursor, db_file: str, task: str) -> None:
-    copy = _save_copy(db_file, task)
+    _refuse_if_unsuitable(cursor)
+    logging.info('The database gets a new structure. Before that, a copy of it is saved.')
+    is_copied = False
     try:
-        _complete(cursor)
-        cursor.connection.commit()
-    except BaseException:
-        copy.remove_if_new()
-        raise
-    logging.info('The database has a new structure now. A copy of the one from before is in %s', copy.path)
-
-
-def _save_copy(db_file: str, task: str) -> DatabaseCopy:
-    try:
-        return copy_database(db_file, f'before_update_to_{__version__}')
+        with copy_before_change(cursor.connection, db_file, f'before_update_to_{__version__}') as copy:
+            is_copied = True
+            _complete(cursor)
     except (OSError, sqlite3.Error) as error:
+        if is_copied:
+            raise
         raise RuntimeError(
-            f'Could not {task}, because no copy of it can be made before: {error}. Nothing was changed. The copy needs'
-            ' as much free space as the database, and Moodle-DL has to be allowed to write into its folder.'
+            f'Could not {task}, because no copy of it can be made before: {error}. Nothing was changed.'
+            ' Usually the disk is full, or Moodle-DL may not write into the folder of the database.'
         ) from error
+    logging.info('The database has its new structure. The copy of the one from before is in %s', copy)
+
+
+def _refuse_if_unsuitable(cursor: sqlite3.Cursor) -> None:
+    "Only reads. With a table old_files, or without files, _complete() has to write before it can tell."
+    if _load_columns(cursor, 'files') and not _load_columns(cursor, 'old_files'):
+        _find_version_of_files(cursor)
 
 
 def _has_entries(cursor: sqlite3.Cursor) -> bool:

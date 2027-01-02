@@ -2,34 +2,44 @@
 
 import contextlib
 import filecmp
+import logging
 import os
 import sqlite3
-from dataclasses import dataclass
+from collections.abc import Iterator
 from pathlib import Path
 
 from moodle_dl.private_file import copy_rights
+from moodle_dl.sqlite_transaction import error_code
 
 
-@dataclass(frozen=True)
-class DatabaseCopy:
-    path: Path
-    is_new: bool
-
-    def remove_if_new(self) -> None:
-        "For a change that failed, so that each try does not leave one more copy. It hides no error before it."
-        if self.is_new:
-            _remove_if_possible(self.path)
-
-
-def copy_database(db_file: str, reason: str) -> DatabaseCopy:
+@contextlib.contextmanager
+def copy_before_change(connection: sqlite3.Connection, db_file: str, reason: str) -> Iterator[Path]:
     """
-    The caller has begun a transaction with BEGIN IMMEDIATE and has not written yet, so the copy is what the change
-    starts from, and only one program at a time makes one.
-    @param reason: Becomes a part of the name. A number follows if the name is taken.
-    @return: The copy of an earlier try, if that was killed before it changed anything
-    @raise sqlite3.Error: There is no new copy. The same for an OSError.
+    Commits at the end of the block. The caller has begun the transaction with BEGIN IMMEDIATE and has not written yet,
+    so the copy is what the change starts from, and only one program at a time makes one.
+    A new copy goes again if the change has failed for sure, so that not each try leaves one more. Else it stays, and
+    the next try finds the same content and uses it.
+    @param reason: Becomes a part of the name of the copy. A number follows if the name is taken.
+    @raise sqlite3.Error: Nothing was changed. An OSError is only raised if no copy can be made.
     """
-    path = Path(db_file)
+    copy, is_new = _save_copy(Path(db_file), reason)
+    try:
+        yield copy
+    except BaseException:
+        if is_new:
+            _remove_if_possible(copy)
+        raise
+    try:
+        connection.commit()
+    except sqlite3.Error as error:
+        # These come before the change counts. Ctrl+C is raised only after a commit that has worked.
+        if is_new and error_code(error) in (sqlite3.SQLITE_BUSY, sqlite3.SQLITE_FULL):
+            _remove_if_possible(copy)
+        raise
+
+
+def _save_copy(path: Path, reason: str) -> tuple[Path, bool]:
+    "@return: The copy, and whether it is new. An earlier try can have left the same one."
     # Under its name there is only a complete copy, also if the program is killed.
     unfinished = path.with_name(f'{path.stem}.copy.tmp')
     try:
@@ -37,16 +47,18 @@ def copy_database(db_file: str, reason: str) -> DatabaseCopy:
         name = f'{path.stem}.{reason}'
         copy, number = path.with_name(f'{name}{path.suffix}'), 1
         while os.path.lexists(copy):
-            if _have_same_content(unfinished, copy):
+            if _is_same_copy(unfinished, copy, path):
                 unfinished.unlink()
-                return DatabaseCopy(copy, is_new=False)
+                return copy, False
             number += 1
             copy = path.with_name(f'{name}_{number}{path.suffix}')
         os.rename(unfinished, copy)
     except BaseException:
         _remove_if_possible(unfinished)
+        # SQLite leaves it on a full disk.
+        _remove_if_possible(path.with_name(f'{unfinished.name}-journal'))
         raise
-    return DatabaseCopy(copy, is_new=True)
+    return copy, True
 
 
 def _write_copy(path: Path, target_path: Path) -> None:
@@ -59,14 +71,22 @@ def _write_copy(path: Path, target_path: Path) -> None:
         contextlib.closing(sqlite3.connect(str(target_path))) as target,
     ):
         source.backup(target)
-    # Not every file system knows rights or other owners. Then the copy stays private.
-    with contextlib.suppress(OSError):
-        copy_rights(path, target_path)
-
-
-def _have_same_content(file: Path, other: Path) -> bool:
     try:
-        return filecmp.cmp(file, other, shallow=False)
+        copy_rights(path, target_path)
+    except OSError as error:
+        logging.warning(
+            'The copy of the database can not get the same rights as the database, so perhaps only you can read it: %s',
+            error,
+        )
+
+
+def _is_same_copy(file: Path, copy: Path, database: Path) -> bool:
+    try:
+        if os.path.samefile(copy, database):
+            return False
+        # It remembers results by the time of a file, and some drives only know even seconds.
+        filecmp.clear_cache()
+        return filecmp.cmp(file, copy, shallow=False)
     except OSError:
         return False
 

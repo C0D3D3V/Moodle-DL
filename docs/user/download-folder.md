@@ -29,14 +29,18 @@ a number follows. The log names the copy.
 - **Without room for the copy** nothing is updated, and the run ends with an error that names the reason. Your list stays as it is. Free up space, or allow Moodle-DL
   to write into the folder, then start it again.
 
-**Go back to the version before:**
+**You want to go back to an older version of Moodle-DL?** Close Moodle-DL and install the older version: a file from the [list of all versions](https://github.com/C0D3D3V/Moodle-DL/releases), or with pip for
+example `pip install "moodle-dl[gui]==2.3.13"`. It goes on with your list, also with what has arrived since the update. This works with every version since 1.7. You do not need the copy for it.
+
+**Use the copy only if something is wrong with the list itself,** for example if the older version reports an error with the database. The copy does not know what has arrived since the update. So new files
+are downloaded once more and lie beside the first ones, and changed files get one more old version.
 
 1. Close Moodle-DL, and stop runs that start by themselves, for example with cron.
-2. Install the version that you had before the update.
-3. Rename `moodle_state.db`, for example to `moodle_state.newer.db`, and keep it.
-4. Rename the copy to `moodle_state.db` and start Moodle-DL.
-
-Your downloaded files stay. But the copy does not know what has arrived since the update, so these files are downloaded once more and lie beside the first ones.
+2. Open the folder with `moodle_state.db`. It is the folder of `config.json`, or the one that you chose with `misc_files_path`.
+3. Make a new folder in it, for example `newer list`. Move **all** files whose names begin with `moodle_state.db` into it. Usually it is one. After a crash there can be a second one, and it must
+   not stay behind.
+4. Make a duplicate of the copy, and give the duplicate the name `moodle_state.db`. If there are several copies, take the one from the day of the update that you want to undo.
+5. Install the older version and start it.
 
 ## Folders of sections
 

@@ -151,7 +151,9 @@ You are not asked if the folder has no files of the old address yet, or if you l
 
 **You said yes, and it was wrong?** First log in at the old address again and say yes once more. The next scan takes the wrong answer back.
 It can report links to the other Moodle once more. If a scan has already brought files of the other Moodle, they stay in the list of your files. The exact list from before is in a copy, in the folder of `config.json`: `moodle_state.before_move_` and the day
-of the wrong yes. If there are several of this day, take the one from the time of the first scan after the wrong yes. The log of that scan names it too. After the login at the old address, close Moodle-DL, keep the present `moodle_state.db` under another name, and rename the copy to `moodle_state.db`.
+of the wrong yes. If there are several of this day, take the one from the time of the first scan after the wrong yes. The log of that scan names it too. After the login at the old address, close Moodle-DL.
+Make a new folder, for example `newer list`, and move **all** files whose names begin with `moodle_state.db` into it. Usually it is one, but after a crash there can be a second one, and it must not stay behind. Then make a duplicate of the copy, and give the
+duplicate the name `moodle_state.db`.
 
 **You said no, and it was wrong?** Or your script has logged in without a question? Run this once, before the next scan, with the old address:
 

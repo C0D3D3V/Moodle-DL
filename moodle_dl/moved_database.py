@@ -8,7 +8,7 @@ from pathlib import Path
 
 from moodle_dl.answer_store import ALL_USERS
 from moodle_dl.database import SavedFile
-from moodle_dl.database_copy import copy_database
+from moodle_dl.database_copy import copy_before_change
 from moodle_dl.moodle.former_addresses import AddressChange, name_of_link
 from moodle_dl.moodle.hosts import is_same_moodle, parse_site
 from moodle_dl.moodle.page_guard import find_path_on_moodle
@@ -36,8 +36,8 @@ def change_address(db_file: str, change: AddressChange) -> Path | None:
         answers, answers_to_delete = _change_answers(cursor, change, last_answer)
         if not (files or pending_files or answers or answers_to_delete):
             return None
-        copy = copy_database(db_file, f'before_move_{time.strftime("%Y-%m-%d")}')
-        try:
+        reason = f'before_move_{time.strftime("%Y-%m-%d")}'
+        with copy_before_change(cursor.connection, db_file, reason) as copy:
             cursor.executemany('UPDATE files SET content_fileurl = ?, content_filename = ? WHERE file_id = ?;', files)
             if pending_files:
                 cursor.executemany('UPDATE pending_files SET content = ? WHERE pending_id = ?;', pending_files)
@@ -52,11 +52,7 @@ def change_address(db_file: str, change: AddressChange) -> Path | None:
                     'DELETE FROM remembered_answers WHERE rowid = ? AND site_url != ?;', answers_to_delete
                 )
             _note_move(cursor, change, undone_move)
-            cursor.connection.commit()
-        except BaseException:
-            copy.remove_if_new()
-            raise
-    return copy.path
+    return copy
 
 
 def _note_move(cursor: sqlite3.Cursor, change: AddressChange, undone_move: int | None) -> None:

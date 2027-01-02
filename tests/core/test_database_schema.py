@@ -508,9 +508,12 @@ def test_an_older_database_stays_as_it_was_if_the_disk_is_full(database, monkeyp
         with pytest.raises(RuntimeError) as caught:
             bring_up_to_date(str(database))
 
-    reason = '' if has_room_for_the_copy else ', because no copy of it can be made before'
-    assert str(caught.value).startswith(
-        f'Could not update the database from version {version} to {CURRENT_VERSION}{reason}: database or disk is full'
+    task = f'Could not update the database from version {version} to {CURRENT_VERSION}'
+    assert str(caught.value) == (
+        f'{task}: database or disk is full'
+        if has_room_for_the_copy
+        else f'{task}, because no copy of it can be made before: database or disk is full. Nothing was changed.'
+        ' Usually the disk is full, or Moodle-DL may not write into the folder of the database.'
     )
     assert classify_failed_run(caught.value) is RunFailureKind.DISK_FULL
     assert database.read_bytes() == content
