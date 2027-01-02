@@ -413,6 +413,10 @@ goes on in the normal browser.
   scan takes it from the config and gives it to the mods, and each `Course` keeps it for its download. Another name moves a file or downloads it again and
   brings back a skipped one, so `tests/fixtures/file_names.json` holds the names as they are. Older versions cut long names a little later. Such
   files and folders are not renamed: the comparison accepts the longer name, and new files go into the existing folder (`existing_folders.py`).
+- **Every file lies in the folder it belongs to.** A name from Moodle or a website becomes exactly one name on the disk, also by the rules of Windows, and parts of a
+  path that stand for a folder above are left out (`file_naming.py`). `downloader/storage_folder.py` checks the finished path before a file is created or moved: if it
+  is not inside the download folder, only this file fails. It compares names and not the disk, so that the download folder and the folders in it can be links.
+  An old version stays beside its file, also if the user has changed the download folder since then.
 - **A subsection lies in the folder of its section** (`moodle/subsections.py`), as on the course page. Without a listed parent, for example a hidden one, it lies in the
   folder of the course. Only the tag that Moodle adds for the app is removed from the name, because every other change of a name would move files. An excluded section
   does not exclude its subsections: the choice knows only ids, and Moodle lists each subsection with an id of its own.

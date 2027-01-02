@@ -36,8 +36,9 @@ from moodle_dl.downloader.errors import (
 from moodle_dl.downloader.existing_folders import reuse_folders_cut_longer
 from moodle_dl.downloader.external_program import ExternalProgram, ProgramResult, find_command
 from moodle_dl.downloader.extractors import add_additional_extractors
-from moodle_dl.downloader.guarded_clients import GuardedYoutubeDL, trace_config_of_guard
+from moodle_dl.downloader.guarded_clients import GuardedYoutubeDL, as_text_of_template, trace_config_of_guard
 from moodle_dl.downloader.skippable_wait import SkippableWait
+from moodle_dl.downloader.storage_folder import check_is_in_storage_folder
 from moodle_dl.downloader.stored_paths import StoredPaths, is_same_folder
 from moodle_dl.error_text import describe_error_with_type, describe_traceback
 from moodle_dl.http_connections import HttpConnections, HttpSession
@@ -246,6 +247,7 @@ class Task:
         Rename target_path if necessary to a unused filename and touch the target_path
         @return: Path to the touched target file
         """
+        check_is_in_storage_folder(target_path, self.opts.download_path)
         target_path = PT.get_unused_file_path(target_path)
         PT.touch_file(target_path)
         self._created_files.add(target_path)
@@ -568,10 +570,10 @@ class Task:
             filename_template = '%(title).180B (%(id).32B).%(ext)s'
         else:
             filename_template = (
-                self.course.naming.truncate(self.filename, is_file=True, max_length=90)
+                as_text_of_template(self.course.naming.truncate(self.filename, is_file=True, max_length=90))
                 + ' - %(title).90B (%(id).32B).%(ext)s'
             )
-        output_template = str(Path(self.destination) / filename_template)
+        output_template = str(Path(as_text_of_template(self.destination)) / filename_template)
 
         ydl_opts = {
             'logger': self.YtLogger(self),
@@ -744,6 +746,7 @@ class Task:
         "Move the file on disk and store its new path. After an error, the file is still at its old path."
         old_path = self._previous.current_path
         wanted_path = str(Path(self.destination) / self._name_after_move(old_path))
+        check_is_in_storage_folder(wanted_path, self.opts.download_path)
         if self._previous.is_shared or self._is_at_its_place(old_path, wanted_path):
             self.file.saved_to = old_path
             self.report_success()
@@ -894,7 +897,9 @@ class Task:
         logging.debug('[%d] Downloading URL directly', self.task_id)
 
         # Generate file name for external file
-        new_name, new_extension = os.path.splitext(infos.guessed_file_name)
+        new_name, new_extension = os.path.splitext(
+            self.course.naming.to_valid_name_of_linked_file(infos.guessed_file_name)
+        )
         if new_extension == '' or infos.is_html:
             new_extension = '.html'
 
@@ -1110,6 +1115,7 @@ class Task:
     async def real_run(self) -> None:
         try:
             logging.debug('[%d] Starting Task: %s', self.task_id, self)
+            check_is_in_storage_folder(self.destination, self.opts.download_path)
             PT.make_dirs(self.destination)
 
             if self.is_local_move:

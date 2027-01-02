@@ -4,7 +4,6 @@ import logging
 import sqlite3
 from contextlib import closing
 from pathlib import PureWindowsPath
-from types import SimpleNamespace
 
 import pytest
 
@@ -115,8 +114,7 @@ def test_a_general_refusal_deletes_nothing(site, configured, function, refusal):
 
 @pytest.mark.parametrize('function', [SUBMISSIONS, ASSESSMENTS, SUBMISSION])
 def test_a_refusal_deletes_no_file_in_a_subfolder_on_windows(site, configured, function, monkeypatch):
-    windows_paths = SimpleNamespace(make_path=lambda *parts: str(PureWindowsPath(*parts)))
-    monkeypatch.setattr(common, 'PT', windows_paths)
+    monkeypatch.setattr(common, 'join_below', lambda folder, path: str(PureWindowsPath(folder) / path.strip('/')))
     own, foreign = site.ws[SUBMISSIONS]['submissions'][0], site.ws[SUBMISSION]['submission']
     for submission in (own, foreign):
         submission['contentfiles'][0]['filepath'] = '/sub/'

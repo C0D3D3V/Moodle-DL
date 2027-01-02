@@ -475,10 +475,6 @@ class PathTools:
         return name.encode(encoding, errors='replace')[: max_length * unit_size].decode(encoding, errors='ignore')
 
     @staticmethod
-    def remove_start(s, start):
-        return s[len(start) :] if s is not None and s.startswith(start) else s
-
-    @staticmethod
     def sanitize_filename(s, restricted, is_id=NO_DEFAULT):
         """Sanitizes a string so it could be used as part of a filename.
         @param restricted   Use a stricter subset of allowed characters

@@ -231,7 +231,11 @@ def _relative_target(scheme: str, host: str, path: str, folder: str) -> str | No
     "@return: The local path a relative address leads to, None for all other addresses."
     if scheme or host or path == '' or path.startswith('/'):
         return None
-    return os.path.normpath(os.path.join(folder, unquote(path)))
+    path = unquote(path)
+    if os.path.splitdrive(path)[0] or path.startswith(('/', os.sep)):
+        # Browsers take it for a name, but here it would lead to another drive or computer.
+        return None
+    return os.path.normpath(os.path.join(folder, path))
 
 
 def _encoded_relative_address(target: str, folder: str, fragment: str) -> str | None:

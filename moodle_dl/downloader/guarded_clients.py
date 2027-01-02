@@ -35,6 +35,12 @@ def trace_config_of_guard(guard: MoodlePageGuard) -> aiohttp.TraceConfig:
     return trace_config
 
 
+def as_text_of_template(text: str) -> str:
+    "@return: For the output template of yt-dlp, which would fill in fields and environment variables in the text."
+    # No doubled $ stands for one, but the default of an unknown field is used as it is.
+    return text.replace('%', '%%').replace('$', '%(no_such_field|$)s')
+
+
 class GuardedYoutubeDL(YoutubeDL):
     "Checks every request of yt-dlp and its extractors, including each redirect, before it is sent."
 
