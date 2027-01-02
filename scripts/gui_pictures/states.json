@@ -137,6 +137,7 @@
     "settings-end": "End, saved",
     "settings-wrong-server": "A line is no server",
     "settings-not-saved": "Settings not saved, damaged file",
+    "settings-switched-off": "Options are off after a damaged file",
     "settings-flags": "Started with a flag"
   },
   "notifications": {
@@ -147,7 +148,8 @@
     "notifications-ntfy": "ntfy",
     "notifications-xmpp": "XMPP",
     "notifications-length": "Length of messages",
-    "notifications-empty-fields": "Empty fields"
+    "notifications-empty-fields": "Empty fields",
+    "notifications-switched-off": "Options are off after a damaged file"
   },
   "dialogs": {
     "course-options": "Options of a course",

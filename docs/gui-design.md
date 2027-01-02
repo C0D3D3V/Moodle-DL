@@ -59,7 +59,8 @@ A rule belongs here only if a later change can break it. It says what holds now 
 - For a problem that only the university can solve, offer a button that copies a text for the support. The text holds no key, no password and no address of a file.
 - No message, log or copied text shows a token, a password or what stands before an @ in a web address, also not an error that repeats what the user typed.
 - A text with a list of unknown length names all entries up to four. Of more it names three, then "and {n} more". So the buttons stay on the screen.
-- If the program itself switches an option off, `SwitchedOffMessage` names it until the user hides it, also after a restart. A new option with a warning is added there.
+- If the program itself switches an option off, `SwitchedOffMessage` names it with the words of its option and says what no longer happens, until the user hides it, also
+  after a restart. A new option with a warning is added there.
 - Every text goes through `tr()`, outside of a widget `QCoreApplication.translate()`, and gets its German translation. Singular and plural are two texts.
 
 ### Focus, keys and screen readers
@@ -71,8 +72,7 @@ A rule belongs here only if a later change can break it. It says what holds now 
   message that already stands there when a page opens gets `is_announced=False`.
 - The accessible name is the label or the text of the control, the description is the visible sentence. `field()` and `option()` do that. Own controls tell their state.
 - The result of an action comes into sight, also in a small window: `bring_into_sight()`. A message about a button stands below or beside it, so that the button does not
-  move away from the mouse. Above it stand only those of a `SaveBar` without enough room, of the group Updates, of the page Folder, and of the windows with a form or a
-  list.
+  move away from the mouse. Above it stand only those of a `SaveBar` without enough room, of Updates, of the page Folder, and of windows with a form or a list.
 - A new key goes into the table in [user/gui.md](user/gui.md) and into the tooltip of its button. Escape is always the way out that changes nothing.
 
 ### Look
@@ -107,7 +107,7 @@ No model for something new, and no finding of a review. Whoever changes such a p
 
 | You need | Use | Not for |
 |---|---|---|
-| to say what happened or what is wrong | `Message`: `info`, `success`, `warning` (the user can go on, or did nothing wrong) or `error`, with buttons below the text. If a save failed, `show_failed_save()` with the error itself: it knows the advice for a damaged config.json (which the next try then replaces, with a copy), for another program that is saving, and for everything else. A sentence before it says what that means here ("The file is not skipped.") | a decision that must be taken now |
+| to say what happened or what is wrong | `Message`: `info`, `success`, `warning` (the user can go on, or did nothing wrong) or `error`, with buttons below the text. If a save failed, `show_failed_save()` with the error itself: it knows the advice for a damaged config.json (no page replaces it before this message has said so, the next try then keeps a copy), for another program that is saving, and for everything else. A sentence before it says what that means here ("The file is not skipped.") | a decision that must be taken now |
 | a decision with two answers | `confirm()`: the safe answer is the default, also for Escape. `icon` is the one of the action. With `is_dangerous=True` if it deletes or endangers something, or if stopping is its purpose: a yellow triangle, a button with red text and a red edge, and the icon only there. A download that ends along the way (log out, restart) is only named in the text | news |
 | a decision with three answers | `choose()`: first the one that changes nothing, last the way on, which is filled | two answers. Only "Your files are in two places" does it, like its sister question with three |
 | a failure that the user can try again | `offer_to_try_again()`, only if it interrupts an action like the log out | a scan (`RunPanel`) or a field (`Message`) |
@@ -229,23 +229,23 @@ The names in brackets are for `make_page_pictures.py`. All pages behind the logi
 
 The daily page. The panel says what is going on and offers the next step. Below it stand messages, then `SkipBar` and the files (`FileTable`), or `EmptyState`.
 
-- Only here a tick means "not": skip this file, because everything else is downloaded. The bar above the list always says it.
+- Only here a tick means "not": skip this file, because everything else is downloaded. The bar above the list always says it. After a download, problems stand first in
+  the list. If a skip or its undo could not be saved, a message directly below `SkipBar` says it, not the panel, and rows and ticks stay as saved.
 - A scan starts by itself after "Log in again", after "Download again" in Missing files, and when the page opens and no scan has worked yet, the last one failed or gave
   up waiting for another run, or courses or settings were saved since. After "Stop scan", only such a change or a new login does that. A download starts only with "Start
   download", which scans again first if another run or program has changed something. What waits for another run goes on by itself.
 - The state of the run stands in the panel: one headline, a few short sentences (one or two, more only if the user has to know them), the buttons that make sense now, at
   the right the next step. A `Message` below it is for something beside the run that the user can do.
-- While a scan or download runs, the only button of the panel stops it. After found files "Start download" is filled, after an error what helps ("Choose courses", "Open
-  Moodle", else "Scan again").
-- After a download, "Scan again" is filled if the download was cancelled, if a failed file can still come, or if none failed but one was not available.
+- During a scan or download, the only button of the panel stops it. After found files "Start download" is filled, after an error what helps ("Choose courses", "Open
+  Moodle", else "Scan again"). After a download, "Scan again" is filled if it was cancelled, if a failed file can still come, or if none failed but one was not available.
 - In a narrow window course and size move below the name, with a large font the state too. The state is never shortened, the course gives way first.
-- After a download, problems stand first in the list. That a skip or its undo failed stands directly below `SkipBar` and not in the panel, because the run is the same.
 - "Full scan..." is rare, so it stands small in the line of the title and asks before it starts. "Stop scan" does not ask, because the next scan finds everything again.
 - A hint about courses that are left out comes after each scan until "Do not show again", and then only if a course has worked in between or another one fails. A course at
   which only the server fails stands in the panel, behind the result, and in the hint after more than a day and three scans. While one is named there, "No new files"
   speaks only of the other courses.
 - A message about a run goes with the next scan. Its buttons are plain, because the panel has the main one. Only "Log in again" and "Restart Moodle-DL" are filled, and
-  then no button of the panel is. The button for the real solution (write to the support) stands before the one for a way around it (allow the server).
+  then no button of the panel is. The button for the real solution (write to the support) stands before the one for a way around it (allow the server). What stops the
+  work (`LoginNeededMessage`) stands above what stays for days (`SwitchedOffMessage`), on Courses too.
 
 ### Courses (`courses`)
 

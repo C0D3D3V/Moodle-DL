@@ -26,7 +26,7 @@ def tell_once_what_is_off(config: ConfigHelper) -> None:
 
 
 def _describe(switched_off: SwitchedOff) -> str:
-    sentences = ['config.json was damaged and had to be written anew.']
+    sentences = ['The file with your settings (config.json) was damaged and had to be written anew.']
     settings = [
         *switched_off.options,
         *(f'{OPEN_ATTEMPTS} of the course {course_id}' for course_id in switched_off.courses),
@@ -43,7 +43,7 @@ def _describe(switched_off: SwitchedOff) -> str:
         sentences.append('The connection is checked strictly again. If no run works now, this can be the reason.')
     if switched_off.copy:
         sentences.append(
-            f'The damaged file is still in the folder as {switched_off.copy}. Your login can still be in it, so do not'
-            ' give it to anyone.'
+            f'The damaged file is still in the folder as {switched_off.copy}. The key to your account can still'
+            ' be in it, so do not give the file to anyone.'
         )
     return ' '.join(sentences)

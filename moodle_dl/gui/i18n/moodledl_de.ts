@@ -2247,8 +2247,8 @@
 <context>
     <name>Message</name>
     <message>
-        <source>This could not be saved, because config.json is damaged. If you changed the file yourself, correct it. Otherwise try it once more: Moodle-DL then writes it anew and keeps the damaged one as a copy. Options with a warning are off after that.</source>
-        <translation>Das konnte nicht gespeichert werden, weil config.json beschädigt ist. Hast du die Datei selbst geändert, korrigiere sie. Sonst versuche es noch einmal: Moodle-DL schreibt sie dann neu und behält die beschädigte als Kopie. Optionen mit einer Warnung sind danach aus.</translation>
+        <source>This could not be saved, because the file with your settings (config.json) is damaged. If you changed it yourself, correct it. Otherwise try it once more: Moodle-DL then writes it anew and keeps the damaged one as a copy. Options with a warning are off after that.</source>
+        <translation>Das konnte nicht gespeichert werden, weil die Datei mit deinen Einstellungen (config.json) beschädigt ist. Hast du sie selbst geändert, korrigiere sie. Sonst versuche es noch einmal: Moodle-DL schreibt sie dann neu und behält die beschädigte als Kopie. Optionen mit einer Warnung sind danach aus.</translation>
     </message>
     <message>
         <source>This could not be saved, because Moodle-DL is also saving somewhere else. Try it once more in a moment. If that does not help, close Moodle-DL there or restart the computer.</source>
@@ -3062,24 +3062,24 @@
 <context>
     <name>SwitchedOff</name>
     <message>
-        <source>config.json was damaged and had to be written anew.</source>
-        <translation>config.json war beschädigt und musste neu geschrieben werden.</translation>
+        <source>The file with your settings (config.json) was damaged and had to be written anew.</source>
+        <translation>Die Datei mit deinen Einstellungen (config.json) war beschädigt und musste neu geschrieben werden.</translation>
     </message>
     <message>
         <source>Some options are off now. After the next login you see which ones.</source>
         <translation>Einige Optionen sind jetzt aus. Nach der nächsten Anmeldung siehst du, welche.</translation>
     </message>
     <message>
-        <source>The damaged file is still in the folder as {copy}. Your login can still be in it, so do not give it to anyone.</source>
-        <translation>Die beschädigte Datei liegt noch als {copy} im Ordner. Deine Anmeldung kann noch darin stehen, gib sie also niemandem.</translation>
+        <source>The damaged file is still in the folder as {copy}. The key to your account can still be in it, so do not give the file to anyone.</source>
+        <translation>Die beschädigte Datei liegt noch als {copy} im Ordner. Darin kann noch der Schlüssel zu deinem Konto stehen, gib die Datei also niemandem.</translation>
     </message>
     <message>
         <source>Lessons: pages not reached yet</source>
         <translation>Lektionen: noch nicht erreichte Seiten</translation>
     </message>
     <message>
-        <source>Lessons, also pages not reached yet</source>
-        <translation>Lektionen, auch noch nicht erreichte Seiten</translation>
+        <source>Lessons (also pages not reached yet)</source>
+        <translation>Lektionen (auch noch nicht erreichte Seiten)</translation>
     </message>
 </context>
 <context>
@@ -3097,8 +3097,8 @@
         <translation>Nicht mehr anzeigen</translation>
     </message>
     <message>
-        <source>Some options are off now, because config.json was damaged and had to be written anew. Your files stay, and you can switch the options on again.</source>
-        <translation>Einige Optionen sind jetzt aus, weil config.json beschädigt war und neu geschrieben werden musste. Deine Dateien bleiben, und du kannst die Optionen wieder einschalten.</translation>
+        <source>Some options are off now, because the file with your settings (config.json) was damaged and had to be written anew. Your files stay, and you can switch the options on again.</source>
+        <translation>Einige Optionen sind jetzt aus, weil die Datei mit deinen Einstellungen (config.json) beschädigt war und neu geschrieben werden musste. Deine Dateien bleiben, und du kannst die Optionen wieder einschalten.</translation>
     </message>
     <message>
         <source>Not downloaded any more, because teachers see it: {names}.</source>

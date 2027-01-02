@@ -20,7 +20,7 @@ from tests.other_program import OtherProgram  # noqa: E402
 pytestmark = pytest.mark.gui
 
 DAMAGED = b'{"token": "a-token",,}'
-DAMAGED_TEXT = 'This could not be saved, because config.json is damaged.'
+DAMAGED_TEXT = 'This could not be saved, because the file with your settings (config.json) is damaged.'
 IN_USE_TEXT = 'This could not be saved, because Moodle-DL is also saving somewhere else.'
 GENERAL_TEXT = 'This could not be saved. Check that the disk is not full'
 HOLD_THE_FOLDER = """

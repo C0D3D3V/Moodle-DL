@@ -96,10 +96,10 @@ class ConfigPage(QWidget):
         self.fetch_btn.clicked.connect(self._on_fetch_courses)
         header.addWidget(self.fetch_btn)
         layout.addLayout(header)
-        self.switched_off_message = SwitchedOffMessage()
-        layout.addWidget(self.switched_off_message)
         self.login_needed_message = LoginNeededMessage()
         layout.addWidget(self.login_needed_message)
+        self.switched_off_message = SwitchedOffMessage()
+        layout.addWidget(self.switched_off_message)
 
         self.tabs = QTabWidget()
         self.tabs.tabBar().setObjectName('courses_or_options')

@@ -326,7 +326,7 @@ def test_a_run_without_a_window_says_it_once_and_the_window_still_has_it(open_pr
     caplog.clear()
     tell_once_what_is_off(open_program())
 
-    for name in (*LOST.options, *LOST.servers, 'course 1', 'config.json.broken', 'Your login can still be in it'):
+    for name in (*LOST.options, *LOST.servers, 'course 1', 'config.json.broken', 'The key to your account can'):
         assert name in first
     assert 'use_all_ciphers' not in first
     assert warnings_of(caplog) == ''

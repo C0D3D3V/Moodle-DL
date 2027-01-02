@@ -654,6 +654,17 @@ class _FirstUse:
                 self.camera.take(self.window, 'courses-switched-off')
                 self.window.act_download.trigger()
 
+        if self.camera.wants('settings-switched-off') or self.camera.wants('notifications-switched-off'):
+            with self._options_that_are_off(
+                options=['download_submissions', 'skip_cert_verify'], servers=['files.nordhaven.example']
+            ):
+                self.window.act_settings.trigger()
+                self.camera.take(self.window, 'settings-switched-off')
+                self._leave_out_the_invented_folder(self.window)
+                self.window.act_notifications.trigger()
+                self.camera.take(self.window, 'notifications-switched-off')
+                self.window.act_download.trigger()
+
     def _look_at_the_login_after_a_damaged_file(self) -> None:
         if not self.camera.wants('logged-out-with-copy'):
             return

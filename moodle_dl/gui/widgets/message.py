@@ -68,9 +68,9 @@ class Message(QFrame):
         details = ''
         if isinstance(error, DamagedConfigError):
             advice = self.tr(
-                'This could not be saved, because config.json is damaged. If you changed the file yourself, correct it.'
-                ' Otherwise try it once more: Moodle-DL then writes it anew and keeps the damaged one as a copy.'
-                ' Options with a warning are off after that.'
+                'This could not be saved, because the file with your settings (config.json) is damaged. If you changed'
+                ' it yourself, correct it. Otherwise try it once more: Moodle-DL then writes it anew and keeps the'
+                ' damaged one as a copy. Options with a warning are off after that.'
             )
             details = error.reason
             error.is_known_to_the_user = True

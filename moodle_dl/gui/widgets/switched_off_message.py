@@ -53,14 +53,14 @@ class SwitchedOffMessage(Message):
             return describe_replaced_file(switched_off)
         lines = [
             self.tr(
-                'Some options are off now, because config.json was damaged and had to be written anew. Your files stay,'
-                ' and you can switch the options on again.'
+                'Some options are off now, because the file with your settings (config.json) was damaged and had to be'
+                ' written anew. Your files stay, and you can switch the options on again.'
             )
         ]
         if switched_off.views:
             lines.append(
                 self.tr('Not downloaded any more, because teachers see it: {names}.').format(
-                    names=_join(_names_of_views(switched_off.views))
+                    names=', '.join(_names_of_views(switched_off.views))
                 )
             )
         if switched_off.has_open_attempts_of_all_courses:
@@ -82,7 +82,7 @@ class SwitchedOffMessage(Message):
                 self.tr(
                     'The connection is checked strictly again. If no scan works now, this can be the reason. Switched'
                     ' off: {names}.'
-                ).format(names=_join(_names_of_checks(switched_off.weaker_checks)))
+                ).format(names=', '.join(_names_of_checks(switched_off.weaker_checks)))
             )
         return '\n'.join([*lines, *_describe_copy(switched_off)])
 
@@ -197,7 +197,9 @@ def _focus_from(next_widget: QWidget, message: QWidget) -> None:
 
 
 def describe_replaced_file(switched_off: SwitchedOff) -> str:
-    text = QCoreApplication.translate('SwitchedOff', 'config.json was damaged and had to be written anew.')
+    text = QCoreApplication.translate(
+        'SwitchedOff', 'The file with your settings (config.json) was damaged and had to be written anew.'
+    )
     return '\n'.join([text, *_describe_copy(switched_off)])
 
 
@@ -216,8 +218,8 @@ def _describe_copy(switched_off: SwitchedOff) -> list[str]:
     return [
         QCoreApplication.translate(
             'SwitchedOff',
-            'The damaged file is still in the folder as {copy}. Your login can still be in it, so do not give it to'
-            ' anyone.',
+            'The damaged file is still in the folder as {copy}. The key to your account can still be in it, so do not'
+            ' give the file to anyone.',
         ).format(copy=switched_off.copy)
     ]
 
@@ -233,7 +235,7 @@ def _names_of_views(keys: Sequence[str]) -> list[str]:
         view_logging_option('helixmedia'): QCoreApplication.translate('ConfigPage', 'Helix Media videos'),
     }
     if 'download_lessons' in keys and ALL_LESSON_PAGES in keys:
-        names['download_lessons'] = QCoreApplication.translate('SwitchedOff', 'Lessons, also pages not reached yet')
+        names['download_lessons'] = QCoreApplication.translate('SwitchedOff', 'Lessons (also pages not reached yet)')
         keys = [key for key in keys if key != ALL_LESSON_PAGES]
     return [names[key] for key in keys]
 

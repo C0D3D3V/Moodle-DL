@@ -4,15 +4,22 @@ import pytest
 
 pytest.importorskip('PySide6')
 
-from PySide6.QtCore import Qt  # noqa: E402
+from PySide6.QtCore import QPoint, Qt  # noqa: E402
 
 from moodle_dl import config_file  # noqa: E402
 from moodle_dl.core.errors import LoggedOutError  # noqa: E402
+from moodle_dl.failures import ExpiredLoginError  # noqa: E402
 from moodle_dl.gui import main_window as main_window_module  # noqa: E402
 from moodle_dl.gui.dialogs.add_public_course_dialog import AddPublicCourseDialog  # noqa: E402
 from moodle_dl.gui.widgets.switched_off_message import SwitchedOffMessage  # noqa: E402
 from moodle_dl.gui.workers import ReportWorker  # noqa: E402
-from moodle_dl.switched_off import KEY_OF_THE_NOTE, PERMISSIONS, SERVERS, SwitchedOff  # noqa: E402
+from moodle_dl.switched_off import (  # noqa: E402
+    KEY_OF_THE_NOTE,
+    OPTIONS_THAT_LOG_A_VIEW,
+    PERMISSIONS,
+    SERVERS,
+    SwitchedOff,
+)
 from tests.config_on_disk import edit, saved_in  # noqa: E402
 from tests.conftest import write_config  # noqa: E402
 from tests.gui.helpers import WAIT_MS, let_qt_finish, shot  # noqa: E402
@@ -27,17 +34,17 @@ NOTE = {
     'copy': 'config.json.broken',
 }
 ALL_LINES = [
-    'Some options are off now, because config.json was damaged and had to be written anew. Your files stay, and you can'
-    ' switch the options on again.',
-    'Not downloaded any more, because teachers see it: Submissions, Lessons, also pages not reached yet.',
+    'Some options are off now, because the file with your settings (config.json) was damaged and had to be written'
+    ' anew. Your files stay, and you can switch the options on again.',
+    'Not downloaded any more, because teachers see it: Submissions, Lessons (also pages not reached yet).',
     'Not saved any more, because Moodle could hand it in: open quiz attempts in My databases, course 999.',
     'Not downloaded any more, because others could read the key to your account: files from files.example.',
     'The connection is checked strictly again. If no scan works now, this can be the reason. Switched off: "Do not'
     ' check certificates".',
-    'The damaged file is still in the folder as config.json.broken. Your login can still be in it, so do not give it to'
-    ' anyone.',
+    'The damaged file is still in the folder as config.json.broken. The key to your account can still be in it, so do'
+    ' not give the file to anyone.',
 ]
-SHORT_TEXT = ['config.json was damaged and had to be written anew.', ALL_LINES[-1]]
+SHORT_TEXT = ['The file with your settings (config.json) was damaged and had to be written anew.', ALL_LINES[-1]]
 
 
 @pytest.fixture
@@ -98,6 +105,34 @@ def test_a_broken_note_does_not_break_the_start(start, note):
     main_window = start(note)
 
     assert main_window.download_page.switched_off_message.isVisible() is isinstance(note, dict)
+
+
+def test_every_option_has_its_name_in_the_text(start):
+    main_window = start({'options': list(OPTIONS_THAT_LOG_A_VIEW)})
+
+    assert main_window.download_page.switched_off_message.text().split('\n')[1] == (
+        'Not downloaded any more, because teachers see it: Submissions, Lessons (also pages not reached yet), Videos of'
+        ' external tools, Kaltura videos, Helix Media videos.'
+    )
+
+
+@pytest.mark.parametrize('name', ['download', 'config'])
+def test_the_way_to_a_new_login_stands_above_what_is_off(german, large_font, start, name):
+    main_window = start({**NOTE, 'options': list(PERMISSIONS)})
+    getattr(main_window, f'act_{name}').trigger()
+    page = getattr(main_window, f'{name}_page')
+    login, switched_off = page.login_needed_message, page.switched_off_message
+
+    login.show_before_a_scan(ExpiredLoginError())
+    let_qt_finish()
+    shot(main_window, 'login-expired-and-switched-off')
+
+    assert switched_off.isVisible()
+    assert login.mapTo(main_window, login.rect().bottomLeft()).y() < switched_off.mapTo(main_window, QPoint()).y()
+    widget = login.new_login_btn
+    while widget not in (switched_off.options_btn, page):
+        widget = widget.nextInFocusChain()
+    assert widget is switched_off.options_btn
 
 
 def test_hundreds_of_servers_leave_the_buttons_on_the_page(start):
@@ -271,7 +306,7 @@ def test_a_start_without_a_login_shows_it_too(window, fake_moodle, workdir, path
 
     step = window().login_page.address_step
 
-    assert step.switched_off_message.text().startswith('config.json was damaged')
+    assert step.switched_off_message.text().startswith(SHORT_TEXT[0])
     assert step.logged_out_message.isHidden()
 
 
