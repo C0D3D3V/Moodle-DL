@@ -24,7 +24,7 @@ from moodle_dl.failures import MovedMoodleError
 from moodle_dl.http_connections import HttpConnections
 from moodle_dl.moodle.moodle_service import MoodleService
 from tests.conftest import load_configured, sync
-from tests.fake_moodle import SESSION_COOKIE, TOKEN, FakeMoodle, resource_module, section
+from tests.fake_moodle import SESSION_COOKIE, TOKEN, FakeMoodle, file_error, resource_module, section
 from tests.waiting import LIMIT_SECONDS, wait_to_be_cancelled, wait_until_async
 
 PDF = b'%PDF-1.4 slides'
@@ -47,11 +47,15 @@ def connection_of(request: Request) -> socket.socket:
 
 
 @pytest.fixture
-def connections(monkeypatch) -> dict[str, set[socket.socket]]:
+def unused_connections_stay_open(monkeypatch):
+    "Otherwise a computer that stands still for a moment needs more connections."
+    monkeypatch.setattr(HttpConnections, 'MAX_UNUSED_SECONDS', 600)
+
+
+@pytest.fixture
+def connections(monkeypatch, unused_connections_stay_open) -> dict[str, set[socket.socket]]:
     "By the script that was requested"
     connections = {'server.php': set(), 'pluginfile.php': set()}
-    # A computer that stands still for a moment must not need more connections.
-    monkeypatch.setattr(HttpConnections, 'MAX_UNUSED_SECONDS', 600)
     handle = FakeMoodle.handle
 
     def remember_connection(site, request):
@@ -162,6 +166,7 @@ def answer_with_the_file_before(monkeypatch, contents: dict[str, bytes]) -> list
     return requested
 
 
+@pytest.mark.usefixtures('unused_connections_stay_open')
 @pytest.mark.parametrize('is_size_listed', [True, False])
 def test_a_file_never_gets_the_content_of_another_one(workdir, fake_moodle, monkeypatch, is_size_listed):
     modules, contents = [], {}
@@ -285,6 +290,7 @@ def test_a_broken_download_never_continues_the_start_of_another_file(
     assert {path.name: path.read_bytes() for path in workdir.rglob('*.pdf')} == contents
 
 
+@pytest.mark.usefixtures('unused_connections_stay_open')
 @pytest.mark.parametrize('can_continue', [True, False])
 @pytest.mark.parametrize(('listed_size', 'doubtful_requests'), [(15000, 0), (0, 0), (14000, 1)])
 def test_a_download_that_breaks_each_time_ends(
@@ -299,6 +305,8 @@ def test_a_download_that_breaks_each_time_ends(
             return Response(PDF)
         wanted = request.headers.get('Range')
         ranges.append(wanted)
+        if len(ranges) > 20:
+            return Response('Too many', 404)
         if wanted and not can_continue:
             return Response(content, content_type='application/pdf')
         if wanted == 'bytes=0-4':
@@ -332,6 +340,30 @@ def test_a_download_that_breaks_each_time_ends(
     else:
         assert (len(failed), arrived) == (1, [])
         assert ranges == [None] * doubtful_requests + [None, 'bytes=0-4', None, None]
+
+
+@pytest.mark.usefixtures('unused_connections_stay_open')
+@pytest.mark.parametrize('error', [file_error('dbconnectionfailed'), Response('Busy', 429)], ids=['Moodle', '429'])
+def test_an_error_on_a_kept_connection_is_asked_for_again_as_often_as_on_a_new_one(
+    workdir, fake_moodle, monkeypatch, error
+):
+    monkeypatch.setattr(Task, 'SECONDS_BEFORE_RETRIES', (0, 0))
+    add_courses_with_files(fake_moodle, courses=1, files=2)
+    requests = []
+
+    def answer(_site, request):
+        requests.append(connection_of(request))
+        return Response(PDF) if len(requests) == 1 or len(requests) > 20 else error
+
+    monkeypatch.setattr(FakeMoodle, '_handle_file', answer)
+    config, opts = load_configured(workdir, fake_moodle)
+    opts.max_parallel_downloads = 1
+
+    _, failed = sync(config, opts)
+
+    assert len(failed) == 1
+    assert requests[0] == requests[1]
+    assert len(requests) == 1 + Task.MAX_DL_RETRIES
 
 
 def test_a_compressed_answer_that_looks_too_short_is_not_requested_without_end(workdir, fake_moodle, monkeypatch):
