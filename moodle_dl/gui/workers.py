@@ -269,8 +269,6 @@ class _RunWorker(AsyncWorker):
         "If the news could not be sent at all, the next run does both."
         changes: list[Course] = []
         self._use_channels(lambda services: changes.extend(send_news(services, plan.database, failed_tasks) or ()))
-        if self._was_left:
-            return
         result = run_post_sync_command(session, changes, self.control, is_left=lambda: self._was_left)
         if result is not None:
             self.command_ended.emit(result)

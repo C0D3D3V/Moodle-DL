@@ -9,6 +9,7 @@ pytest.importorskip('PySide6', reason='GUI dependencies not installed')
 from PySide6.QtCore import Qt  # noqa: E402
 
 from moodle_dl.core import post_sync_command  # noqa: E402
+from moodle_dl.gui import workers  # noqa: E402
 from moodle_dl.gui.pages.download_page import Phase  # noqa: E402
 from moodle_dl.notifications.telegram.telegram_service import TelegramService  # noqa: E402
 from tests.gui.helpers import WAIT_MS, shot  # noqa: E402
@@ -270,7 +271,6 @@ def test_stop_waiting_does_not_end_the_command(page_with, command, qtbot):
     page = page_with(command.entry)
     download_until_the_command_is_shown(qtbot, page)
     page.scan_after_login()
-    qtbot.wait(50)
     page._time_since_scan_start.invalidate()
 
     page.stop_waiting_btn.click()
@@ -339,6 +339,25 @@ def test_closing_the_window_ends_the_command(page_with, command, qtbot):
     page.window().close()
 
     assert worker.wait(WAIT_MS)
+
+
+def test_command_that_the_end_of_the_window_prevents_is_in_the_log(page_with, command, qtbot, monkeypatch, caplog):
+    caplog.set_level('INFO')
+    page = page_with(command.entry)
+    send_news = workers.send_news
+
+    def send_and_close(*arguments):
+        changes = send_news(*arguments)
+        page._download_worker.leave()
+        return changes
+
+    monkeypatch.setattr(workers, 'send_news', send_and_close)
+
+    page.start_btn.click()
+    wait_for_the_end(qtbot, page)
+
+    assert not command.has_started()
+    assert 'The command save-history.py was stopped' in caplog.text
 
 
 def test_settings_show_the_command_without_its_arguments(window_with_courses, command, qtbot):
