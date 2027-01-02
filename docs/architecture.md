@@ -184,7 +184,8 @@ and after that `gui/start_error.py` shows it.
    - `note_files_listed_only_once()` notes the files in `always_skip_files` that Moodle lists only once.
 3. `download()` runs a `DownloadService`, which creates one `Task` per changed file and runs them with bounded parallelism. A
    task either downloads a Moodle file (token in the URL), writes a description (`.md`) or HTML file,
-   writes a link shortcut, or hands an external URL to yt-dlp, an extractor or a configured external
+   writes a link shortcut (`downloader/shortcuts.py` decides which addresses get only a text file), or hands an
+   external URL to yt-dlp, an extractor or a configured external
    program. Files that Moodle lists only once are noted in the database (`pending_files`) before the first
    download, or when the user skips them, and the note goes in the transaction that saves the file. An error that Moodle sends instead of a
    file is a failure. If it concerns all files, like an invalid token, the other files are not requested and

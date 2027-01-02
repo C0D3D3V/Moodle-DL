@@ -72,39 +72,6 @@ def get_nested(from_dict: dict, key: str, default=None):
         return default
 
 
-# Templates for internet shortcut files, which are plain text files.
-DOT_URL_LINK_TEMPLATE = '''\
-[InternetShortcut]
-URL=%(url)s
-'''
-
-DOT_WEBLOC_LINK_TEMPLATE = '''\
-<?xml version="1.0" encoding="UTF-8"?>
-<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-<plist version="1.0">
-<dict>
-\t<key>URL</key>
-\t<string>%(url)s</string>
-</dict>
-</plist>
-'''
-
-DOT_DESKTOP_LINK_TEMPLATE = '''\
-[Desktop Entry]
-Encoding=UTF-8
-Name=%(filename)s
-Type=Link
-URL=%(url)s
-Icon=text-html
-'''
-
-LINK_TEMPLATES = {
-    'url': DOT_URL_LINK_TEMPLATE,
-    'desktop': DOT_DESKTOP_LINK_TEMPLATE,
-    'webloc': DOT_WEBLOC_LINK_TEMPLATE,
-}
-
-
 KNOWN_EXTENSIONS = (
     ['avi', 'flv', 'mkv', 'mov', 'mp4', 'webm', '3g2', '3gp', 'f4v', 'mk3d', 'divx', 'mpg', 'ogv', 'm4v']
     + ['wmv', 'aiff', 'alac', 'flac', 'm4a', 'mka', 'mp3', 'ogg', 'opus', 'wav', 'aac', 'ape', 'asf', 'f4a', 'f4b']

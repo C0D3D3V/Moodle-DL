@@ -6,6 +6,7 @@ from pathlib import Path
 
 from moodle_dl.config import ConfigHelper
 from moodle_dl.database import StateRecorder
+from moodle_dl.downloader.shortcuts import TEXT_EXTENSION, can_have_shortcut
 from moodle_dl.downloader.task import Task
 from moodle_dl.types import Course, DownloadStatus, MoodleDlOpts
 
@@ -71,6 +72,8 @@ class FakeDownloadService:
                     file.saved_to = str(Path(save_destination) / (filename + '.desktop'))
                     if os.name == 'nt' or platform.system() == "Darwin":
                         file.saved_to = str(Path(save_destination) / (filename + '.URL'))
+                    if not can_have_shortcut(str(file.content_fileurl)):
+                        file.saved_to = str(Path(save_destination) / f'{filename}.{TEXT_EXTENSION}')
                 else:
                     file.saved_to = str(Path(save_destination) / filename)
 

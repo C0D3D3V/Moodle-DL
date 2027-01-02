@@ -37,6 +37,13 @@ from moodle_dl.downloader.existing_folders import reuse_folders_cut_longer
 from moodle_dl.downloader.external_program import ExternalProgram, ProgramResult, find_command
 from moodle_dl.downloader.extractors import add_additional_extractors
 from moodle_dl.downloader.guarded_clients import GuardedYoutubeDL, as_text_of_template, trace_config_of_guard
+from moodle_dl.downloader.shortcuts import (
+    TEXT_EXTENSION,
+    build_shortcut,
+    build_text_of_address,
+    can_have_shortcut,
+    is_shortcut_to,
+)
 from moodle_dl.downloader.skippable_wait import SkippableWait
 from moodle_dl.downloader.storage_folder import check_is_in_storage_folder
 from moodle_dl.downloader.stored_paths import StoredPaths, is_same_folder
@@ -69,7 +76,6 @@ from moodle_dl.types import (
     TaskStatus,
 )
 from moodle_dl.utils import (
-    LINK_TEMPLATES,
     MoodleDLCookieJar,
     Timer,
     convert_to_aiohttp_cookie_jar,
@@ -827,11 +833,10 @@ class Task:
     def _find_shortcut_beside(self, old_path: str, link_type: str) -> str | None:
         "Another link can have the same name, so the shortcut must lead to the address of this one."
         name = re.compile(re.escape(self._old_name_on_moodle()) + r'(_\d{2,})?\.' + link_type)
-        template_line = next(line for line in LINK_TEMPLATES[link_type].splitlines() if '%(url)s' in line)
-        address_line = template_line % {'url': self.file.content_fileurl}
         for path in sorted(Path(old_path).parent.iterdir()):
             if name.fullmatch(path.name) and path.is_file() and not self._stored_paths.is_stored(str(path)):
-                if address_line in path.read_text(encoding='utf-8', errors='replace').splitlines():
+                text = path.read_text(encoding='utf-8', errors='replace')
+                if is_shortcut_to(text, link_type, self.file.content_fileurl):
                     return str(path)
         return None
 
@@ -942,19 +947,27 @@ class Task:
         return not in_whitelist or in_blacklist
 
     async def create_shortcut(self):
-        "Create a Shortcut to a URL"
+        "Create a shortcut of each wanted kind, or a text with the address if it can have none"
         logging.debug('[%d] Creating a shortcut', self.task_id)
         self._remove_created_file(self.file.saved_to)
-        for link_type, should_write in self.opts.write_links.items():
-            if should_write:
-                self.set_path(True, link_type)
-                async with aiofiles.open(
-                    self.file.saved_to, 'w+', encoding='utf-8', newline='\r\n' if link_type == 'url' else '\n'
-                ) as shortcut:
-                    template_vars = {'url': self.file.content_fileurl}
-                    if link_type == 'desktop':
-                        template_vars['filename'] = self.file.saved_to[: -(len(link_type) + 1)]
-                    await shortcut.write(LINK_TEMPLATES[link_type] % template_vars)
+        address = self.file.content_fileurl
+        link_types = [link_type for link_type, should_write in self.opts.write_links.items() if should_write]
+        if link_types and not can_have_shortcut(address):
+            logging.info(
+                '[%d] The address of %r opens no web page, mail or phone number, so it is saved as a text',
+                self.task_id,
+                self.filename,
+            )
+            self.set_path(True, TEXT_EXTENSION)
+            await self._write_text_unchanged(build_text_of_address(address))
+            return
+        for link_type in link_types:
+            self.set_path(True, link_type)
+            async with aiofiles.open(
+                self.file.saved_to, 'w+', encoding='utf-8', newline='\r\n' if link_type == 'url' else '\n'
+            ) as shortcut:
+                name = self.file.saved_to[: -(len(link_type) + 1)]
+                await shortcut.write(build_shortcut(link_type, address, name))
 
     def set_path(self, ignore_attributes: bool = False, force_file_extension=None):
         """Set the path where a file should be created. The file type is used to set the needed file extension.
