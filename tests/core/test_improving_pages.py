@@ -451,9 +451,21 @@ def test_command_line_cleans_without_moodle_and_without_a_login(workdir, site, c
     result = run_cli('--path', str(workdir), '--clean-quizzes-and-lessons')
 
     assert result.returncode == 0, result.stderr
-    assert '3 pages are clean now' in result.stdout + result.stderr
+    assert '3 saved pages are clean now' in result.stdout + result.stderr
     assert site.calls == []
     assert {read_kind_of_page(page) for page in pages} == {PageKind.OTHER}
+
+
+def test_command_line_counts_one_page_as_one(workdir, configured, pages):
+    pages[0].write_bytes(pages[0].read_bytes() + b'<p>mine</p>')
+    pages[1].unlink()
+
+    result = run_cli('--path', str(workdir), '--clean-quizzes-and-lessons')
+
+    output = ' '.join((result.stdout + result.stderr).split())
+    assert '1 saved page is clean now.' in output
+    assert '1 page stays as it is, because its beginning or end was changed.' in output
+    assert '1 page is not on the disk any more.' in output
 
 
 def test_command_line_cleans_after_the_full_sync(workdir, site, configured, pages):
@@ -464,7 +476,7 @@ def test_command_line_cleans_after_the_full_sync(workdir, site, configured, page
 
     output = result.stdout + result.stderr
     assert result.returncode == 0, output
-    assert re.search(r'3 pages are clean now', output), output
+    assert re.search(r'3 saved pages are clean now', output), output
     assert len(list(workdir.rglob('*_old.html'))) == 1
 
 

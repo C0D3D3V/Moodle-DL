@@ -381,7 +381,8 @@ def get_parser():
         help=(
             'Clean the quizzes and lessons that versions up to 2.3.13 saved, because these pages load scripts from'
             ' other servers each time you open them. Your answers stay as they are, only the look of the pages changes.'
-            ' This can not be undone. It needs no Moodle. Together with --full-sync, the sync comes first.'
+            ' This can not be undone. It needs no Moodle. Together with --full-sync, the sync comes first. Without'
+            ' --full-sync, there is no sync, so options like --without-downloading-files do nothing.'
         ),
     )
 
