@@ -1,4 +1,7 @@
-"A saved page that links to files of two activities never leads to the file of the other one."
+"""
+A saved page links to files of two activities. If one of them moves to the place of the other one, no link leads to the
+wrong file. A new file is not covered: it can take the name of a deleted one.
+"""
 
 import os
 import re
