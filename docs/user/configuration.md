@@ -375,6 +375,7 @@ In the window they are under **Settings** (language) and under **Notifications**
 | Key | Value | Default | Since | What it does |
 | --- | --- | --- | --- | --- |
 | `sentry_dsn` | a text |  | 1.0 | The address (DSN) of your own Sentry project that receives error reports. It looks like `"https://PUBLIC_KEY@SENTRY_HOST/PROJECT_ID"`. |
+| `switched_off_after_damage` | an object | written by Moodle-DL | 2.4.0 | A note of Moodle-DL, you never have to write it. After a [damaged file](#if-configjson-cannot-be-read) was replaced, it says what is off now. It switches nothing on. |
 | `$schema` | a text |  | 2.4.0 | Lets an editor check the file, see [Check the file in an editor](#check-the-file-in-an-editor). Moodle-DL ignores it. |
 
 **`sentry_dsn`:** A report holds the error, the log lines before it and the name of your computer. The tokens and cookies that Moodle-DL knows are censored.

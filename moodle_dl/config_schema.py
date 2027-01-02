@@ -664,6 +664,15 @@ OTHERS = OptionGroup(
             since='1.0',
         ),
         Option(
+            'switched_off_after_damage',
+            # switched_off.py reads it. A newer version can write more into it.
+            Fields((), has_foreign_keys=True),
+            'A note of Moodle-DL, you never have to write it. After a [damaged file](#if-configjson-cannot-be-read) was'
+            ' replaced, it says what is off now. It switches nothing on.',
+            default_in_words='written by Moodle-DL',
+            since='2.4.0',
+        ),
+        Option(
             '$schema',
             Text(),
             'Lets an editor check the file, see [Check the file in an editor](#check-the-file-in-an-editor). Moodle-DL'

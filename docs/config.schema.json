@@ -772,6 +772,11 @@
       "type": "string",
       "description": "The address (DSN) of your own Sentry project that receives error reports. It looks like `\"https://PUBLIC_KEY@SENTRY_HOST/PROJECT_ID\"`. A report holds the error, the log lines before it and the name of your computer. The tokens and cookies that Moodle-DL knows are censored."
     },
+    "switched_off_after_damage": {
+      "type": "object",
+      "properties": {},
+      "description": "A note of Moodle-DL, you never have to write it. After a damaged file was replaced, it says what is off now. It switches nothing on."
+    },
     "$schema": {
       "type": "string",
       "description": "Lets an editor check the file, see Check the file in an editor. Moodle-DL ignores it."
