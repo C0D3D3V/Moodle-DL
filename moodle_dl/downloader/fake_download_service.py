@@ -6,6 +6,7 @@ from pathlib import Path
 
 from moodle_dl.config import ConfigHelper
 from moodle_dl.database import StateRecorder
+from moodle_dl.downloader.crash_cleanup import is_unfinished_replacement
 from moodle_dl.downloader.task import Task
 from moodle_dl.types import Course, DownloadStatus, MoodleDlOpts
 
@@ -47,9 +48,8 @@ class FakeDownloadService:
         logging.info('All files stored in the Database!')
 
     def _save_files(self, course: Course) -> None:
-        unfinished_ids = {entry.file_id for entry, _ in self.database.get_unfinished_replacements()}
         for file in course.files:
-            if file.is_move_to_new_name or (file.old_file is not None and file.old_file.file_id in unfinished_ids):
+            if file.is_move_to_new_name or is_unfinished_replacement(self.database, file):
                 # The entry stays as it is, so the next sync moves the file, or replaces the unfinished one.
                 continue
 

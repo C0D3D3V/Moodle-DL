@@ -6,6 +6,7 @@ import os
 from dataclasses import dataclass
 
 from moodle_dl.database import StateRecorder
+from moodle_dl.downloader.crash_cleanup import CrashCleanup, undo_interrupted_renames
 from moodle_dl.path_identity import find_file_id
 from moodle_dl.types import Course, File
 from moodle_dl.utils import PathTools as PT
@@ -31,11 +32,7 @@ def complete_interrupted_moves(database: StateRecorder) -> None:
         elif os.path.isfile(move.new_path) and not stored_paths.is_stored(move.new_path):
             # The path was free when the move was noted.
             database.complete_planned_move(move)
-    for old_file, first_path in database.get_unfinished_replacements():
-        has_first_name = os.path.isfile(first_path) and not stored_paths.is_stored(first_path)
-        if has_first_name and not os.path.lexists(old_file.saved_to):
-            old_file.saved_to = first_path
-            database.store_new_path(old_file)
+    undo_interrupted_renames(database, stored_paths.is_stored)
 
 
 def _stat_if_there(path: str) -> os.stat_result | None:
@@ -79,6 +76,7 @@ class StoredPaths:
         self._ids_of_moved_entries: set[int] = set()
         # Of the files that this run creates
         self.new_paths: set[str] = set()
+        self.crash_cleanup = CrashCleanup(database, self.is_stored, self.new_paths)
         self._ids_of_folders: dict[str, tuple[int, int] | str] = {}
 
     def claim_previous_place(self, file: File, new_path: str | None) -> PreviousPlace:
@@ -247,11 +245,6 @@ class StoredPaths:
         for move in self._database.get_planned_moves():
             ids.setdefault(self._place_of(move.new_path), set()).add(move.file_id)
         return ids
-
-    @functools.cached_property
-    def first_paths(self) -> dict[int, str]:
-        "By the file_id of an old version, see StateRecorder.get_unfinished_replacements()"
-        return {entry.file_id: first_path for entry, first_path in self._database.get_unfinished_replacements()}
 
     def note_stored_move(self, old_file: File) -> None:
         self._ids_of_moved_entries.add(old_file.file_id)

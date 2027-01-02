@@ -323,10 +323,15 @@ class StateRecorder:
                 [file.getMap() for file in files],
             )
 
-    def store_new_path(self, file: File, first_path: str | None = None):
+    def store_new_path(self, file: File):
+        with self._transaction() as cursor:
+            self._store_new_path(cursor, file)
+
+    def store_path_of_old_version(self, file: File, first_path: str | None):
         """
+        Only for crash_cleanup.py.
         @param first_path: The path of the file before it became an old version. It is noted until the new version is
-            stored, as a move to itself, so that no program changes links because of it.
+            stored, as a move to itself, so that no program changes links because of it. None removes the note.
         """
         with self._transaction() as cursor:
             self._store_new_path(cursor, file)
@@ -338,7 +343,7 @@ class StateRecorder:
                 )
 
     def get_unfinished_replacements(self) -> list[tuple[File, str]]:
-        "The old versions whose new one is not stored yet, each with its first path, see store_new_path()"
+        "The old versions whose new one is not stored yet, each with its first path. Only for crash_cleanup.py."
         with self._transaction() as cursor:
             cursor.row_factory = sqlite3.Row
             cursor.execute(

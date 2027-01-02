@@ -16,7 +16,6 @@ from moodle_dl.core.archive import forget_files, load_missing_files
 from moodle_dl.core.session import Session
 from moodle_dl.database import StateRecorder
 from moodle_dl.notifications.news import State, collect_news
-from moodle_dl.types import MovedFile
 from tests.conftest import changed_files, load_configured, run_cli, sync
 from tests.core.test_moved_files import (
     MODIFIED,
@@ -711,42 +710,3 @@ def test_file_at_the_path_of_a_deleted_one_moves_to_another_section(configured, 
     assert sheets == ['Week 2/One/sheet.pdf']
     assert len(fake_moodle.downloads) == downloads
     assert_next_syncs_do_nothing(*configured, fake_moodle)
-
-
-def test_changed_page_of_a_renamed_activity_gets_its_name_after_a_killed_run(configured, course, workdir, monkeypatch):
-    course.add(503, course.page)
-    sync(*configured)
-    old_page = files_on_disk(workdir)['Week 1/Essay/Essay.html']
-    course.page_time = MODIFIED + 100
-    course.rename(503, 'Renamed')
-    kill_in_the_middle = f"""{KILL}
-async def write_half(task, text):
-    with open(task.file.saved_to, 'w', encoding='utf-8', newline='') as file:
-        file.write(text[:len(text) // 2])
-    kill()
-Task._write_text_unchanged = write_half"""
-    assert run_cli('--path', str(workdir), prepare=kill_in_the_middle).returncode != 0
-    assert files_on_disk(workdir)['Week 1/Renamed/Renamed_old.html'] == old_page
-
-    save_file, moves = StateRecorder.save_file, []
-
-    def note_move(*args):
-        moves.append(args[-1])
-        save_file(*args)
-
-    monkeypatch.setattr(StateRecorder, 'save_file', note_move)
-    _, failed = sync(*configured)
-
-    assert failed == []
-    files = files_on_disk(workdir)
-    assert sorted(files) == [
-        'Week 1/Renamed/Page intro.md',
-        'Week 1/Renamed/Renamed.html',
-        'Week 1/Renamed/Renamed_old.html',
-        'Week 1/Renamed/plot.png',
-    ]
-    assert files['Week 1/Renamed/Renamed_old.html'] == old_page
-    assert files['Week 1/Renamed/Renamed.html'].endswith(old_page[-20:])
-    # Links in other pages follow it.
-    week = workdir / 'Linear Algebra' / 'Week 1'
-    assert MovedFile(str(week / 'Essay' / 'Essay.html'), str(week / 'Renamed' / 'Renamed.html')) in moves

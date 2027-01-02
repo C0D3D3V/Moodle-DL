@@ -6,7 +6,6 @@ import os
 import posixpath
 import re
 import shutil
-import sys
 import threading
 import time
 import urllib
@@ -26,6 +25,7 @@ from yt_dlp.utils import DownloadCancelled
 
 from moodle_dl.bundled_tools import with_paths_of_tools
 from moodle_dl.config import problem_of_yt_dlp_options
+from moodle_dl.downloader.crash_cleanup import flush_to_disk
 from moodle_dl.downloader.errors import (
     MissingCookiesError,
     OpenedOnlyOnceError,
@@ -145,10 +145,7 @@ class Task:
         self._created_folders: list[str] = []
 
         self._path_before_rename = ''
-        # Of an old version that an ended run renamed
-        self._first_path = stored_paths.first_paths.get(file.old_file.file_id, '') if file.old_file else ''
-        # By the temporary path of a file
-        self._wanted_paths: dict[str, str] = {}
+        self._crash_cleanup = stored_paths.crash_cleanup.for_file(file)
 
         self._stored_paths = stored_paths
         # Asked before any task runs, because later another file can be at the old path.
@@ -177,7 +174,7 @@ class Task:
     @property
     def moved_file(self) -> MovedFile | None:
         "Set if the task has finished and the file is at another path than before."
-        old_path = self._first_path or self._previous.path_in_links
+        old_path = self._crash_cleanup.first_path or self._previous.path_in_links
         if (
             old_path in ('', self.file.saved_to)
             or self.status.state in (TaskState.INIT, TaskState.FAILED)
@@ -249,7 +246,7 @@ class Task:
         Rename target_path if necessary to a unused filename and touch the target_path
         @return: Path to the touched target file
         """
-        target_path = self._take_path_of_unfinished_file(target_path) or self._find_unused_path(target_path)
+        target_path = self._crash_cleanup.take_path(target_path) or self._find_unused_path(target_path)
         PT.touch_file(target_path)
         self._created_files.add(target_path)
         self._stored_paths.new_paths.add(target_path)
@@ -262,41 +259,6 @@ class Task:
         return PT.get_unused_file_path(
             wanted_path, lambda path: self._stored_paths.is_path_of_other_file(path, old_file)
         )
-
-    def _take_path_of_unfinished_file(self, wanted_path: str) -> str | None:
-        """
-        @return: None if no ended run can have left a file there. Otherwise a temporary path, because only the complete
-            new version can tell whether the file is unfinished. An empty one is replaced at once.
-        """
-        path = PT.get_path_as_saved(wanted_path)
-        number = 0
-        paths = self._stored_paths
-        paths_of_others = {*paths.first_paths.values()} - {self._first_path} | paths.new_paths
-        while self._first_path and (path in paths_of_others or paths.is_stored(path)):
-            number += 1
-            path = PT.get_numbered_path(wanted_path, number)
-        if not self._first_path or not os.path.isfile(path) or os.path.islink(path):
-            return None
-        if os.path.getsize(path) > 0:
-            # The same in each run, so a run that ends here too leaves nothing else.
-            name = f'.moodle-dl-{self.file.old_file.file_id}-{len(self._wanted_paths)}'
-            temporary_path = str(Path(path).with_name(name))
-            self._wanted_paths[temporary_path] = path
-            path = temporary_path
-        PT.remove_file(path)
-        return path
-
-    async def _replace_unfinished_files(self) -> None:
-        "A file is replaced only if its whole content is the start of the new one, so nothing of the student is lost."
-        for path, wanted_path in self._wanted_paths.items():
-            if path not in self._created_files:
-                continue
-            if os.path.lexists(wanted_path) and not await finish_in_thread(_is_start_of, wanted_path, path):
-                wanted_path = self._find_unused_path(wanted_path)
-            os.replace(path, wanted_path)
-            self._created_files ^= {path, wanted_path}
-            if self.file.saved_to == path:
-                self.file.saved_to = wanted_path
 
     def _remove_created_file(self, path: str):
         "Remove a file this task created. Afterwards another task can use the path, so it is no longer ours."
@@ -335,38 +297,22 @@ class Task:
         self._report_after_failure(DlEvent.ERROR_ANSWER_STAYS)
 
     def _restore_renamed_file(self) -> None:
-        "The new version did not arrive."
+        "The new version did not arrive, and the database can still have the old path."
         if self._path_before_rename == '':
             return
         if os.path.exists(self._path_before_rename):
             # Another task took the name.
             logging.info('[%d] The old file is now %r', self.task_id, self.file.old_file.saved_to)
-        else:
-            try:
-                self._rename_old_version(self._path_before_rename)
-                return
-            except Exception as err:
-                logging.warning('[%d] %r could not get its name back: %s', self.task_id, self._path_before_rename, err)
-        if self.file.replaces_error_answer:
             self._report_after_failure(DlEvent.OLD_FILE_RENAMED)
-
-    def _rename_old_version(self, new_path: str, first_path: str | None = None) -> None:
-        """
-        @param first_path: Is remembered until the new version is stored. None if the file gets it back.
-        @raise Exception: The file keeps its name, on disk and in the database
-        """
-        old_file = self.file.old_file
-        path = old_file.saved_to
-        shutil.move(path, new_path)
-        old_file.saved_to = new_path
+            return
+        renamed_path = self.file.old_file.saved_to
         try:
-            # The repair of a saved error message starts again from its first path.
-            if not self.file.replaces_error_answer:
-                self.callback(DlEvent.OLD_FILE_RENAMED, self, first_path=first_path)
-        except Exception:
-            shutil.move(new_path, path)
-            old_file.saved_to = path
-            raise
+            shutil.move(renamed_path, self._path_before_rename)
+            self.file.old_file.saved_to = self._path_before_rename
+            self._crash_cleanup.store_rename(renamed_path, first_path=None)
+        except Exception as err:
+            logging.warning('[%d] %r could not get its name back: %s', self.task_id, self._path_before_rename, err)
+            self._report_after_failure(DlEvent.OLD_FILE_RENAMED)
 
     def _report_after_failure(self, event: DlEvent) -> None:
         try:
@@ -381,8 +327,8 @@ class Task:
         if self._previous.is_shared or not os.path.isfile(old_path):
             return
 
-        if self._first_path:
-            self._path_before_rename = self._first_path
+        if self._crash_cleanup.first_path:
+            self._path_before_rename = self._crash_cleanup.first_path
             return
 
         logging.debug('[%d] Renaming old file', self.task_id)
@@ -395,7 +341,9 @@ class Task:
 
         self._path_before_rename = old_path
         try:
-            self._rename_old_version(new_path, first_path=old_path)
+            shutil.move(old_path, new_path)
+            self.file.old_file.saved_to = new_path
+            self._crash_cleanup.store_rename(old_path, first_path=old_path)
         except Exception as err:
             if self.file.old_file.saved_to == old_path:
                 self._path_before_rename = ''
@@ -530,7 +478,7 @@ class Task:
         if rel_pos >= 0:
             final_filename = final_filename[rel_pos:]
         # real_run() flushes only the last video of a link, and none of an activity that logs a view.
-        _flush_to_disk(final_filename)
+        flush_to_disk(final_filename)
         self.file.saved_to = final_filename
 
     def is_blocked_for_yt_dlp(self, url: str):
@@ -779,7 +727,7 @@ class Task:
         part = result.parts[name]
         wanted_path = str(Path(self.destination) / name)
         is_folder = name in part.folders
-        temporary_path = None if is_folder else self._take_path_of_unfinished_file(wanted_path)
+        temporary_path = None if is_folder else self._crash_cleanup.take_path(wanted_path)
         new_path = temporary_path or PT.get_unused_path_without_added_dot(wanted_path, is_folder)
         try:
             os.rename(path, new_path)
@@ -1019,7 +967,7 @@ class Task:
                 ) as shortcut:
                     template_vars = {'url': self.file.content_fileurl}
                     if link_type == 'desktop':
-                        path = self._wanted_paths.get(self.file.saved_to, self.file.saved_to)
+                        path = self._crash_cleanup.final_path_of(self.file.saved_to)
                         template_vars['filename'] = path[: -(len(link_type) + 1)]
                     await finish_in_thread(shortcut.write, LINK_TEMPLATES[link_type] % template_vars)
 
@@ -1219,8 +1167,7 @@ class Task:
             await self._get_download_method()()
 
             logging.debug('[%d] Download finished', self.task_id)
-            await finish_in_thread(_flush_to_disk, self.file.saved_to)
-            await self._replace_unfinished_files()
+            await self._crash_cleanup.finish(self._created_files, self._find_unused_path)
             self.set_utime()
             self.report_success()
         except FileNotAvailableError as reason:
@@ -1540,25 +1487,6 @@ def _is_same_file(path: str, other_path: str) -> bool:
         return os.path.samefile(path, other_path)
     except OSError:
         return False
-
-
-def _is_start_of(path: str, other_path: str) -> bool:
-    with open(path, 'rb') as file, open(other_path, 'rb') as other_file:
-        while piece := file.read(1024 * 1024):
-            if piece != other_file.read(len(piece)):
-                return False
-    return True
-
-
-def _flush_to_disk(path: str) -> None:
-    "Otherwise the database can name a file that is empty after a power failure."
-    try:
-        # Windows flushes only a file that is open for writing.
-        file = open(path, 'r+b' if sys.platform == 'win32' else 'rb')
-    except OSError:
-        return
-    with file:
-        PT.flush_to_disk(file)
 
 
 def _copy_to_disk(source: str, target: str, should_stop: threading.Event) -> None:

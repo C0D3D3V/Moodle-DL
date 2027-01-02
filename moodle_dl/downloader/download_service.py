@@ -95,7 +95,7 @@ class DownloadService:
                 elif task.file.pending_id is not None:
                     self.database.postpone_pending_file(task.file)
             elif event == DlEvent.OLD_FILE_RENAMED:
-                self.database.store_new_path(task.file.old_file, extra_args.get('first_path'))
+                self.database.store_new_path(task.file.old_file)
             elif event == DlEvent.WILL_MOVE_OLD_FILE:
                 self.database.note_planned_move(task.file.old_file, extra_args['new_path'])
             elif event == DlEvent.WILL_REPLACE_ERROR_ANSWER:
