@@ -36,8 +36,12 @@ def find_role(file: File, filename: str | None = None) -> str | None:
     """
     filename = file.content_filename if filename is None else filename
     if file.content_type == 'html':
-        if file.module_modname in ('page', 'lesson'):
+        if file.module_modname == 'page':
             return 'page'
+        if file.module_modname == 'lesson':
+            # The name of a lesson can have the word too.
+            has_feedback = str(filename).count('feedback') > str(file.module_name).count('feedback')
+            return 'feedback' if has_feedback else 'page'
         attempt = _ATTEMPT.search(str(filename)) if file.module_modname == 'quiz' else None
         return f'attempt {attempt[1]} {attempt[2]}' if attempt is not None else None
     if file.content_type == 'description' and filename == file.module_name:
