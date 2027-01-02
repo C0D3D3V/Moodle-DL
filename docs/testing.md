@@ -202,7 +202,8 @@ inside an object that is given to `set_property()`, and programs that a test sta
 
 The test servers keep connections open like a real web server (`tests/keep_alive.py`) and answer each connection in a
 thread of its own, so handlers can run at the same time. `tests/fixtures/self_signed_localhost.pem` is the certificate of
-servers with https, valid for `127.0.0.1`.
+servers with https, valid for `127.0.0.1`. A handler that must know the connection of a
+request takes `request.environ['werkzeug.socket']`, never `REMOTE_PORT`: a new connection can get the port of a closed one.
 
 Address test servers as `127.0.0.1`. On Windows each connection of requests or urllib to `localhost` takes about
 two seconds, because `::1` is tried first. Use `localhost` only for a second site that must not share cookies with

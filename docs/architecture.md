@@ -536,7 +536,9 @@ goes on in the normal browser.
   line. Neither a lower limit for large files nor a number that adapts itself was faster in measurements.
 - **Connections are shared, sessions are not** (`http_connections.py`): each call and each file has its own cookies. A server that mixes up its answers must
   not put the content of one file into another. So HEAD requests, links and files without a known size always use a new connection, because nothing else would
-  show the mix up, and a file with another size than Moodle lists is loaded once more on a new one.
+  show the mix up, and a file with another size than Moodle lists is loaded once more on a new one. A download that broke is continued only if its first part came
+  over a new connection or was announced with the listed size, otherwise it starts again. On a new connection every size is right, because Moodle can list a wrong one.
+  Two limits are accepted, because only a new connection for each request would remove them: another file with exactly the listed size is not noticed, and neither is a mixed up answer to a web service call.
 - **Which errors stop the other files** (`download_service.py`): one that Moodle checks before it looks at the file (token, account, maintenance) does so at once. A missing
   database connection can pass in seconds, so it does so only after three failures in a row. A status 503 without an error of Moodle never does, because a cache or
   firewall can send it for single files in every run, and all files behind them would never arrive.
