@@ -31,6 +31,7 @@ moodle_dl/
   database.py             L1  StateRecorder: reads and writes the entries of moodle_state.db (SQLite)
   database_schema.py      L0  the tables of moodle_state.db and the steps from an older version to the current one
   file_comparison.py      L1  which files of a course are the same, changed, moved or new
+  names_of_activities.py  L1  which activities have a folder, and which paths contain a former name of an activity
   file_naming.py          L0  how names on Moodle become names of files and folders
   answer_store.py         L1  AnswerStore: table remembered_answers in moodle_state.db, outside the schema version
   left_out_courses.py     L1  courses that Moodle does not give to a run, and the table left_out_courses with what the user knows of them. The table public_courses
@@ -148,7 +149,7 @@ and after that `gui/start_error.py` shows it.
 
 1. `main.py` parses options into `MoodleDlOpts`, loads `config.json` (`Session.load_config()`), takes the
    lock of the run in the misc files folder and calls `sync()` in `core/sync.py`, which does the steps 2 to 4.
-2. `plan_sync()` follows a move of the Moodle, opens the database, connects and calls `MoodleService.fetch_state()`:
+2. `plan_sync()` follows a move of the Moodle, opens the database, connects and calls `find_changes()`, which calls `MoodleService.fetch_state()` and leaves out moves whose file is missing:
    - `core_webservice_get_site_info` -> user id and Moodle version (or taken from the config);
    - optionally `tool_mobile_get_autologin_key` -> session cookie;
    - `core_enrol_get_users_courses` (+ `core_course_get_courses_by_field` for public courses), course
@@ -169,7 +170,7 @@ and after that `gui/start_error.py` shows it.
      `embedded_file`;
    - after a move, `take_over_texts_before_a_move()` finds texts that differ only by the address of the Moodle;
    - in a full sync (`MoodleDlOpts.full_sync`), the mods ignore the last timestamps and read everything;
-   - `use_places_of_saved_posts()` gives posts that Moodle lists again the names they have in the archive, in a normal sync only
+   - `use_places_of_saved_posts()` gives posts that Moodle lists again the names they have in the archive, except that of the forum, in a normal sync only
      those whose entry has the instance id of the forum or the section name of an older version;
    - `follow_sections_of_texts_in_flat_courses()` gives entries of texts the new name of their section, if the course has no folders for sections;
    - `separate_same_named_events()` removes events that the archive has, and notes one that is missing beside another one
@@ -417,7 +418,26 @@ goes on in the normal browser.
   pictures of an intro and of a page, the address on Moodle decides. A file that is gone from its path has moved to the place with the same address,
   then to the same place inside the activity, and only then to a file with the same size and time, if there is exactly one. In doubt it is
   downloaded again: a second copy costs little, but a wrong match hides a new file for good, and files that arrive together often have the same
-  time. If several entries name one path, nothing tells whose file is there, so it is neither moved nor renamed.
+  time. If several entries name one path, the file belongs to the one that took the path last, because a download and a move only
+  take a free path. If entries can share a file, or one was stored without a download, nothing tells whose file is there, so it is neither moved nor renamed.
+- **Moves on disk** (`stored_paths.py`): before a file moves, its old and new path are noted in `moves_with_outdated_links`, under the negative id of the entry. The transaction
+  that stores the new path and the new name deletes the note. `find_changes()` in `core/sync.py` completes what a killed run left before the scan (`complete_interrupted_moves()`), so nothing is
+  guessed from names. If the file is at neither path, the note stays.
+  A file that moves takes no path that another entry still names, also if nothing is there, and none in the note of another killed move (`is_path_of_other_file()`). It gets a number instead. Otherwise `join_moves()`, which knows moves only as pairs of
+  paths, would take the moves of both for two moves of one file, and links in saved pages would lead to the wrong file.
+  A file that is gone is downloaded again after a move to another section, and a new version always arrives. Only if something tells that the archive can not be reached (`is_out_of_reach()`),
+  the file fails and its entry keeps its path: an error on the way to it, a link that leads nowhere, or not one file of the whole archive at its path. This is asked once, before the
+  download starts. The docstring of `claim_previous_place()` has a table of all cases. A file that arrives in the empty place of a missing drive ends the doubt, so the next run downloads
+  the others there too. If only one course is on a drive that is missing, its files are downloaded again at once.
+- **A new name of an activity** (`names_of_activities.py`) is no new path: the comparison finds the entry without the name. Then `is_path_outdated()` asks whether the path
+  contains it, as the folder of the activity or as the name of its text or page. If so, the file moves or its new version arrives in the new folder, together with the `_old` copy.
+  Names are compared after `FileNaming`, so a space more moves nothing.
+  - For the name alone nothing is downloaded (`File.has_renamed_activity`). If the file is not at its path, entry and file stay as they are,
+    also in the preview, and the next sync tries again (`StoredPaths.leave_out_waiting_moves()`). So it makes no difference whether the student deleted it or its drive is away.
+  - What Moodle does not list, like old posts or the content of a switched off option, moves as a copy of its entry (`follow_new_name()`, `File.is_only_in_archive`).
+    No option holds back such a move, except an excluded section and a file that is always skipped.
+  - Older versions saved a text once for each name of its activity. One entry goes to the present name, if possible the one that has it. The others are reported as deleted,
+    and their files stay.
 - **Names** (`file_naming.py`): `FileNaming` makes the names of files and folders. It carries the option `restricted_filenames` and has no default. The
   scan takes it from the config and gives it to the mods, and each `Course` keeps it for its download. Another name moves a file or downloads it again and
   brings back a skipped one, so `tests/fixtures/file_names.json` holds the names as they are. Older versions cut long names a little later. Such
@@ -471,8 +491,8 @@ goes on in the normal browser.
   So the default config needs no call for packages. Without the call, the saved intro and its files are an unread part and do not count as deleted.
   The table of contents gets the addresses on Moodle, and `LocalLinks` points them to the files. Its hash has the paths in the package instead of the addresses, because each
   upload of the package changes the addresses. So it is saved again if a title, the order or the target of a link changes, also if a target
-  is added to or missing in the list of files. A new name of the package is no change: its files keep their folder until the next upload. Then they are saved in a folder with
-  the new name, and the table of contents follows only when it changes itself.
+  is added to or missing in the list of files. A new name of the package moves its files and the table of contents together, so the links between them stay. The heading in the table of
+  contents keeps the old name until the table changes itself.
   The revision in the address belongs to the file, because each one can have another content. Moodle only has the current one, so a copy also stands for the addresses with an older revision, but never for
   one with a newer revision (`PluginFile.is_at_least_as_new_as()`). `LocalLinks` and `embedded_files.py` use this rule.
 - **Plugins are not asked for with `core_files_get_files`.** It lists the files of an activity only for teachers ([pdfannotator.md](moodle-api/pdfannotator.md)).
