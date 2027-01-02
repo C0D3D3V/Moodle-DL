@@ -1,5 +1,6 @@
 import asyncio
 import contextlib
+import threading
 from collections.abc import Callable, Iterator
 from enum import Enum, auto
 from typing import TypeVar
@@ -15,6 +16,7 @@ class RunPhase(Enum):
     SCANNING = auto()
     DOWNLOADING = auto()
     NOTIFYING = auto()
+    RUNNING_COMMAND = auto()
 
 
 class RunStoppedError(Exception):
@@ -29,6 +31,8 @@ class RunControl:
         self._on_phase = on_phase
         # Set when the phase DOWNLOADING begins. Its `status` and `all_tasks` can be read at any time.
         self.download: DownloadService | FakeDownloadService | None = None
+        # Of the post_sync_command, set when the phase RUNNING_COMMAND begins
+        self.command_name = ''
         self._is_stop_requested = False
         self._stop_work: Callable[[], None] | None = None
 
@@ -39,7 +43,7 @@ class RunControl:
     def request_stop(self) -> None:
         """
         From any thread, also before the run has started. A scan ends with a RunStoppedError as soon as it waits for an
-        asynchronous call. A download leaves out the files that are not complete.
+        asynchronous call. A download leaves out the files that are not complete. The command of the user is ended.
         """
         self._is_stop_requested = True
         stop_work = self._stop_work
@@ -117,3 +121,11 @@ class RunControl:
         if self._is_stop_requested:
             download.request_stop()
         self.enter(RunPhase.DOWNLOADING)
+
+    def start_command(self, name: str) -> Callable[[], bool]:
+        "@return: Tells whether somebody has asked for a stop since now. A stop of the download does not count."
+        stop = threading.Event()
+        self._stop_work = stop.set
+        self.command_name = name
+        self.enter(RunPhase.RUNNING_COMMAND)
+        return stop.is_set

@@ -26,6 +26,7 @@ from yarl import URL
 from yt_dlp.utils import DownloadCancelled
 
 from moodle_dl.bundled_tools import with_paths_of_tools
+from moodle_dl.censoring import PROGRAM_LOG
 from moodle_dl.config import problem_of_yt_dlp_options
 from moodle_dl.downloader.errors import (
     MissingCookiesError,
@@ -689,7 +690,7 @@ class Task:
     async def download_using_external_downloader(self, dl_url: str, external_dl_cmd: str):
         logging.debug('[%d] Using an external program for %s', self.task_id, dl_url)
         program = ExternalProgram(
-            external_dl_cmd, dl_url, self.course.naming, _TaskLog(logging.getLogger(), {'task_id': self.task_id})
+            external_dl_cmd, dl_url, self.course.naming, _TaskLog(PROGRAM_LOG, {'task_id': self.task_id})
         )
         async with (
             self._free_thread(),

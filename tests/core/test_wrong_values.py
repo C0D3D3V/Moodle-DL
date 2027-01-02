@@ -13,7 +13,7 @@ import pytest
 
 from moodle_dl.censoring import censor
 from moodle_dl.config import ConfigHelper, UnreadableChoiceError
-from moodle_dl.config_kinds import Fields, ListOf, MapOf
+from moodle_dl.config_kinds import Fields, ListOf, MapOf, Text
 from moodle_dl.config_reading import UnreadableSettingError
 from moodle_dl.config_schema import CHANNELS, CONFIG, COURSE_OPTIONS
 from moodle_dl.core.run_control import RunControl
@@ -342,7 +342,8 @@ def test_the_user_hears_again_if_he_has_to_correct_something_else(tmp_path, befo
 @pytest.mark.parametrize('value', [1, 'true', 'yes', [True]], ids=str)
 def test_only_true_gives_a_permission(workdir, value):
     for option in CONFIG.options:
-        if option.needs_permission is not None:
+        # Each text is a command.
+        if option.needs_permission is not None and not isinstance(option.kind, Text):
             assert not load(workdir, **{option.key: value}).get_option(option.key), option.key
     config = load(workdir, download_quizzes=True, options_of_courses={'5': {'download_open_quiz_attempts': value}})
     assert not config.should_download_open_quiz_attempts_of(5)

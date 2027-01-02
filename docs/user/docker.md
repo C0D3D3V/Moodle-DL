@@ -10,3 +10,5 @@
 
 The times of calendar events are those of your Moodle. The log has the time of the container, which is UTC. Add `-e TZ=Europe/Berlin` with your own time zone
 after `docker run` to change that. A few Moodles do not tell their time zone, and then the events have the time of the container too.
+
+For a command after each download, for example a history with git, the program has to be in the container, see [a command after the download](history.md).

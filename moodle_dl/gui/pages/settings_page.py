@@ -17,6 +17,7 @@ from moodle_dl.gui.theme import SPACE, SPACE_BESIDE_A_PAGE, SPACE_LARGE, WIDEST_
 from moodle_dl.gui.unsaved_changes import describe_loss
 from moodle_dl.gui.updates import Updates
 from moodle_dl.gui.widgets.adaptive import Columns
+from moodle_dl.gui.widgets.command_after_download import CommandSettings
 from moodle_dl.gui.widgets.folder_card import FolderCard
 from moodle_dl.gui.widgets.forms import (
     LabelWithInfo,
@@ -122,6 +123,8 @@ class SettingsPage(QWidget):
             self._build_speed(),
             self._build_connection(),
         )
+        self.command_settings = CommandSettings(scroll.content.spacing())
+        scroll.content.addWidget(self.command_settings)
         scroll.content.addStretch()
         layout.addWidget(scroll, 1)
 
@@ -399,6 +402,7 @@ class SettingsPage(QWidget):
         self.cb_skip_cert.setChecked(run_options['skip_cert_verify'])
         self.cb_verbose.setChecked(run_options['verbose'])
         self._show_flags_of_this_session()
+        self.command_settings.show_command(self.config)
 
         set_answer(
             self.cb_restricted_filenames,

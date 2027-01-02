@@ -9,6 +9,7 @@ from types import SimpleNamespace
 
 from gui_pictures import demo_site
 from moodle_dl.config import ConfigHelper
+from moodle_dl.failures import CommandFailureKind, PostSyncCommandError
 from moodle_dl.file_naming import FileNaming
 from moodle_dl.moodle.error_answers import MoodleErrorAnswer
 from moodle_dl.notifications import get_service_class
@@ -95,6 +96,11 @@ def _mails_in(language: str, home: Path) -> Iterator[tuple[str, str]]:
         ('mail-post', service.notify_about_changes_in_moodle, [course_of(news, course_id=2184)]),
         ('mail-failed', service.notify_about_failed_downloads, failed),
         ('mail-error', service.notify_about_error, ConnectionError('moodle.nordhaven.example does not answer')),
+        (
+            'mail-command',
+            service.notify_about_error,
+            PostSyncCommandError(CommandFailureKind.EXIT_STATUS, 'save-history.sh', 128),
+        ),
     ):
         send(subject)
         if len(delivered) != 1:

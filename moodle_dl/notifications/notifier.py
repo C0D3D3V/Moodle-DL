@@ -5,18 +5,20 @@ from collections.abc import Callable
 
 from moodle_dl.database import StateRecorder
 from moodle_dl.downloader.task import Task
+from moodle_dl.failures import PostSyncCommandError
 from moodle_dl.left_out_courses import LeftOutCourse
 from moodle_dl.notifications.notification_service import NotificationService
+from moodle_dl.types import Course
 
 
-def notify_about_pending_changes(services: list[NotificationService], database: StateRecorder) -> bool:
+def notify_about_pending_changes(services: list[NotificationService], database: StateRecorder) -> list[Course]:
     """
-    Send the changes that were not sent yet and return whether there were any.
+    Send the changes that were not sent yet and return them.
     If every configured remote channel fails, the changes stay pending for the next run.
     """
     changes = database.changes_to_notify()
     if not changes:
-        return False
+        return []
 
     failed = _notify_each(services, lambda service: service.notify_about_changes_in_moodle(changes))
     remote = [service for service in services if service.CHANNEL and service.is_configured()]
@@ -24,7 +26,7 @@ def notify_about_pending_changes(services: list[NotificationService], database: 
         logging.warning('No notification channel could be reached. The changes are sent again on the next run.')
     else:
         database.notified(changes)
-    return True
+    return changes
 
 
 def notify_about_failed_downloads(services: list[NotificationService], failed_downloads: list[Task]) -> None:
@@ -34,6 +36,12 @@ def notify_about_failed_downloads(services: list[NotificationService], failed_do
 
 def notify_about_error(services: list[NotificationService], error: BaseException) -> None:
     _notify_each(services, lambda service: service.notify_about_error(error))
+
+
+def notify_about_failed_command(services: list[NotificationService], error: PostSyncCommandError) -> None:
+    "Only the channels, because the log has told the terminal already."
+    channels = [service for service in services if service.CHANNEL]
+    _notify_each(channels, lambda channel: channel.notify_about_error(error))
 
 
 def notify_about_left_out_courses(service: NotificationService, courses: list[LeftOutCourse]) -> bool:

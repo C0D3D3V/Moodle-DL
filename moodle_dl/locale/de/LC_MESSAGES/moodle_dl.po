@@ -66,12 +66,20 @@ msgid "Check the rights of the folder {folder} and of the files in it."
 msgstr "Prüfe die Rechte des Ordners {folder} und der Dateien darin."
 
 #: moodle_dl/notifications/message_builder.py
+msgid "Check the script, or the command in config.json (post_sync_command). It runs again after the next download."
+msgstr "Prüfe das Skript oder den Befehl in config.json (post_sync_command). Nach dem nächsten Download läuft er wieder."
+
+#: moodle_dl/notifications/message_builder.py
 msgid "Choose your courses again on the page Courses, or run moodle-dl --config."
 msgstr "Wähle deine Kurse auf der Seite Kurse neu aus, oder führe moodle-dl --config aus."
 
 #: moodle_dl/notifications/message_builder.py
 msgid "Close it in the other program."
 msgstr "Schließe sie im anderen Programm."
+
+#: moodle_dl/notifications/message_builder.py
+msgid "Correct the entry."
+msgstr "Korrigiere den Eintrag."
 
 #: moodle_dl/notifications/message_builder.py
 #, python-brace-format
@@ -182,6 +190,15 @@ msgid ""
 msgstr ""
 "Wenn auch dein Browser vor Moodle warnt, warte einfach. Sonst prüfe Datum und Uhrzeit des Computers, auf dem Moodle-"
 "DL läuft."
+
+#: moodle_dl/failures.py
+#, python-brace-format
+msgid "It ended with error {status}."
+msgstr "Er endete mit dem Fehler {status}."
+
+#: moodle_dl/failures.py
+msgid "It was ended after one hour, because other runs have to wait for it."
+msgstr "Er wurde nach einer Stunde beendet, weil andere Läufe auf ihn warten müssen."
 
 #: moodle_dl/notifications/message_builder.py
 msgid "It works. You get a message here when Moodle-DL finds something new."
@@ -532,6 +549,10 @@ msgstr "Gesendet von Moodle-DL auf deinem Computer. Moodle-DL ist ein unabhängi
 msgid "September"
 msgstr "September"
 
+#: moodle_dl/failures.py
+msgid "Something else on this computer ended it."
+msgstr "Etwas anderes auf diesem Computer hat ihn beendet."
+
 #: moodle_dl/moodle/event_pages.py
 #, python-brace-format
 msgid "Start: {time}"
@@ -571,6 +592,10 @@ msgstr "Das Zertifikat von Moodle ist nicht gültig"
 #: moodle_dl/notifications/message_builder.py
 msgid "The certificate of the server is not valid, for example because it expired."
 msgstr "Das Zertifikat des Servers ist nicht gültig, zum Beispiel weil es abgelaufen ist."
+
+#: moodle_dl/notifications/message_builder.py
+msgid "The command after the download failed"
+msgstr "Der Befehl nach dem Download ist fehlgeschlagen"
 
 #: moodle_dl/notifications/message_builder.py
 msgid "The connection broke during the download."
@@ -615,6 +640,10 @@ msgstr "Die Dateien, die du schon hast, bleiben, wie sie sind. Moodle-DL versuch
 msgid "The log has more details: {path}"
 msgstr "Mehr Einzelheiten stehen im Protokoll: {path}"
 
+#: moodle_dl/failures.py
+msgid "The program was not found on this computer."
+msgstr "Das Programm wurde auf diesem Computer nicht gefunden."
+
 #: moodle_dl/notifications/message_builder.py
 msgid "The reason is not known."
 msgstr "Der Grund ist nicht bekannt."
@@ -655,6 +684,10 @@ msgstr "Das Video konnte nicht heruntergeladen werden."
 #: moodle_dl/notifications/message_builder.py
 msgid "There is no space left on the disk."
 msgstr "Auf der Festplatte ist kein Platz mehr."
+
+#: moodle_dl/failures.py
+msgid "This computer could not start it."
+msgstr "Dieser Computer konnte ihn nicht starten."
 
 #: moodle_dl/moodle/event_pages.py
 msgid "Thursday"
@@ -721,6 +754,17 @@ msgstr "Deine Antwort"
 #: moodle_dl/notifications/message_builder.py
 msgid "Your files are not changed. Moodle-DL tries again next time."
 msgstr "Deine Dateien sind unverändert. Moodle-DL versucht es beim nächsten Mal erneut."
+
+#: moodle_dl/notifications/message_builder.py
+msgid "Your files are saved, but no command ran: the entry post_sync_command in config.json is not written correctly."
+msgstr ""
+"Deine Dateien sind gespeichert, aber es lief kein Befehl: Der Eintrag post_sync_command in config.json ist nicht "
+"richtig geschrieben."
+
+#: moodle_dl/notifications/message_builder.py
+#, python-brace-format
+msgid "Your files are saved, but the command {name} did not work. {reason}"
+msgstr "Deine Dateien sind gespeichert, aber der Befehl {name} hat nicht funktioniert. {reason}"
 
 #: moodle_dl/notifications/message_builder.py
 msgid "Your files stay. Moodle-DL tells you this only once."

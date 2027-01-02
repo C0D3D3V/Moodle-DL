@@ -45,8 +45,7 @@ class SwitchedOffMessage(Message):
         self.show_text(self._describe(switched_off, name_of_course), 'warning', is_announced)
 
     def _option_to_show(self) -> str:
-        content = [key for key in self._switched_off.options if key not in self._switched_off.weaker_checks]
-        return content[0] if content else ''
+        return next(iter(self._switched_off.choices_of_content), '')
 
     def _describe(self, switched_off: SwitchedOff, name_of_course: Callable[[int], str]) -> str:
         if not switched_off.names_something:
@@ -88,6 +87,13 @@ class SwitchedOffMessage(Message):
                     'The connection is checked strictly again. If no scan works now, this can be the reason. Switched'
                     ' off: {names}.'
                 ).format(names=', '.join(_names_of_checks(switched_off.weaker_checks)))
+            )
+        if switched_off.has_command:
+            lines.append(
+                self.tr(
+                    'Not run any more, because a program can change all your files: the command after a download.'
+                    ' You can enter it again in config.json.'
+                )
             )
         return '\n'.join([*lines, *_describe_copy(switched_off)])
 

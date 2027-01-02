@@ -156,7 +156,7 @@ courses and the forms of the channels are compared in another way, and controls 
 
 Change them where they are, and do not build a second one: `SideNavigation`, `RunPanel` (what the run does now), `SkipBar`, `CourseRow`, `ChannelList`, `ChannelPanel` (a
 new channel only adds its fields), `UpdatesSection`, `FolderCard`, `MoodleCard`, `CourseOptionsDialog`, `AddPublicCourseDialog`, `MissingFilesDialog`, `OldFilesDialog`,
-and the messages `LoginNeededMessage` (every page that asks Moodle), `FfmpegHint`, `UnencryptedMessage`, `LeftOutCoursesMessage`, `SwitchedOffMessage` (every page behind the login) and `UpdateMessage`.
+and the messages `LoginNeededMessage` (every page that asks Moodle), `FfmpegHint`, `UnencryptedMessage`, `LeftOutCoursesMessage`, `CommandMessage` (the command after a download failed), `SwitchedOffMessage` (every page behind the login) and `UpdateMessage`.
 
 A window with a form or a list has a `headline` at the top, `SPACE_LARGE` around everything, the action at the lower right and a parent, and is opened with
 `run_dialog()`. It has a smallest size and is never higher than the screen, and a form stands in a `PageScroll` (a list scrolls itself), so that the buttons stay in
@@ -172,7 +172,7 @@ The token is "the key to your account", "der Schlüssel zu deinem Konto", except
 | English | German | Rule |
 |---|---|---|
 | Scan Moodle / Scan again | Moodle scannen / Erneut scannen | the first one before the first scan since the start or the login, and after "Stop waiting" ended the wait of a scan for another run |
-| Full scan... / Stop scan | Vollständiger Scan... / Scan abbrechen | |
+| Full scan... / Stop scan / Stop command | Vollständiger Scan... / Scan abbrechen / Befehl abbrechen | the command is the one in config.json that runs after a download. It is "the command" with its name, never "your command", because the folder can come from somebody else |
 | Start download / Cancel all | Download starten / Alle abbrechen | |
 | Stop waiting | Nicht mehr warten | stops only the wait |
 | Tick all / Tick none | Alle ankreuzen / Keine ankreuzen | to tick is what you do with a box, never "select" |
@@ -213,8 +213,7 @@ The names in brackets are for `make_page_pictures.py`. All pages behind the logi
 - What would send something without encryption needs a red button of its own. Before it was pressed, Enter and the main button only check the address again.
 - Before a password is typed, the page shows the name and the host of the Moodle that gets it, and warns if that is another address than the entered one.
 - "Log in again" says that the files stay, and leads back to them, with another account to Courses.
-- Whether a Moodle has moved is asked after the check of the login and before anything is saved. The files get the new address with the next scan, not in the login, so
-  waiting, stop and another try are those of a scan.
+- Whether a Moodle has moved is asked after the check of the login, before anything is saved. The files get the new address in the next scan, with its waiting and stop.
 
 ### Folder (`folder`)
 
@@ -236,10 +235,11 @@ The daily page. The panel says what is going on and offers the next step. Below 
   download", which scans again first if another run or program has changed something. What waits for another run goes on by itself.
 - The state of the run stands in the panel: one headline, a few short sentences (one or two, more only if the user has to know them), the buttons that make sense now, at
   the right the next step. A `Message` below it is for something beside the run that the user can do.
-- During a scan or download, the only button of the panel stops it. After found files "Start download" is filled, after an error what helps (like "Open settings", else
-  "Scan again"). After a download, "Scan again" is filled if it was cancelled, if a failed file can still come, or if none failed but one was not available.
+- During a scan, a download or the command after it, one button stops it. After found files "Start download" is filled, after an error what helps (like "Open
+  settings", else "Scan again"). After a download, "Scan again" is filled if it was cancelled, if a failed file can still come, or if none failed but one was not available.
 - In a narrow window course and size move below the name, with a large font the state too. The state is never shortened, the course gives way first.
-- "Full scan..." is rare, so it stands small in the line of the title and asks before it starts. "Stop scan" does not ask, because the next scan finds everything again.
+- "Full scan..." is rare, so it stands small in the line of the title and asks first. "Stop scan" and "Stop command" do not ask, the next run makes up for it. The panel
+  names the command before the download too. Of its output the page shows only the last line, and a notification nothing, because it is foreign text.
 - A hint about courses that are left out comes after each scan until "Do not show again", and then only if a course has worked in between or another one fails. A course at
   which only the server fails stands in the panel, behind the result, and in the hint after more than a day and three scans. While one is named there, "No new files"
   speaks only of the other courses. If its options can not be read, the hint leads to them, also if it was hidden for another reason before.
@@ -265,13 +265,14 @@ for types, sizes and websites, and how the program works, are under Settings. A 
 
 ### Settings (`settings`)
 
-One page to scroll, with groups in the order in which students need them: Language, Folders, File filters, Websites, Updates, Speed, Connection and log.
+One page to scroll, with groups in the order in which students need them: Language, Folders, File filters, Websites, Updates, Speed, Connection and log, and the command
+after a download if config.json has one. It is only shown there (`CommandSettings`). A field would invite students to paste commands from the internet.
 
 - "Dangerous:" stands at the start of the visible sentence of the option.
 - What a student pastes into "Servers without encryption" is accepted if its meaning is clear, and the field shows the result after saving. A wrong line saves nothing, is
   named in the message of the `SaveBar`, and its field gets the focus. A new field does the same. Those for websites and file types are not checked yet.
   A saved value that can not be read is an empty field (a half ticked box) with a message, which has a button if empty is an answer. A save writes only what the user has set.
-- A permission is taken back where the settings show it, without a question. What a command line option sets for this session is named at the top and is not saved.
+- A permission is taken back where the settings show it, without a question. What a flag of the command line sets for this session stands at the top and is not saved.
 - Nothing is installed without a click. The hint about an update is an entry in the navigation, which covers nothing and stays away for four weeks after "Remind me in 4
   weeks". Only a failed video offers the update on the page Download, because that is when it helps.
 
@@ -280,9 +281,8 @@ One page to scroll, with groups in the order in which students need them: Langua
 A list of channels at the left, the form of the chosen one at the right. In a narrow window a choice field replaces the list.
 
 - Pause and Turn on are one button in one place, so a second press undoes the first. Deleting stands in a line of its own and asks first.
-- Saving turns on a channel that was off, but never a paused one.
 - What can go wrong is said at the field or below the fields: the password is saved as plain text, everyone who knows the topic can read along.
-- What counts for all channels (the length of the messages) is an entry of its own in the list, set apart by a line.
+- Saving turns on a channel that was off, but never a paused one. What counts for all channels (the length of the messages) is an entry of its own below a line.
 
 ### Dialogs (`dialogs`)
 

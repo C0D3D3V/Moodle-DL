@@ -16,6 +16,7 @@ KEY_OF_THE_NOTE = 'switched_off_after_damage'
 SERVERS = 'send_token_unencrypted_to'
 OPEN_ATTEMPTS = 'download_open_quiz_attempts'
 ALL_LESSON_PAGES = 'download_all_lesson_pages'
+COMMAND = 'post_sync_command'
 
 _NAME_OF_A_COPY = re.compile(r'config\.json\.broken[0-9]{0,9}')
 _LONGEST_SERVER = 300
@@ -48,6 +49,15 @@ class SwitchedOff:
     def weaker_checks(self) -> tuple[str, ...]:
         checks = keys_of_permissions(CONFIG, Risk.WEAKER_CHECK)
         return tuple(key for key in self.options if key in checks)
+
+    @property
+    def choices_of_content(self) -> tuple[str, ...]:
+        "The options that stand under What to download"
+        return tuple(key for key in self.options if key not in (*self.weaker_checks, COMMAND))
+
+    @property
+    def has_command(self) -> bool:
+        return COMMAND in self.options
 
     @property
     def has_open_attempts_of_all_courses(self) -> bool:
@@ -253,7 +263,10 @@ def _is_course_id(value: str) -> bool:
 
 
 def _is_on(settings: Mapping[str, Any], key: str) -> bool:
-    return key in CONFIG and CONFIG[key].read_from(settings).value is True
+    if key not in CONFIG:
+        return False
+    value = CONFIG[key].read_from(settings).value
+    return bool(value.strip()) if key == COMMAND and isinstance(value, str) else value is True
 
 
 def _options_of(settings: Mapping[str, Any], course_id: int) -> dict[str, Any]:

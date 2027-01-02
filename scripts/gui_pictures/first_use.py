@@ -27,6 +27,7 @@ from moodle_dl.core.folder_choice import FolderState
 from moodle_dl.core.login import CheckedLogin, OldCookiesError
 from moodle_dl.core.login_ways import LoginWay
 from moodle_dl.core.moved_folder import Move, MoveKind
+from moodle_dl.core.post_sync_command import CommandResult
 from moodle_dl.core.public_courses import (
     ChosenPublicCourse,
     ChosenPublicCourses,
@@ -43,7 +44,14 @@ from moodle_dl.core.site_check import FoundMoodle, SiteCheck, SiteCheckError, Si
 from moodle_dl.core.updates import NewProgram, UpdateError, UpdateProblem
 from moodle_dl.core.web_login import WebAnswerProblem, start_web_login
 from moodle_dl.database import StateRecorder
-from moodle_dl.failures import ExpiredLoginError, LoginFailureKind, MovedMoodleError, UnencryptedMoodleError
+from moodle_dl.failures import (
+    CommandFailureKind,
+    ExpiredLoginError,
+    LoginFailureKind,
+    MovedMoodleError,
+    PostSyncCommandError,
+    UnencryptedMoodleError,
+)
 from moodle_dl.file_lock import FileLock, LeftoverFile
 from moodle_dl.gui import desktop_window, gui_settings
 from moodle_dl.gui import updates as gui_updates
@@ -60,7 +68,7 @@ from moodle_dl.gui.pages.download_page import Phase
 from moodle_dl.gui.pages.login_ways import SavedMoodleStep
 from moodle_dl.gui.theme import DARK, LIGHT, high_contrast_colors, install_theme
 from moodle_dl.gui.updates import Step
-from moodle_dl.gui.widgets import ffmpeg_hint, updates_section
+from moodle_dl.gui.widgets import command_after_download, ffmpeg_hint, updates_section
 from moodle_dl.gui.widgets.info import InfoButton
 from moodle_dl.gui.worker_slot import WorkerSlot
 from moodle_dl.gui.workers import AsyncWorker
@@ -593,8 +601,32 @@ class _FirstUse:
                 self.page._on_notify_done()
                 self.camera.take(self.window, 'downloaded-without-ffmpeg')
             self.page._on_notify_done()
+            self._look_at_the_command_after_a_download()
             self._scan_again(0)
             self.camera.take(self.window, 'no-new-files')
+
+    def _look_at_the_command_after_a_download(self) -> None:
+        page, name = self.page, 'save-history.sh'
+        page._phase = Phase.NOTIFYING
+        page._command.start(name)
+        page._command._show_as_running()
+        self.camera.take(self.window, 'command-running')
+        page._show_waiting_for_the_last_run()
+        self.camera.take(self.window, 'waiting-for-the-command')
+        page._show_list(True)
+        failure = PostSyncCommandError(
+            CommandFailureKind.EXIT_STATUS,
+            name,
+            128,
+            "fatal: unable to auto-detect email address (got 'me@laptop.(none)')",
+        )
+        log_path = '/home/me/Nextcloud/Studium/Wintersemester/Moodle-DL/MoodleDL.log'
+        with unittest.mock.patch.object(command_after_download, 'path_of_log_file', return_value=log_path):
+            page._on_command_ended(CommandResult(name, failure))
+        page._on_notify_done()
+        self.camera.take(self.window, 'command-failed')
+        page.command_message.clear()
+        page._command.reset()
 
     def scan_and_skip_files(self) -> None:
         # Six new ones, two changed, one moved, and the old exam.
@@ -608,6 +640,12 @@ class _FirstUse:
         self._tick(demo_site.OLD_EXAM)
         self.page.skip_bar.always_skip_btn.click()
         self.camera.take(self.window, 'found-files')
+        if self.camera.wants('command-announced'):
+            self.window.config.set_property('post_sync_command', 'save-history.sh')
+            self.page._show_preview()
+            self.camera.take(self.window, 'command-announced')
+            self.window.config.remove_property('post_sync_command')
+            self.page._show_preview()
         self._tick(demo_site.RECORDING)
         self.camera.take(self.window, 'ticked-file')
         self.camera.take(self.window, 'focus-button', focused=self.page.start_btn)
@@ -1108,6 +1146,12 @@ class _FirstUse:
         page.misc_path_input.setText(self.window.config.get_misc_files_path())
         page.save_btn.click()
         self.camera.take(self.window, 'settings-end', lambda: scroll_bar.setValue(scroll_bar.maximum()))
+        for name, entry in (('settings-command', 'save-history.sh'), ('settings-wrong-command', 'sh "')):
+            self.window.config.set_property('post_sync_command', entry)
+            page.command_settings.show_command(self.window.config)
+            self.camera.take(self.window, name, lambda: scroll_bar.setValue(scroll_bar.maximum()))
+        self.window.config.remove_property('post_sync_command')
+        page.command_settings.show_command(self.window.config)
         page.unencrypted_servers_input.setPlainText('files.uni.example\nhttps://moodle.uni.example')
         page.save_btn.click()
         self.camera.take(

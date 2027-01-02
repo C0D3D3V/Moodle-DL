@@ -6,7 +6,7 @@ from dataclasses import replace
 from moodle_dl.config import ConfigHelper
 from moodle_dl.error_text import describe_error
 from moodle_dl.run_options import FLAG_FOR_UNENCRYPTED_SERVERS, flag_of
-from moodle_dl.switched_off import SERVERS, SwitchedOff, name_keys_of
+from moodle_dl.switched_off import COMMAND, SERVERS, SwitchedOff, name_keys_of
 
 
 def tell_once_what_is_off(config: ConfigHelper) -> None:
@@ -37,11 +37,7 @@ def _describe(switched_off: SwitchedOff) -> str:
             ' them off again in the window or in config.json, or for one run with'
             f' `{" ".join(map(flag_of, switched_off.weaker_checks))}`.'
         )
-    contents = replace(
-        switched_off,
-        options=tuple(key for key in switched_off.options if key not in switched_off.weaker_checks),
-        servers=(),
-    )
+    contents = replace(switched_off, options=switched_off.choices_of_content, servers=())
     if contents.names_something:
         # The wizard does not offer the options of every course.
         ways = 'in the window' if contents.courses else 'with `moodle-dl --config`, in the window'
@@ -55,6 +51,11 @@ def _describe(switched_off: SwitchedOff) -> str:
             f' {", ".join(switched_off.servers)}. Without that, files from there are not downloaded. You can allow it'
             f' again in the window or with {SERVERS} in config.json, or for one run with'
             f' `{FLAG_FOR_UNENCRYPTED_SERVERS} SERVER`, once for each server.'
+        )
+    if switched_off.has_command:
+        sentences.append(
+            f'The command after a download ({COMMAND}) does not run any more, because a program can change all your'
+            ' files. You can enter it again in config.json.'
         )
     if switched_off.copy:
         sentences.append(
