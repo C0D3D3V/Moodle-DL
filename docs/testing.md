@@ -178,6 +178,9 @@ def test_something(configured, fake_moodle, workdir):
 Fixtures (`tests/conftest.py`): `fake_moodle`, `workdir` (a fresh `--path`), `configured` (loaded
 `ConfigHelper` and opts), and the helpers `make_opts()` and `write_config()`.
 
+Each test fails if the program asks for or saves a key of `config.json` that `config_schema.py` lacks, also a key of a course or a channel
+(`tests/known_config_keys.py`). A test that needs invented keys clears the fixture `unknown_config_keys` at its end.
+
 ### Adding a scenario from a real site
 
 1. Run `moodle-dl --log-responses` against the site and pick the responses you need. Prefer the local
