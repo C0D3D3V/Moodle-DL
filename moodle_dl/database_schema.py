@@ -4,8 +4,9 @@ import logging
 import sqlite3
 from functools import cache
 
+from moodle_dl.database_copy import copy_before_change
 from moodle_dl.sqlite_transaction import error_code, transaction
-from moodle_dl.version import ISSUES_URL
+from moodle_dl.version import ISSUES_URL, __version__
 
 _INDEXES = {'idx_module_id': 'module_id', 'idx_course_id': 'course_id'}
 
@@ -36,8 +37,9 @@ class UnsuitableDatabaseError(sqlite3.DatabaseError):
 def bring_up_to_date(db_file: str) -> None:
     """
     Creates the database if there is none. Writes nothing if all is there, so it also works in a read only folder and
-    beside a program that writes.
-    @raise RuntimeError: The database stays as it was. Its cause is the sqlite3.Error.
+    beside a program that writes. If there are entries, a copy of the database is saved before.
+    @raise RuntimeError: The database stays as it was, except perhaps after an I/O error in the commit.
+        Its cause is the sqlite3.Error, or the OSError of the copy.
     """
     task = 'open the database'
     try:
@@ -51,13 +53,49 @@ def bring_up_to_date(db_file: str) -> None:
             # Another program can have done the work in the meantime.
             _refuse_if_too_new(cursor)
             if not _is_complete(cursor):
-                _complete(cursor)
+                if _has_entries(cursor):
+                    _complete_after_copy(cursor, db_file, task)
+                else:
+                    _complete(cursor)
     except UnsuitableDatabaseError as error:
         raise RuntimeError(f'Could not {task}: {error} Nothing was changed.') from error
     except sqlite3.Error as error:
         is_in_use = error_code(error) in (sqlite3.SQLITE_BUSY, sqlite3.SQLITE_LOCKED)
         reason = ', because another program is using it' if is_in_use else ''
         raise RuntimeError(f'Could not {task}{reason}: {error}') from error
+
+
+def _complete_after_copy(cursor: sqlite3.Cursor, db_file: str, task: str) -> None:
+    _refuse_if_unsuitable(cursor)
+    logging.info('The database gets a new structure. Before that, a copy of it is saved.')
+    is_copied = False
+    try:
+        with copy_before_change(cursor.connection, db_file, f'before_update_to_{__version__}'):
+            is_copied = True
+            _complete(cursor)
+    except (OSError, sqlite3.Error) as error:
+        if is_copied:
+            raise
+        raise RuntimeError(
+            f'Could not {task}, because no copy of it can be made before: {error}. Nothing was changed.'
+            ' Usually the disk is full, or Moodle-DL may not write into the folder of the database.'
+        ) from error
+    logging.info('The database has its new structure.')
+
+
+def _refuse_if_unsuitable(cursor: sqlite3.Cursor) -> None:
+    "Only reads. With a table old_files, or without files, _complete() has to write before it can tell."
+    if _load_columns(cursor, 'files') and not _load_columns(cursor, 'old_files'):
+        _find_version_of_files(cursor)
+
+
+def _has_entries(cursor: sqlite3.Cursor) -> bool:
+    "In any table, also one that is created on first use"
+    # A virtual table has no page of its own. Without the program that made it, it can not be read.
+    cursor.execute(
+        "SELECT name FROM sqlite_master WHERE type = 'table' AND rootpage > 0 AND name NOT LIKE 'sqlite!_%' ESCAPE '!';"
+    )
+    return any(_has_rows(cursor, '"{}"'.format(name.replace('"', '""'))) for (name,) in cursor.fetchall())
 
 
 def _refuse_if_too_new(cursor: sqlite3.Cursor) -> None:
