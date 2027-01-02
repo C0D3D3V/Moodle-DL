@@ -42,26 +42,30 @@ def site(fake_moodle, attempts):
         101, 'Algebra', [section(11, 'Week 1', [{'id': 502, 'name': 'Vectors', 'modname': 'lesson'}])]
     )
     set_settings(fake_moodle, feedback=True, review=False)
-    fake_moodle.ws['mod_lesson_get_lesson_access_information'] = {'attemptscount': 1}
-    fake_moodle.ws['mod_lesson_get_content_pages_viewed'] = {'pages': []}
-    fake_moodle.ws[ANSWERS] = lambda form: attempts[int(form['attempt'])]['questions']
-    fake_moodle.ws[USER_ATTEMPT] = lambda form: attempts[int(form['lessonattempt'])]['attempt']
+    answer_about_attempts(fake_moodle, attempts)
+    return fake_moodle
+
+
+def answer_about_attempts(site, attempts):
+    site.ws['mod_lesson_get_lesson_access_information'] = {'attemptscount': 1}
+    site.ws['mod_lesson_get_content_pages_viewed'] = {'pages': []}
+    site.ws[ANSWERS] = lambda form: attempts[int(form['attempt'])]['questions']
+    site.ws[USER_ATTEMPT] = lambda form: attempts[int(form['lessonattempt'])]['attempt']
     contents = {page['page']['id']: page['contents'] for page in attempts[0]['attempt']['answerpages']}
 
     def page_data(form):
         page_id = int(form['pageid'])
         address = re.search(r'src="([^"]*)"', contents[page_id])[1]
         path = f'/webservice/pluginfile.php/{address.partition("pluginfile.php/")[2]}'
-        size = len(fake_moodle.files[path].content)
+        size = len(site.files[path].content)
         file = {'filename': address.rpartition('/')[2], 'filepath': '/', 'filesize': size, 'timemodified': 5}
         return {
             'page': {'id': page_id, 'timecreated': 5},
             'contentfiles': [{**file, 'fileurl': address.replace('/pluginfile.php', '/webservice/pluginfile.php')}],
-            'pagecontent': f'<form action="{fake_moodle.base_url}mod/lesson/continue.php">{contents[page_id]}</form>',
+            'pagecontent': f'<form action="{site.base_url}mod/lesson/continue.php">{contents[page_id]}</form>',
         }
 
-    fake_moodle.ws['mod_lesson_get_page_data'] = page_data
-    return fake_moodle
+    site.ws['mod_lesson_get_page_data'] = page_data
 
 
 def set_settings(site, **settings):

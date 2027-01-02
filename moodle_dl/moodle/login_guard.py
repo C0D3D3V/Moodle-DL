@@ -40,6 +40,13 @@ class LoginNeededError(Exception):
     "The saved login does not help any more. Files, settings and the saved login stay."
 
 
+class LoggedOutError(LoginNeededError, ValueError):
+    "config.json has an address but no token, for example because another program has logged out."
+
+    def __init__(self) -> None:
+        super().__init__('Nobody is logged in. Log in with `moodle-dl --new-token`.')
+
+
 class RefusedRedirectError(LoginNeededError):
     "Raised before anything is sent there. Its text has no path and no query, because both can hold a token."
 

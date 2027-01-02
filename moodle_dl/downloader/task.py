@@ -55,6 +55,7 @@ from moodle_dl.moodle.page_guard import MoodlePageGuard, MoodlePageRefusedError,
 from moodle_dl.moodle.pluginfile import EMBEDDED_FILE_TYPE
 from moodle_dl.moodle.unfinished_html import end_unfinished_markup
 from moodle_dl.moodle.view_logging import RETRY_ADVICE
+from moodle_dl.names_of_activities import has_own_folder
 from moodle_dl.types import (
     Course,
     DlEvent,
@@ -187,6 +188,8 @@ class Task:
         ).startswith('data:')
 
     def _name_from_moodle(self) -> str:
+        if self.file.content_type == 'description':
+            return self.filename + '.md'
         return self.filename + ('.html' if self.file.content_type == 'html' else '')
 
     @property
@@ -218,12 +221,7 @@ class Task:
         if not course.create_directory_structure:
             return course.naming.flat_path_of_file(storage_path, course_name, file.content_filepath)
 
-        # TODO: Get mod names automated; all mods should be in a sub-folder
-        # If the file is located in a folder or in an assignment,
-        # it should be saved in a sub-folder (with the name of the module).
-        if file.module_modname.endswith(
-            ('assign', 'book', 'data', 'folder', 'forum', 'imscp', 'lesson', 'page', 'quiz', 'workshop')
-        ):
+        if has_own_folder(file):
             return course.naming.path_of_file_in_module(
                 storage_path, course_name, file.section_path, file.module_name, file.content_filepath
             )
@@ -246,10 +244,18 @@ class Task:
         Rename target_path if necessary to a unused filename and touch the target_path
         @return: Path to the touched target file
         """
-        target_path = PT.get_unused_file_path(target_path)
+        target_path = self._find_unused_path(target_path)
         PT.touch_file(target_path)
         self._created_files.add(target_path)
         return target_path
+
+    def _find_unused_path(self, wanted_path: str) -> str:
+        old_file = self.file.old_file
+        if old_file is None or not self.file.gets_another_place:
+            return PT.get_unused_file_path(wanted_path)
+        return PT.get_unused_file_path(
+            wanted_path, lambda path: self._stored_paths.is_path_of_other_file(path, old_file)
+        )
 
     def _remove_created_file(self, path: str):
         "Remove a file this task created. Afterwards another task can use the path, so it is no longer ours."
@@ -346,7 +352,11 @@ class Task:
 
         logging.debug('[%d] Renaming old file', self.task_id)
 
-        new_path = PT.get_unused_path_of_old_version(old_path)
+        new_path = PT.get_unused_path_of_old_version(
+            str(Path(self.destination) / self._name_after_move(old_path))
+            if self.file.has_renamed_activity
+            else old_path
+        )
 
         try:
             self._rename_old_version(new_path)
@@ -780,7 +790,8 @@ class Task:
             return
 
         logging.debug('[%d] Moving old file %r to %r', self.task_id, old_path, wanted_path)
-        new_path = PT.get_unused_file_path(wanted_path)
+        new_path = self._find_unused_path(wanted_path)
+        self.callback(DlEvent.WILL_MOVE_OLD_FILE, self, new_path=new_path)
         try:
             os.replace(old_path, new_path)
         except OSError as err:
@@ -1130,6 +1141,13 @@ class Task:
     async def real_run(self) -> None:
         try:
             logging.debug('[%d] Starting Task: %s', self.task_id, self)
+            if self._previous.has_to_wait:
+                raise FileNotFoundError(
+                    f'{self.file.old_file.saved_to} can not be found now, so the file waits. Is its drive connected?'
+                    ' If you have deleted your files, get them back with "Download again" under "Missing files" or'
+                    ' with --manage-database.'
+                )
+
             PT.make_dirs(self.destination)
 
             if self.is_local_move:
@@ -1270,6 +1288,8 @@ class Task:
         self.file.time_stamp = int(time.time())
         self.status.state = TaskState.FINISHED
         self.callback(DlEvent.FINISHED, self)
+        if self.moved_file is not None:
+            self._stored_paths.note_stored_move(self.file.old_file)
 
     def report_failure(self):
         self.status.state = TaskState.FAILED

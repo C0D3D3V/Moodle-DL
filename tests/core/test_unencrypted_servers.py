@@ -7,7 +7,8 @@ from types import SimpleNamespace
 import pytest
 from requests.exceptions import InvalidURL
 
-from moodle_dl.config import ConfigHelper, view_logging_option
+from moodle_dl.config import ConfigHelper
+from moodle_dl.config_schema import view_logging_option
 from moodle_dl.core.run_control import RunControl
 from moodle_dl.core.sync import sync as run_sync
 from moodle_dl.core.unencrypted_servers import NoServerError, read_unencrypted_server

@@ -1,12 +1,20 @@
+from PySide6.QtCore import QCoreApplication
+
 _MOST_NAMES_IN_A_TEXT = 4
 
 
-def take_first_names(names: list[str]) -> tuple[list[str], int]:
+def join_first_names(names: list[str], follows_a_preposition: bool = False) -> str:
     """
-    For a text whose buttons have to stay on the screen.
-    @return: The names that the text says, and how many more there are, never only one
+    For a text whose buttons have to stay on the screen. A strange Moodle can list hundreds of names.
+    @param follows_a_preposition: As in "files from {names}". Some languages need another form of "more" there.
     """
     if len(names) <= _MOST_NAMES_IN_A_TEXT:
-        return names, 0
+        return ', '.join(names)
+    # So it never says "and 1 more".
     first_names = names[: _MOST_NAMES_IN_A_TEXT - 1]
-    return first_names, len(names) - len(first_names)
+    more = len(names) - len(first_names)
+    if follows_a_preposition:
+        text = QCoreApplication.translate('LongLists', '{names_after_a_preposition} and {n} more')
+        return text.format(names_after_a_preposition=', '.join(first_names), n=more)
+    text = QCoreApplication.translate('LongLists', '{names} and {n} more')
+    return text.format(names=', '.join(first_names), n=more)

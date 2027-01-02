@@ -7,7 +7,7 @@ from typing import NoReturn, TextIO
 
 from moodle_dl.cli.prompts import Cutie
 from moodle_dl.config import ConfigHelper
-from moodle_dl.core.errors import LoginNeededError, RefusedRedirectError, RequestRejectedError
+from moodle_dl.core.errors import LoggedOutError, LoginNeededError, RefusedRedirectError, RequestRejectedError
 from moodle_dl.core.login import (
     CheckedLogin,
     OldCookiesError,
@@ -120,6 +120,8 @@ class MoodleWizard:
             return False
         if isinstance(reason, RefusedRedirectError):
             Log.warning(f'{reason.explanation} Your files and settings stay.')
+        elif isinstance(reason, LoggedOutError):
+            Log.warning('Nobody is logged in any more. Your files and settings stay.')
         else:
             Log.warning('Your login has expired. That is normal after some weeks. Your files and settings stay.')
         question = f'Log in again now? This question waits {_MINUTES_TO_ANSWER} minutes.'

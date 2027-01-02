@@ -1,4 +1,5 @@
 import asyncio
+import functools
 import logging
 import re
 from collections.abc import AsyncIterator, Collection, Iterable, Iterator
@@ -36,6 +37,7 @@ from moodle_dl.moodle.error_answers import NO_ACCESS_TO_THE_COURSE, REFUSED_ACCE
 from moodle_dl.moodle.former_addresses import FormerAddresses
 from moodle_dl.moodle.mods import (
     ALL_MODS,
+    belongs_to_a_switched_off_option,
     fetch_mods_files,
     get_all_mods,
     get_mod_plurals,
@@ -61,7 +63,16 @@ from moodle_dl.moodle.view_logging import (
     remove_files_that_would_log_a_view,
 )
 from moodle_dl.moved_database import load_former_addresses
-from moodle_dl.types import SECTION_ID_OFF_COURSE_PAGE, Course, MoodleDlOpts, MoodleURL, is_off_course_page_excluded
+from moodle_dl.names_of_activities import follow_new_name
+from moodle_dl.types import (
+    SECTION_ID_OFF_COURSE_PAGE,
+    Course,
+    File,
+    MoodleDlOpts,
+    MoodleURL,
+    UnreadPart,
+    is_off_course_page_excluded,
+)
 from moodle_dl.utils import determine_ext
 
 # A label can have letters of any script, but no space and no ASCII sign except hyphen and underscore.
@@ -414,6 +425,7 @@ class MoodleService:
         database.restore_reappeared_activities(
             {file.module_id for course in courses for file in course.files if file.view_logging_mod is not None}
         )
+        self._keep_files_of_renamed_activities(courses)
         changes = database.changes_of_new_version(courses)
         if not self.opts.without_downloading_files:
             changes = add_files_with_saved_error(changes, courses, database, moodle_url)
@@ -441,6 +453,17 @@ class MoodleService:
 
         self._name_left_out_courses(database)
         return _in_the_order_of_moodle(changes, courses)
+
+    def _keep_files_of_renamed_activities(self, courses: list[Course]) -> None:
+        "What an option has switched off is not listed. It moves too, so that the files of an activity stay together."
+        for course in courses:
+            is_left_behind = functools.partial(self._is_switched_off_and_renamed, course)
+            course.unread_parts.append(UnreadPart(module_modname='', module_id=None, contains=is_left_behind))
+
+    def _is_switched_off_and_renamed(self, course: Course, entry: File) -> bool:
+        return follow_new_name(course, entry) is not None and belongs_to_a_switched_off_option(
+            self.config, course.id, entry
+        )
 
     def add_options_to_courses(self, courses: list[Course]):
         "Updates the courses with their options"
@@ -516,10 +539,17 @@ class MoodleService:
 
             course_files = []
             for file in course.files:
+                if not MoodleService.should_download_section(file.section_id, course.excluded_sections):
+                    continue
+                if file.is_move_to_new_name:
+                    # Nothing is downloaded, and no option splits the folder of an activity.
+                    course_files.append(file)
+                    continue
+
                 # Filter files based on module options
                 modules_conditions_met = True
                 for mod in ALL_MODS:
-                    if not mod.download_condition(config, file):
+                    if not (file.is_saved_again or mod.download_condition(config, file)):
                         modules_conditions_met = False
                         break
 
@@ -539,8 +569,6 @@ class MoodleService:
                     )
                     # Exclude files whose file extension is blacklisted
                     and (determine_ext(file.content_filename).lower() not in exclude_file_extensions)
-                    # Exclude files that are in excluded sections
-                    and (MoodleService.should_download_section(file.section_id, course.excluded_sections))
                     # Exclude files that are bigger than max_file_size
                     and (max_file_size == 0 or file.content_filesize < max_file_size)
                 ):
@@ -552,6 +580,9 @@ class MoodleService:
             course_files = []
             for file in course.files:
                 if not file.content_type == 'description-url':
+                    course_files.append(file)
+
+                elif file.is_move_to_new_name:
                     course_files.append(file)
 
                 elif download_links_in_descriptions:

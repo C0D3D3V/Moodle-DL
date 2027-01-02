@@ -20,7 +20,8 @@
   Moodle-DL again.
 - A login expires after some weeks. A run without a terminal never asks for a new one: it ends with the exit code 1 and "Your login has expired", also in the
   middle of a download. Run `moodle-dl --new-token` once in a terminal, and the next run finds the files that are missing. If a
-  notification has [`send_error_msg`](configuration.md), you hear about it.
+  notification has [`send_error_msg`](configuration.md), you hear about it. After a log out, a run ends in the same way with "Nobody is logged in".
+  The notification comes after every such run, until somebody logs in again or you stop the periodic runs.
 - If your Moodle has moved, a run ends in the same way with "Your Moodle is now probably at ..." or "Your Moodle is redirecting to ... at the moment". Moodle-DL never sends your login to a new address by itself.
   Run `moodle-dl --new-token` once in a terminal, confirm the address, and say that your Moodle has moved. A script that logs in by itself adds `--moodle-moved-from` with
   the old address, and can keep it for the next runs, see [Your Moodle has a new address](login.md#your-moodle-has-a-new-address).
