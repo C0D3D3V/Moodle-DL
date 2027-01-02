@@ -3,7 +3,7 @@ from collections.abc import Sequence
 from PySide6.QtCore import Signal
 
 from moodle_dl.gui.widgets.forms import button
-from moodle_dl.gui.widgets.long_lists import take_first_names
+from moodle_dl.gui.widgets.long_lists import join_first_names
 from moodle_dl.gui.widgets.message import Message
 from moodle_dl.left_out_courses import LeftOutCourse, Reason
 
@@ -158,6 +158,4 @@ class LeftOutCoursesMessage(Message):
             else self._name_of(course)
             for course in courses
         ]
-        named, more = take_first_names(names)
-        text = ', '.join(named)
-        return self.tr('{names} and {n} more').format(names=text, n=more) if more else text
+        return join_first_names(names)

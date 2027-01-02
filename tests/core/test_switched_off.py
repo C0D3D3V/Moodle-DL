@@ -1,5 +1,6 @@
 """After a damaged config.json was replaced, a note in the new one says what is off, until the user hides it."""
 
+import contextlib
 import json
 import logging
 import os
@@ -130,12 +131,39 @@ def test_a_damaged_file_is_replaced_only_after_the_user_has_heard_of_it(open_pro
     path.write_bytes(DAMAGED)
 
     for _ in range(2):
-        # For example remember_system_language(), which only logs it
         with pytest.raises(DamagedConfigError):
             config.set_property('language', 'de')
 
     assert path.read_bytes() == DAMAGED
     assert not path.with_name('config.json.broken').exists()
+
+
+NO_SAVES_OF_THE_USER = {
+    'hide the message': ConfigHelper.forget_switched_off,
+    'a run has told it': ConfigHelper.note_that_a_run_told_what_is_off,
+    'language of the system': lambda config: config.remember_system_language('fr'),
+}
+
+
+@pytest.mark.parametrize('save', NO_SAVES_OF_THE_USER.values(), ids=NO_SAVES_OF_THE_USER)
+def test_only_what_the_user_means_as_a_save_replaces_a_damaged_file(open_program, path, save):
+    config = open_program()
+    path.write_bytes(DAMAGED)
+    save_twice(config)
+    damaged_again = DAMAGED + b' '
+    path.write_bytes(damaged_again)
+    with pytest.raises(DamagedConfigError) as error:
+        config.set_property('language', 'en')
+    error.value.is_known_to_the_user = True
+
+    with contextlib.suppress(DamagedConfigError):
+        save(config)
+
+    assert path.read_bytes() == damaged_again
+    assert not path.with_name('config.json.broken2').exists()
+    # The yes of the user still counts for his own save.
+    config.set_property('language', 'en')
+    assert saved_in(path)['language'] == 'en'
 
 
 def test_a_file_that_was_damaged_in_another_way_since_then_is_told_first(open_program, path):
@@ -307,8 +335,46 @@ def test_a_broken_note_breaks_nothing(open_program, path, note):
     config = open_program()
     config.set_property('language', 'de')
 
-    assert config.get_switched_off() == (SwitchedOff() if isinstance(note, dict) else None)
+    assert config.get_switched_off() == (SwitchedOff() if note and isinstance(note, dict) else None)
     assert open_program().get_property('language') == 'de'
+
+
+def test_what_a_newer_version_has_noted_stays(open_program, path):
+    edit(path, download_submissions=False, **{KEY_OF_THE_NOTE: {'options': ['download_submissions', 'new'], 'more': 1}})
+    config = open_program()
+
+    config.set_property('download_submissions', True)
+    config.note_that_a_run_told_what_is_off()
+    path.write_bytes(DAMAGED)
+    save_twice(config)
+
+    note = saved_in(path)[KEY_OF_THE_NOTE]
+    assert note['options'] == [*LOST.options, 'new']
+    assert note['more'] == 1
+
+
+def test_a_course_without_a_possible_number_is_not_noted(open_program, path):
+    options = {'download_open_quiz_attempts': True}
+    edit(path, options_of_courses={'0': options, '1': options, '9' * 30: options})
+    config = open_program()
+    path.write_bytes(DAMAGED)
+
+    save_twice(config)
+
+    assert saved_in(path)[KEY_OF_THE_NOTE]['courses'] == [1]
+
+
+def test_the_log_names_the_same_as_the_note(open_program, path, caplog):
+    config = open_program()
+    path.write_bytes(DAMAGED)
+
+    save_twice(config)
+
+    assert (
+        'These settings are off now, because config.json was damaged: download_submissions;'
+        ' download_kalvidres_and_log_view; skip_cert_verify; download_open_quiz_attempts of the course 1;'
+        ' send_token_unencrypted_to for files.example, media.example:8080'
+    ) in warnings_of(caplog).split('\n')
 
 
 def warnings_of(caplog) -> str:
@@ -331,6 +397,33 @@ def test_a_run_without_a_window_says_it_once_and_the_window_still_has_it(open_pr
     assert 'use_all_ciphers' not in first
     assert warnings_of(caplog) == ''
     assert open_program().get_switched_off().options == LOST.options
+
+
+@pytest.mark.parametrize(
+    ('note', 'advice', 'wrong_advice'),
+    [
+        (
+            {'options': ['skip_cert_verify', 'use_all_ciphers']},
+            '`--skip-cert-verify --use-all-ciphers`',
+            ('--config', 'downloaded', '--send-token'),
+        ),
+        (
+            {'servers': ['files.example']},
+            '`--send-token-unencrypted-to SERVER`',
+            ('--config', 'checked strictly', '--skip-cert-verify'),
+        ),
+        ({'options': ['download_lessons']}, '`moodle-dl --config`', ('--skip-cert-verify', '--send-token')),
+        ({'courses': [1]}, '`moodle-dl --config`', ('--skip-cert-verify', '--send-token')),
+    ],
+)
+def test_a_run_only_advises_what_helps(workdir, open_program, path, caplog, note, advice, wrong_advice):
+    path.write_text(json.dumps({KEY_OF_THE_NOTE: note}), encoding='utf-8')
+
+    tell_once_what_is_off(open_program())
+
+    said = warnings_of(caplog)
+    assert advice in said
+    assert not [text for text in wrong_advice if text in said]
 
 
 def test_a_quiet_run_leaves_it_to_the_next_one(open_program, path, caplog):

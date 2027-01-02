@@ -9,9 +9,8 @@ from moodle_dl.config import ConfigHelper, view_logging_option
 from moodle_dl.error_text import describe_error
 from moodle_dl.gui.accessibility import announce
 from moodle_dl.gui.widgets.forms import button
-from moodle_dl.gui.widgets.long_lists import take_first_names
+from moodle_dl.gui.widgets.long_lists import join_first_names
 from moodle_dl.gui.widgets.message import Message
-from moodle_dl.gui.widgets.unencrypted_message import name_servers
 from moodle_dl.switched_off import ALL_LESSON_PAGES, SwitchedOff
 
 
@@ -68,14 +67,16 @@ class SwitchedOffMessage(Message):
         elif switched_off.courses:
             lines.append(
                 self.tr('Not saved any more, because Moodle could hand it in: open quiz attempts in {courses}.').format(
-                    courses=_join([name_of_course(course_id) for course_id in switched_off.courses])
+                    courses=join_first_names(
+                        [name_of_course(course_id) for course_id in switched_off.courses], follows_a_preposition=True
+                    )
                 )
             )
         if switched_off.servers:
             lines.append(
                 self.tr(
                     'Not downloaded any more, because others could read the key to your account: files from {servers}.'
-                ).format(servers=name_servers(list(switched_off.servers)))
+                ).format(servers=join_first_names(list(switched_off.servers), follows_a_preposition=True))
             )
         if switched_off.weaker_checks:
             lines.append(
@@ -135,10 +136,10 @@ class SwitchedOffNotice(QObject):
             switched_off = None
         if switched_off != self._shown:
             self._shown = switched_off
-            for message in (*self._messages.values(), self._message_before_the_login):
-                if switched_off is None:
+            if switched_off is None:
+                for message in (*self._messages.values(), self._message_before_the_login):
                     message.clear()
-            if switched_off is not None:
+            else:
                 for message in self._messages.values():
                     message.show_what_is_off(switched_off, self._name_of_course, is_announced=False)
                 self._message_before_the_login.show_text(
@@ -248,11 +249,3 @@ def _names_of_checks(keys: Sequence[str]) -> list[str]:
         'use_all_ciphers': QCoreApplication.translate('SettingsPage', 'Allow all encryption methods'),
     }
     return [f'"{names[key]}"' for key in keys]
-
-
-def _join(names: list[str]) -> str:
-    first_names, more = take_first_names(names)
-    text = ', '.join(first_names)
-    if not more:
-        return text
-    return QCoreApplication.translate('LeftOutCoursesMessage', '{names} and {n} more').format(names=text, n=more)

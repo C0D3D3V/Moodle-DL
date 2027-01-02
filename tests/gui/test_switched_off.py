@@ -231,6 +231,24 @@ def test_a_note_that_can_not_be_removed_is_hidden_for_this_session(start, path):
     assert KEY_OF_THE_NOTE in saved_in(path)
 
 
+def test_hiding_it_replaces_no_damaged_file_also_after_a_page_has_named_it(window_with_courses, path):
+    window_with_courses.config.set_property('download_submissions', True)
+    page = window_with_courses.download_page
+    path.write_bytes(DAMAGED)
+    page._always_skip_entries({0})
+    page._always_skip_entries({0})
+    let_qt_finish()
+    path.write_bytes(DAMAGED + b' ')
+    page._always_skip_entries({1})
+
+    page.switched_off_message.hide_btn.click()
+    let_qt_finish()
+
+    assert path.read_bytes() == DAMAGED + b' '
+    assert page.switched_off_message.isHidden()
+    assert page.skip_message.isVisible()
+
+
 def test_an_option_that_is_on_again_is_not_named_any_more(start):
     main_window = start(NOTE)
     main_window.act_config.trigger()

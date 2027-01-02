@@ -53,7 +53,8 @@ repair it and rename it back, or delete it. If Moodle-DL knew your settings from
 servers without encryption, the options for insecure connections, submissions, lessons and all other downloads that teachers can see, and open quiz attempts.
 
 After that, the window names on each page what was on and is off now, also for single courses, until you press **Do not show again**. An option that you switch on again is
-not named any more. The next run on the command line or of cron says it once too, as a warning. Moodle-DL remembers all this in `switched_off_after_damage` in `config.json`.
+not named any more. The next run on the command line or of cron says it once too, as a warning. A run with
+`--quiet` says nothing about it and leaves it to the next one without. Moodle-DL remembers all this in `switched_off_after_damage` in `config.json`.
 This note is no permission: whoever changes it switches nothing on.
 
 It makes the same copy before it replaces a damaged part of a readable file, for example a list where `paused_notifications`,

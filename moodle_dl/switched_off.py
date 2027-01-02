@@ -91,15 +91,19 @@ def without_permissions(settings: Mapping[str, Any]) -> dict[str, Any]:
 
 
 def read_note(settings: Mapping[str, Any]) -> SwitchedOff | None:
-    "@return: Only what is still off. None without a note. What can not be read in it is left out"
+    """
+    Somebody who switches an option on and off again by hand finds it here again, because only a save of Moodle-DL takes
+    it out of the note.
+    @return: Only what is still off. None without a note. What can not be read in it is left out
+    """
     note = settings.get(KEY_OF_THE_NOTE)
-    if not isinstance(note, dict):
+    if not isinstance(note, dict) or not note:
         return None
     options, courses = _list_in(note, 'options'), _list_in(note, 'courses')
     copy = note.get('copy')
     noted = SwitchedOff(
         options=tuple(key for key in _OPTIONS if key in options),
-        courses=tuple(dict.fromkeys(id_ for id_ in courses if type(id_) is int and id_ > 0)),
+        courses=tuple(dict.fromkeys(id_ for id_ in courses if type(id_) is int and _is_course_id(str(id_)))),
         servers=tuple(dict.fromkeys(_read_servers(_list_in(note, 'servers')))),
         copy=copy if isinstance(copy, str) and _NAME_OF_A_COPY.fullmatch(copy) else '',
         is_told_by_a_run=note.get('is_told_by_a_run') is True,
@@ -134,16 +138,31 @@ def are_settings_different(some: Mapping[str, Any], others: Mapping[str, Any]) -
     return _without_note(some) != _without_note(others)
 
 
-def note_from(switched_off: SwitchedOff) -> dict[str, Any]:
-    return {name: list(value) if isinstance(value, tuple) else value for name, value in asdict(switched_off).items()}
+def note_that_a_run_told(settings: Mapping[str, Any]) -> dict[str, Any]:
+    "@return: The new note"
+    return note_from(
+        replace(read_note(settings) or SwitchedOff(), is_told_by_a_run=True), settings.get(KEY_OF_THE_NOTE)
+    )
 
 
-def told_by_a_run(switched_off: SwitchedOff) -> SwitchedOff:
-    return replace(switched_off, is_told_by_a_run=True)
+def name_keys_of(switched_off: SwitchedOff) -> list[str]:
+    "For the log and the command line, with the keys of config.json"
+    names = [*switched_off.options, *(f'{OPEN_ATTEMPTS} of the course {id_}' for id_ in switched_off.courses)]
+    if switched_off.servers:
+        names.append(f'{SERVERS} for {", ".join(switched_off.servers)}')
+    return names
+
+
+def note_from(switched_off: SwitchedOff, old_note: Any = None) -> dict[str, Any]:
+    "@param old_note: What a newer version has written into it stays."
+    old_note = old_note if isinstance(old_note, dict) else {}
+    note = {name: list(value) if isinstance(value, tuple) else value for name, value in asdict(switched_off).items()}
+    note['options'] += [key for key in _list_in(old_note, 'options') if isinstance(key, str) and key not in _OPTIONS]
+    return {**old_note, **note}
 
 
 def _with_note(settings: Mapping[str, Any], switched_off: SwitchedOff) -> dict[str, Any]:
-    return {**settings, KEY_OF_THE_NOTE: note_from(switched_off)}
+    return {**settings, KEY_OF_THE_NOTE: note_from(switched_off, settings.get(KEY_OF_THE_NOTE))}
 
 
 def _without_note(settings: Mapping[str, Any]) -> dict[str, Any]:
@@ -179,14 +198,15 @@ def _find_what_had_an_effect(settings: Mapping[str, Any]) -> SwitchedOff:
         courses=tuple(
             int(course_id)
             for course_id, its_options in (courses.items() if isinstance(courses, dict) else ())
-            if course_id.isdecimal()
-            and len(course_id) <= _LONGEST_ID
-            and isinstance(its_options, dict)
-            and its_options.get(OPEN_ATTEMPTS) is True
+            if _is_course_id(course_id) and isinstance(its_options, dict) and its_options.get(OPEN_ATTEMPTS) is True
         ),
         # One unreadable entry makes the whole list count for nothing.
         servers=tuple(dict.fromkeys(servers)) if len(servers) == len(saved_servers) else (),
     )
+
+
+def _is_course_id(value: str) -> bool:
+    return value.isdecimal() and len(value) <= _LONGEST_ID and int(value) > 0
 
 
 def _is_on(settings: Mapping[str, Any], key: str) -> bool:

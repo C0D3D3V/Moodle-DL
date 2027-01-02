@@ -1782,10 +1782,6 @@
         <source>{name} (public)</source>
         <translation>{name} (öffentlich)</translation>
     </message>
-    <message>
-        <source>{names} and {n} more</source>
-        <translation>{names} und {n} weitere</translation>
-    </message>
 </context>
 <context>
     <name>LengthPanel</name>
@@ -1958,6 +1954,17 @@
     <message>
         <source>If it stays like that, log in again and check the address.</source>
         <translation>Wenn das so bleibt, melde dich neu an und prüfe die Adresse.</translation>
+    </message>
+</context>
+<context>
+    <name>LongLists</name>
+    <message>
+        <source>{names_after_a_preposition} and {n} more</source>
+        <translation>{names_after_a_preposition} und {n} weiteren</translation>
+    </message>
+    <message>
+        <source>{names} and {n} more</source>
+        <translation>{names} und {n} weitere</translation>
     </message>
 </context>
 <context>
@@ -3276,10 +3283,6 @@
 </context>
 <context>
     <name>UnencryptedMessage</name>
-    <message>
-        <source>{servers} and {n} more</source>
-        <translation>{servers} und {n} weiteren</translation>
-    </message>
     <message>
         <source>Copy a text for the support</source>
         <translation>Text für den Support kopieren</translation>

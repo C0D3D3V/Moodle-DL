@@ -12,6 +12,7 @@ from moodle_dl import config_file  # noqa: E402
 from moodle_dl.config_file import ConfigFile  # noqa: E402
 from moodle_dl.file_lock import FileLock  # noqa: E402
 from moodle_dl.gui.pages.download_page import Phase  # noqa: E402
+from moodle_dl.run_options import use_saved_run_options  # noqa: E402
 from tests.config_on_disk import saved_in  # noqa: E402
 from tests.gui.helpers import WAIT_MS, let_qt_finish, shot  # noqa: E402
 from tests.gui.layout_checks import is_in_sight  # noqa: E402
@@ -36,7 +37,6 @@ lock.release()
 @pytest.fixture
 def path(workdir, monkeypatch):
     monkeypatch.setattr(config_file, '_SECONDS_BETWEEN_READS', 0)
-    monkeypatch.setattr(config_file, '_LONGEST_WAIT_SECONDS', 0.05)
     return workdir / 'config.json'
 
 
@@ -62,10 +62,12 @@ def damaged(path, _monkeypatch):
 
 
 @contextlib.contextmanager
-def held(path, _monkeypatch):
+def held(path, monkeypatch):
     lock = FileLock(path.with_name('config.json.lock'))
     assert lock.try_acquire()
-    yield IN_USE_TEXT
+    with monkeypatch.context() as patch:
+        patch.setattr(config_file, '_LONGEST_WAIT_SECONDS', 0.05)
+        yield IN_USE_TEXT
     lock.release()
 
 
@@ -161,6 +163,23 @@ def test_the_second_try_keeps_a_copy_and_saves(page, path):
     assert saved_in(path).items() >= saved.items()
     assert page.skip_message.isHidden()
     assert page._preview_model.always_skipped_rows() == {0}
+
+
+def test_after_the_second_try_the_running_window_checks_connections_strictly_again(page, path):
+    opts = page.opts
+    opts.command_line_options = {'use_all_ciphers': True}
+    page.config.set_property('skip_cert_verify', True)
+    page.config.set_property('allow_insecure_ssl', True)
+    use_saved_run_options(opts, page.config)
+    assert opts.skip_cert_verify and opts.allow_insecure_ssl
+    path.write_bytes(DAMAGED)
+    page._always_skip_entries({0})
+
+    page._always_skip_entries({0})
+
+    assert not opts.skip_cert_verify
+    assert not opts.allow_insecure_ssl
+    assert opts.use_all_ciphers
 
 
 def fail_to_skip(page, path) -> None:

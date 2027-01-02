@@ -1,19 +1,10 @@
-from PySide6.QtCore import QCoreApplication, Signal
+from PySide6.QtCore import Signal
 
 from moodle_dl.gui.accessibility import announce
 from moodle_dl.gui.pages.text_for_support import copy_text_about_files_without_encryption
 from moodle_dl.gui.widgets.forms import button
-from moodle_dl.gui.widgets.long_lists import take_first_names
+from moodle_dl.gui.widgets.long_lists import join_first_names
 from moodle_dl.gui.widgets.message import Message
-
-
-def name_servers(servers: list[str]) -> str:
-    "A strange Moodle can list hundreds. Then only the first ones."
-    named, more = take_first_names(servers)
-    text = ', '.join(named)
-    if not more:
-        return text
-    return QCoreApplication.translate('UnencryptedMessage', '{servers} and {n} more').format(servers=text, n=more)
 
 
 class UnencryptedMessage(Message):
@@ -48,7 +39,7 @@ class UnencryptedMessage(Message):
         )
 
     def _describe(self, files: int) -> str:
-        servers = name_servers(self._servers)
+        servers = join_first_names(self._servers, follows_a_preposition=True)
         if files == 1:
             return self.tr(
                 '1 file is at {server}, a server without encryption. To load it, Moodle-DL would have to send the key'

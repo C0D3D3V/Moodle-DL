@@ -30,6 +30,7 @@ from moodle_dl.gui.dialogs.go_on_anyway import (
 from moodle_dl.gui.dialogs.moved_folder import MoveAnswer, ask_about_move
 from moodle_dl.gui.i18n import key_text, size_text
 from moodle_dl.gui.icon_loader import set_icon
+from moodle_dl.gui.later import call_later
 from moodle_dl.gui.open_link import open_link
 from moodle_dl.gui.pages.chosen_courses_texts import advise_to_choose_courses, describe_courses_not_listed
 from moodle_dl.gui.pages.download_models import PreviewTableModel, TaskTableModel, usable_size
@@ -42,12 +43,13 @@ from moodle_dl.gui.widgets.file_table import SELECT_ALL_KEY, FileTable
 from moodle_dl.gui.widgets.forms import button, text_label
 from moodle_dl.gui.widgets.left_out_courses_message import LeftOutCoursesMessage
 from moodle_dl.gui.widgets.login_needed import LoginNeededMessage
+from moodle_dl.gui.widgets.long_lists import join_first_names
 from moodle_dl.gui.widgets.message import Message
 from moodle_dl.gui.widgets.page_scroll import bring_into_sight, page_scroll_around
 from moodle_dl.gui.widgets.run_panel import RunPanel
 from moodle_dl.gui.widgets.skip_bar import SkipBar
 from moodle_dl.gui.widgets.switched_off_message import SwitchedOffMessage
-from moodle_dl.gui.widgets.unencrypted_message import UnencryptedMessage, name_servers
+from moodle_dl.gui.widgets.unencrypted_message import UnencryptedMessage
 from moodle_dl.gui.widgets.update_message import UpdateMessage
 from moodle_dl.gui.worker_slot import WorkerSlot
 from moodle_dl.gui.workers import DownloadWorker, FetchWorker, LeftOutCoursesWorker, ReportWorker, WaitWorker
@@ -1080,7 +1082,7 @@ class DownloadPage(QWidget):
                 'This also holds for runs in the background, wherever your computer is then, until you remove the'
                 ' servers in the settings. Other servers stay refused.'
             )
-        named_servers = name_servers(servers)
+        named_servers = join_first_names(servers, follows_a_preposition=True)
         if not confirm(
             self,
             self.tr('Send the key to your account without encryption?'),
@@ -1192,7 +1194,7 @@ class DownloadPage(QWidget):
         focused = self.window().focusWidget()
         bring_into_sight(self.skip_message, focused if focused is not None and self.isAncestorOf(focused) else None)
         # The list has less room as soon as the message has its place.
-        QTimer.singleShot(0, self.table_view, self._keep_current_row_in_sight)
+        call_later(self.table_view, self._keep_current_row_in_sight)
 
     def _keep_current_row_in_sight(self) -> None:
         if self.table_view.currentIndex().isValid():

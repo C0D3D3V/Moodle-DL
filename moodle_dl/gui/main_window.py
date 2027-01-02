@@ -1,6 +1,7 @@
 import logging
 import sqlite3
 from dataclasses import replace
+from functools import partial
 
 import shiboken6
 from PySide6.QtCore import QEvent, Qt, QTimer, Signal
@@ -37,6 +38,7 @@ from moodle_dl.gui.widgets.side_navigation import SideNavigation
 from moodle_dl.gui.widgets.switched_off_message import SwitchedOffNotice
 from moodle_dl.gui.worker_slot import WorkerSlot
 from moodle_dl.gui.workers import AsyncWorker
+from moodle_dl.run_options import use_saved_run_options
 from moodle_dl.version import __version__
 
 # In a narrower window the navigation shows only its icons.
@@ -97,6 +99,8 @@ class MainWindow(QMainWindow):
         self._leave_folder()
         self.opts = opts
         self.config = ConfigHelper(opts)
+        # At once, so that no page goes on with a weaker check of the connection that is withdrawn in the file.
+        self.config.on_damaged_file_replaced = partial(use_saved_run_options, opts, self.config)
         self._logged_in = False
         self._setup_ui()
         self._try_auto_login()

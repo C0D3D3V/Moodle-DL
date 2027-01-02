@@ -252,12 +252,14 @@ changes the file. So `ConfigHelper.in_one_write()` works with what is in the fil
   so that a new password never gets to the server of somebody else. The questions of the wizard (`--config`) work like the fields of a page.
 - If the file is damaged or can not be opened, nothing is written, and the page shows the reason. A file that can not be opened is never replaced. A damaged one is replaced by a program that
   could never read it, by a log out and a login (`may_replace_damaged_file`), because the window advises to log in again, and by the next save after a page has shown the
-  `DamagedConfigError` (`is_known_to_the_user`, set by `Message.show_failed_save()`), if the file is still the same. All keep a copy (`config.json.broken`) and write the known settings without
+  `DamagedConfigError` (`is_known_to_the_user`, set by `Message.show_failed_save()`), if the file is still the same. What the user did not mean as a save (hiding a
+  message, the language of the system, the note of a run) never replaces it (`may_replace_damaged_file=False`). All keep a copy (`config.json.broken`) and write the known settings without
   the permissions that somebody may have withdrawn in the damaged file (`PERMISSIONS`): servers without encryption, weaker checks of the connection,
-  downloads that log a view, and open quiz attempts. After each log out, and before and after each login, the running program checks connections as the file says now. While the file
+  downloads that log a view, and open quiz attempts. After each log out, before and after each login, and whenever a save of the window
+  has replaced a damaged file (`on_damaged_file_replaced`), the running program checks connections as the file says now. While the file
   is damaged, the page Login uses a weaker check only if a flag asks for it.
 - The same write notes what was on and is off now (`switched_off_after_damage`, `switched_off.py`): options, courses, servers and the name of the copy. `SwitchedOffNotice` of the window shows it on
-  each page until the user hides it, a run on the command line says it once. Every save takes out what is on again. The note is no permission, and a change of it is no changed setting for `load()`.
+  each page until the user hides it, a run on the command line says it once, but not with `--quiet`. Every save takes out what is on again. The note is no permission, and a change of it is no changed setting for `load()`.
   A new option with a warning has to be added to `PERMISSIONS`, and its name to `gui/widgets/switched_off_message.py`.
 - A file that is missing is read again for a moment, because many editors take the old one away first. After that it is written again with all known settings.
 - If no lock is possible (a folder that is write protected, a drive without locks), the save runs without one. Then two saves in the same few milliseconds can still lose one.

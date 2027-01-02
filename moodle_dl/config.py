@@ -23,15 +23,13 @@ from moodle_dl.moodle.login_guard import LoggedOutError, NoServerError, read_une
 from moodle_dl.shown_settings import ShownSettings
 from moodle_dl.switched_off import (
     KEY_OF_THE_NOTE,
-    OPEN_ATTEMPTS,
-    PERMISSIONS,
     SwitchedOff,
     are_settings_different,
     forget_what_is_on_again,
-    note_from,
+    name_keys_of,
     note_losses,
+    note_that_a_run_told,
     read_note,
-    told_by_a_run,
     view_logging_option,
     without_permissions,
 )
@@ -59,16 +57,6 @@ def exclude_unticked_sections(
     changed = {section_id: is_ticked for section_id, is_ticked in ticks.items() if is_ticked != shown_ticks[section_id]}
     untouched = [section_id for section_id in excluded_ids if section_id not in changed]
     return untouched + [section_id for section_id, is_ticked in changed.items() if not is_ticked]
-
-
-def _find_permissions(settings: Mapping[str, Any]) -> list[str]:
-    "@return: How the log names those that are given"
-    courses = settings.get('options_of_courses')
-    return [key for key in PERMISSIONS if settings.get(key)] + [
-        f'{OPEN_ATTEMPTS} of the course {course_id}'
-        for course_id, options in (courses.items() if isinstance(courses, dict) else ())
-        if isinstance(options, dict) and options.get(OPEN_ATTEMPTS)
-    ]
 
 
 class UnreadableChoiceError(ValueError):
@@ -148,6 +136,9 @@ class ConfigHelper:
         self._refusal: DamagedConfigError | None = None
         # Called after a save or load that changed what get_switched_off() returns, perhaps in another thread
         self.on_switched_off_changed: Callable[[], None] = lambda: None
+        # Called before the save ends, perhaps in another thread: what the program took from the settings may have been
+        # a permission that is withdrawn now
+        self.on_damaged_file_replaced: Callable[[], None] = lambda: None
         # Not None in in_one_write()
         self._changes: _Changes | None = None
         self._reported_problems: set[str] = set()
@@ -204,15 +195,15 @@ class ConfigHelper:
         return site, saved.get('token'), saved.get('userid')
 
     @contextlib.contextmanager
-    def in_one_write(self, may_replace_damaged_file: bool = False) -> Iterator[None]:
+    def in_one_write(self, may_replace_damaged_file: bool | None = None) -> Iterator[None]:
         """
         All changes in this block are written together at its end. After an error none of them counts. The block works
         with what is in the file now, so what depends on an old value must read it here and not before. It must not
         wait for anything, because all other programs that want to save wait for it.
-        @param may_replace_damaged_file: Otherwise only a program that could never read the file replaces it, or one
-            whose user has seen the DamagedConfigError of an earlier write (`is_known_to_the_user`). A copy is kept.
-            Permissions are left out, because somebody may have withdrawn them in the damaged file. Counts only
-            for the outermost block.
+        @param may_replace_damaged_file: None if only a program may do it that could never read the file, or one whose
+            user has seen the DamagedConfigError of an earlier write (`is_known_to_the_user`). False for whatever the
+            user did not mean as a save. A copy is kept. Permissions are left out, because somebody may have withdrawn
+            them in the damaged file. Counts only for the outermost block.
         @raise OSError: At the beginning, if the file can not be read any more or another program saves for too long,
             or at the end, if it can not be written
         """
@@ -232,7 +223,7 @@ class ConfigHelper:
                     self._changes = None
                 self._save(changes, found, may_replace_damaged_file)
 
-    def _look_at_the_file(self, known_settings: dict[str, Any], may_replace_damaged_file: bool) -> FoundConfig:
+    def _look_at_the_file(self, known_settings: dict[str, Any], may_replace_damaged_file: bool | None) -> FoundConfig:
         """
         @param known_settings: They count if there is no file, or if a damaged one may be replaced
         @raise UnreadableConfigError: The file is damaged and may not be replaced, or somebody keeps it open.
@@ -242,6 +233,8 @@ class ConfigHelper:
         except FileNotFoundError:
             return FoundConfig(None, known_settings)
         except DamagedConfigError as error:
+            if may_replace_damaged_file is False:
+                raise
             if self._has_read_the_file and not may_replace_damaged_file and not self._has_user_seen(error):
                 self._refusal = error
                 raise
@@ -258,7 +251,7 @@ class ConfigHelper:
         refusal = self._refusal
         return refusal is not None and refusal.is_known_to_the_user and refusal.content_hash == error.content_hash
 
-    def _save(self, changes: _Changes, found: FoundConfig, may_replace_damaged_file: bool) -> None:
+    def _save(self, changes: _Changes, found: FoundConfig, may_replace_damaged_file: bool | None) -> None:
         """
         The options only change if they could be written, so that the program never shows what the file does not have.
         @param found: What the file had before the changes
@@ -275,8 +268,6 @@ class ConfigHelper:
                 value and not isinstance(value, dict) for value in changes.replaced_objects
             )
             whole_config = self._write_and_keep_what_is_damaged(whole_config, is_damaged, found.is_unreadable)
-            if found.is_unreadable:
-                self._report_lost_permissions(whole_config)
             self._has_read_the_file = True
             self._replaces_whole_file = False
         else:
@@ -284,6 +275,9 @@ class ConfigHelper:
         if are_settings_different(found.settings, self._whole_config):
             self._has_taken_over_changes = True
         self._use(whole_config)
+        if found.is_unreadable:
+            self._report_what_is_off()
+            self.on_damaged_file_replaced()
 
     def _use(self, whole_config: dict[str, Any]) -> None:
         has_changed = read_note(whole_config) != read_note(self._whole_config)
@@ -291,13 +285,13 @@ class ConfigHelper:
         if has_changed:
             self.on_switched_off_changed()
 
-    def _report_lost_permissions(self, whole_config: dict[str, Any]) -> None:
-        kept = _find_permissions(whole_config)
-        lost = [name for name in _find_permissions(self._whole_config) if name not in kept]
-        if lost:
-            logging.warning('These settings are off now, because config.json was damaged: %s', ', '.join(lost))
+    def _report_what_is_off(self) -> None:
+        switched_off = read_note(self._whole_config)
+        if switched_off is not None and switched_off.names_something:
+            names = '; '.join(name_keys_of(switched_off))
+            logging.warning('These settings are off now, because config.json was damaged: %s', names)
 
-    def _find_latest(self, found: FoundConfig, may_replace_damaged_file: bool) -> FoundConfig:
+    def _find_latest(self, found: FoundConfig, may_replace_damaged_file: bool | None) -> FoundConfig:
         "An editor does not wait for the end of a save."
         for _ in range(_MAX_MERGES):
             latest = self._look_at_the_file(found.settings, may_replace_damaged_file)
@@ -396,16 +390,15 @@ class ConfigHelper:
     def forget_switched_off(self) -> None:
         "The user does not want to be told again. What he can not know yet stays."
         known = read_note(self._whole_config)
-        with self.in_one_write():
+        with self.in_one_write(may_replace_damaged_file=False):
             saved = read_note(self._whole_config)
             if saved is None or known is None or not saved.has_more_than(known):
                 self.remove_property(KEY_OF_THE_NOTE)
 
     def note_that_a_run_told_what_is_off(self) -> None:
-        with self.in_one_write():
-            switched_off = read_note(self._whole_config)
-            if switched_off is not None:
-                self._change({KEY_OF_THE_NOTE: note_from(told_by_a_run(switched_off))})
+        with self.in_one_write(may_replace_damaged_file=False):
+            if read_note(self._whole_config) is not None:
+                self._change({KEY_OF_THE_NOTE: note_that_a_run_told(self._whole_config)})
 
     def remove_property(self, key):
         # removes a property from the JSON object
@@ -984,7 +977,8 @@ class ConfigHelper:
         if language is None or language == self.get_property_or('system_language'):
             return
         try:
-            self.set_property('system_language', language)
+            with self.in_one_write(may_replace_damaged_file=False):
+                self.set_property('system_language', language)
         except OSError as error:
             logging.warning('The language of the system could not be saved: %s', error)
 

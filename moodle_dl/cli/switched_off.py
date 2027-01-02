@@ -1,10 +1,12 @@
 "What a run without a window says about a damaged config.json that was replaced."
 
 import logging
+from dataclasses import replace
 
 from moodle_dl.config import ConfigHelper
 from moodle_dl.error_text import describe_error
-from moodle_dl.switched_off import OPEN_ATTEMPTS, SwitchedOff
+from moodle_dl.run_options import FLAG_FOR_UNENCRYPTED_SERVERS
+from moodle_dl.switched_off import SERVERS, SwitchedOff, name_keys_of
 
 
 def tell_once_what_is_off(config: ConfigHelper) -> None:
@@ -27,20 +29,30 @@ def tell_once_what_is_off(config: ConfigHelper) -> None:
 
 def _describe(switched_off: SwitchedOff) -> str:
     sentences = ['The file with your settings (config.json) was damaged and had to be written anew.']
-    settings = [
-        *switched_off.options,
-        *(f'{OPEN_ATTEMPTS} of the course {course_id}' for course_id in switched_off.courses),
-    ]
-    if switched_off.servers:
-        settings.append(f'send_token_unencrypted_to for {", ".join(switched_off.servers)}')
-    if settings:
+    contents = replace(
+        switched_off,
+        options=tuple(key for key in switched_off.options if key not in switched_off.weaker_checks),
+        servers=(),
+    )
+    if contents.names_something:
         sentences.append(
-            f'These settings were on and are off now: {"; ".join(settings)}. What they allow is not downloaded any'
-            ' more. Your files stay. You can switch them on again with `moodle-dl --config`, in the window or in'
-            ' config.json.'
+            f'These settings were on and are off now: {"; ".join(name_keys_of(contents))}. What they allow is not'
+            ' downloaded any more. Your files stay. You can switch them on again with `moodle-dl --config`, in the'
+            ' window or in config.json.'
+        )
+    if switched_off.servers:
+        sentences.append(
+            f'Files from {", ".join(switched_off.servers)} are not downloaded any more, because others could read the'
+            f' key to your account. You can allow it again in the window or with {SERVERS} in config.json, or for one'
+            f' run with `{FLAG_FOR_UNENCRYPTED_SERVERS} SERVER`.'
         )
     if switched_off.weaker_checks:
-        sentences.append('The connection is checked strictly again. If no run works now, this can be the reason.')
+        flags = ' '.join(f'--{key.replace("_", "-")}' for key in switched_off.weaker_checks)
+        sentences.append(
+            'The connection is checked strictly again. If no run works now, this can be the reason. Switched off:'
+            f' {", ".join(switched_off.weaker_checks)}. You can switch that on again in the window or in config.json,'
+            f' or for one run with `{flags}`.'
+        )
     if switched_off.copy:
         sentences.append(
             f'The damaged file is still in the folder as {switched_off.copy}. The key to your account can still'
