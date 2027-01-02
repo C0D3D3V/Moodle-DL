@@ -257,6 +257,9 @@ If the page says that your Moodle is redirecting there "at the moment", try agai
 You need this rarely: once after an update of Moodle-DL, or if a forum post or a date is missing. **Full scan...** at the top right explains what it does and asks before
 it starts. If it does not work, **Scan again** starts a normal scan. More about it: [Read everything again](full-sync.md).
 
+The same window can clean quizzes and lessons that an older version saved, because those pages load scripts from other servers each time you open them. Tick
+**Clean quizzes and lessons**, then press **Clean without a scan**, or **Start full scan** for both. [What the cleaning changes](full-sync.md#clean-old-quizzes-and-lessons).
+
 <img src="https://github.com/user-attachments/assets/2d644086-8347-485c-8f96-1f511f3b96e7" width="480" alt="The question: Start a full scan? This reads all old forum posts and calendar events again and finds what an older version of Moodle-DL missed. The buttons are Cancel and Start full scan.">
 
 ## Leave files out

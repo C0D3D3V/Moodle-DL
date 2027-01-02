@@ -17,6 +17,7 @@ from moodle_dl.downloader.download_service import DownloadService  # noqa: E402
 from moodle_dl.downloader.skippable_wait import SkippableWait  # noqa: E402
 from moodle_dl.file_naming import FileNaming
 from moodle_dl.gui.dialogs.course_options_dialog import CourseOptionsDialog  # noqa: E402
+from moodle_dl.gui.dialogs.full_scan import FullScanDialog  # noqa: E402
 from moodle_dl.gui.dialogs.missing_files_dialog import MissingFilesDialog  # noqa: E402
 from moodle_dl.gui.i18n import key_text  # noqa: E402
 from moodle_dl.gui.main_window import MainWindow  # noqa: E402
@@ -657,11 +658,12 @@ def answer_about_a_full_scan(monkeypatch):
     "What the page asked before a full scan. The user agrees."
     questions = []
 
-    def agree(_parent, title, text, action, keep, icon):
-        questions.append(text)
-        return True
+    def agree(dialog):
+        questions.append(dialog.accessibleDescription())
+        dialog.scan_btn.click()
+        return dialog.result()
 
-    monkeypatch.setattr('moodle_dl.gui.dialogs.full_scan.confirm', agree)
+    monkeypatch.setattr(FullScanDialog, 'exec', agree)
     return questions
 
 
@@ -860,9 +862,14 @@ def test_question_before_a_full_scan_says_what_it_reads(
 
 def test_no_full_scan_without_forums_and_calendars(window_with_courses, extents, monkeypatch):
     texts = []
-    monkeypatch.setattr(
-        'moodle_dl.gui.dialogs.full_scan.tell', lambda _parent, _title, text, is_warning: texts.append(text)
-    )
+
+    def close(dialog):
+        texts.append(dialog.accessibleDescription())
+        assert dialog.scan_btn.isHidden()
+        dialog.keep_btn.click()
+        return dialog.result()
+
+    monkeypatch.setattr(FullScanDialog, 'exec', close)
     window_with_courses.config.set_property('download_forums', False)
 
     window_with_courses.download_page.full_scan_btn.click()

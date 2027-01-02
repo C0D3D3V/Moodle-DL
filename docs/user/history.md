@@ -10,7 +10,7 @@ Write it into `config.json`, with the full path of your script:
 ```
 
 - **When:** after each run that brought new, changed, moved or deleted files, in the window, on the command line and with cron, after all notifications. Not if
-  nothing changed, and not with `--without-downloading-files`.
+  nothing changed, and not with `--without-downloading-files`. [Cleaning old quizzes and lessons](full-sync.md#clean-old-quizzes-and-lessons) does not start it either.
 - **Where:** in your download folder. A path that is not complete starts there too, but a name alone needs `./` before it, for example `./backup.sh`.
 - **No shell** runs the command, so `&&`, `>`, `~` and `$HOME` do nothing. Write them into a script. Put quotes around a path with spaces, in `config.json` as `\"`.
 - **On Windows** write each backslash twice: `"\"C:\\Tools\\my backup.bat\""`. A PowerShell script needs

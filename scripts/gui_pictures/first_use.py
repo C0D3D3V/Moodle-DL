@@ -21,6 +21,7 @@ from moodle_dl import config_file
 from moodle_dl.config_schema import CONFIG, keys_of_permissions
 from moodle_dl.core.errors import LoggedOutError
 from moodle_dl.core.folder_choice import FolderState
+from moodle_dl.core.improving_pages import ImprovementResult, OldPages
 from moodle_dl.core.login import CheckedLogin, OldCookiesError
 from moodle_dl.core.login_ways import LoginWay
 from moodle_dl.core.moved_folder import Move, MoveKind
@@ -55,6 +56,7 @@ from moodle_dl.gui import updates as gui_updates
 from moodle_dl.gui.browser_check import BrowserFault
 from moodle_dl.gui.desktop_window import DesktopWindow, tell_that_no_window_answers
 from moodle_dl.gui.dialogs import go_on_anyway
+from moodle_dl.gui.dialogs.full_scan import FullScanDialog
 from moodle_dl.gui.dialogs.moved_folder import ask_about_move
 from moodle_dl.gui.folder_memory import FolderMemory
 from moodle_dl.gui.i18n import install_translators, size_text
@@ -834,7 +836,7 @@ class _FirstUse:
         config.set_property('course_filter_mode', 'blacklist')
         with self.site.waiting():
             self._wait_until_no_scan_runs()
-            self.camera.close_dialog(self.page.full_scan_btn.click, is_accepted=True)
+            self.camera.close_dialog(self.page.full_scan_btn.click, lambda dialog: dialog.scan_btn.click())
             self.camera.take(self.window, 'full-scan-running')
         self._wait_for_found_files(2)
         self._wait_until_no_scan_runs()
@@ -927,13 +929,46 @@ class _FirstUse:
         self._wait_until_no_scan_runs()
 
     def ask_for_a_full_scan(self) -> None:
-        self.camera.take_dialog(self.page.full_scan_btn.click, 'full-scan')
-        if self.camera.wants('full-scan-without-forums'):
-            for option in ('download_forums', 'download_calendars'):
-                self.window.config.set_property(option, False)
-            self.camera.take_dialog(self.page.full_scan_btn.click, 'full-scan-without-forums')
-            for option in ('download_forums', 'download_calendars'):
-                self.window.config.set_property(option, True)
+        def wait_for_the_count(dialog: FullScanDialog) -> None:
+            self.camera.wait_until(lambda: dialog.clean_box.isEnabled() or dialog.note.text(), 'the number of pages')
+
+        def tick(dialog: FullScanDialog) -> None:
+            wait_for_the_count(dialog)
+            dialog.clean_box.click()
+
+        def clean(dialog: FullScanDialog) -> None:
+            tick(dialog)
+            dialog.clean_btn.click()
+            self.camera.wait_until(lambda: '3' in dialog.message.text(), 'the progress')
+
+        def improve_until_the_stop(_session, _improvement, stop, on_progress) -> ImprovementResult:
+            on_progress(3, 14)
+            stop.wait()
+            return ImprovementResult(improved=4, changed=2, failed=1, left_over=9)
+
+        self.camera.take_dialog(self.page.full_scan_btn.click, 'full-scan', wait_for_the_count)
+        if not self.camera.wants('full-scan-without-forums'):
+            return
+        old_pages = unittest.mock.patch('moodle_dl.gui.workers.find_old_pages', return_value=OldPages(old=[''] * 14))
+        changed_pages = unittest.mock.patch(
+            'moodle_dl.gui.workers.find_old_pages', return_value=OldPages(changed=[''] * 2)
+        )
+        with changed_pages:
+            self.camera.take_dialog(self.page.full_scan_btn.click, 'full-scan-changed-pages', wait_for_the_count)
+        with old_pages:
+            self.camera.take_dialog(self.page.full_scan_btn.click, 'full-scan-clean', tick)
+            with unittest.mock.patch('moodle_dl.gui.workers.improve_old_pages', improve_until_the_stop):
+                # The picture closes the dialog, which stops the cleaning.
+                self.camera.take_dialog(self.page.full_scan_btn.click, 'full-scan-cleaning', clean)
+            self.camera.take(self.window, 'pages-cleaned')
+            self.page.pages_message.clear()
+        for option in ('download_forums', 'download_calendars'):
+            self.window.config.set_property(option, False)
+        self.camera.take_dialog(self.page.full_scan_btn.click, 'full-scan-without-forums', wait_for_the_count)
+        with old_pages:
+            self.camera.take_dialog(self.page.full_scan_btn.click, 'full-scan-clean-only', tick)
+        for option in ('download_forums', 'download_calendars'):
+            self.window.config.set_property(option, True)
 
     def look_at_missing_and_outdated_files(self) -> None:
         def wait_for_the_list(dialog: QDialog) -> None:

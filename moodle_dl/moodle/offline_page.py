@@ -1,7 +1,11 @@
-"""Saved pages that open without a connection: nothing in them contacts a server before the student clicks a link."""
+"""
+Saved pages that open without a connection. By themselves they contact a server only for pictures, sounds and videos
+that are not on the disk, and never for a script, a style, a font, a form or a frame.
+"""
 
 import html
 import re
+import unicodedata
 from collections import Counter
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
@@ -22,7 +26,8 @@ VOID_TAGS = frozenset(
 
 # Removed with everything in them. A browser shows nothing of it either.
 _HIDDEN_TAGS = frozenset({'script', 'template', 'noembed', 'noframes', 'annotation-xml'})
-_TAGS_WITH_A_WINDOW = {'iframe': 'src', 'frame': 'src', 'embed': 'src', 'object': 'data', 'fencedframe': 'src'}
+# Each with the attribute that has the address
+TAGS_WITH_A_WINDOW = {'iframe': 'src', 'frame': 'src', 'embed': 'src', 'object': 'data', 'fencedframe': 'src'}
 _MEDIA_TAGS = frozenset({'audio', 'video'})
 _TAGS_OF_LINKS = frozenset({'a', 'area'})
 _CELLS = frozenset({'td', 'th'})
@@ -86,8 +91,11 @@ _CSS_ATTRIBUTES = frozenset(
 _DRAWINGS_AND_FORMULAS = frozenset({'svg', 'math'})
 _PICTURES_IN_DRAWINGS = frozenset({'image', 'feimage'})
 _ATTRIBUTES_WITH_A_SHOWN_FILE = frozenset({'src', 'poster'})
+_TAGS_WITH_MEDIA_OF_WEBSITES = _MEDIA_TAGS | _PICTURES_IN_DRAWINGS | {'img', 'input', 'source'}
 
 _ADDRESSES_OF_LINKS = re.compile(r'(?:https?:|mailto:|tel:|#)', re.IGNORECASE)
+# Without a user name, a backslash and signs that a browser reads in another way than find_path_on_moodle()
+_ADDRESS_OF_A_WEBSITE = re.compile(r'https?://[\w.-]+(?::\d+)?(?:/[^\\?#]*)?(?:[?#].*)?', re.IGNORECASE | re.DOTALL)
 # A playlist names addresses on other servers.
 _MEDIA_IN_THE_PAGE = re.compile(r'data:(?:image|audio|video)/(?![^,;]*(?:mpegurl|dash))', re.IGNORECASE)
 _PICTURE_IN_THE_PAGE = re.compile(r'data:image/', re.IGNORECASE)
@@ -101,9 +109,11 @@ _STYLE_SCRIPT_OR_CDATA = re.compile(
 _NAME_OF_A_SECRET = re.compile(r'\w*(?:token|key|password)', re.IGNORECASE)
 _SECRET_IN_PATH = re.compile(r'(?P<script>/tokenpluginfile\.php|/rss/file\.php/\d+)/[^/]*', re.IGNORECASE)
 
-# A second barrier behind OfflineHtml, also for files of the Moodle that could not be downloaded
+# A second barrier behind OfflineHtml, and the only one in the old pages that are cleaned. It can not except the Moodle,
+# so a picture of the Moodle that could not be downloaded is asked for there.
+_MEDIA_SOURCES = "'self' file: data: http: https:"
 _CONTENT_SECURITY_POLICY = (
-    "default-src 'none'; img-src 'self' file: data:; media-src 'self' file: data:; style-src 'unsafe-inline'; "
+    f"default-src 'none'; img-src {_MEDIA_SOURCES}; media-src {_MEDIA_SOURCES}; style-src 'unsafe-inline'; "
     "base-uri 'none'; form-action 'none'"
 )
 
@@ -160,7 +170,7 @@ class PageSite:
 
 @dataclass
 class OfflineHtml:
-    "A part of a page that contacts no server by itself."
+    "A part of a page that loads nothing by itself but pictures, sounds and videos."
 
     html: str
     # Downloads with the token of all files of the Moodle that the part shows, and of those of the named components
@@ -186,6 +196,12 @@ def list_files(file_urls: list[str], listed_files: list[dict], folder: str, cont
 
 def build_page(title: str, body: str, language: str | None = None) -> str:
     "@param language: None if the page is in the language of the course, which is not known"
+    beginning, end = build_frame_of_page(title, language)
+    return f'{beginning}{body}{end}'
+
+
+def build_frame_of_page(title: str, language: str | None = None) -> tuple[str, str]:
+    "@return: What stands before and after the content of each page"
     lang = f' lang="{html.escape(language)}"' if language else ''
     return (
         f'<!DOCTYPE html>\n<html{lang}>\n<head>\n<meta charset="utf-8">\n'
@@ -193,8 +209,19 @@ def build_page(title: str, body: str, language: str | None = None) -> str:
         # Otherwise a browser can look up the servers of links before a click.
         '<meta http-equiv="x-dns-prefetch-control" content="off">\n'
         '<meta name="viewport" content="width=device-width, initial-scale=1">\n'
-        f'<title>{html.escape(title)}</title>\n<style>{_STYLE}</style>\n</head>\n<body>\n{body}\n</body>\n</html>\n'
+        f'<title>{html.escape(title)}</title>\n<style>{_STYLE}</style>\n</head>\n<body>\n',
+        '\n</body>\n</html>\n',
     )
+
+
+def has_visible_sign(text: str) -> bool:
+    "Spaces, also the ones that do not break, and control and format signs can not be seen"
+    return any(unicodedata.category(sign)[0] not in 'CZ' for sign in text)
+
+
+def build_link(address: str, name: str = '') -> str:
+    text = name if has_visible_sign(name) else _name_of_target(address)
+    return f'<a href={_quote(address)}>{html.escape(text)}</a>'
 
 
 def make_offline(
@@ -204,9 +231,10 @@ def make_offline(
     copies: Mapping[PluginFile, str] = MappingProxyType({}),
 ) -> OfflineHtml:
     """
-    Keep only tags, attributes and addresses that are known to be harmless. What another server would show becomes a
-    link to it. Everything is written anew from what the parser understood, and "<" is encoded everywhere else, so a
-    browser that reads the source in another way than the parser finds no other tags.
+    Keep only tags, attributes and addresses that are known to be harmless. Pictures, sounds and videos of other
+    websites are shown from there, and everything else that another server would show becomes a link to it. The page is
+    written anew from what the parser understood, and "<" is encoded everywhere else, so a browser that reads the source
+    in another way than the parser finds no other tags.
     Links in place of parts of a drawing or a formula stand after it, because most tags of HTML end it for a browser. A
     style sheet that is still unsafe without its unsafe rules, or that has "<" or "&", is left out as a whole. If a
     drawing is never closed, the links in place of its parts, and of everything behind it, stand at the end of the text.
@@ -245,7 +273,7 @@ class _Addresses:
 
     def find_shown_file(self, address: str) -> _Target | None:
         "@return: None for everything that is neither a file of the Moodle nor in the page itself"
-        address = _as_browsers_read(address)
+        address = as_browsers_read(address)
         if _MEDIA_IN_THE_PAGE.match(address):
             return _Target(address)
         address = self._to_absolute(address)
@@ -255,6 +283,14 @@ class _Addresses:
         copy_url = self._copies.get(parse_pluginfile_url(file_url))
         file_url = (copy_url and self._find_file(copy_url)) or file_url
         return _Target(self._for_browser(file_url, address), file_url)
+
+    def find_media_of_a_website(self, address: str) -> _Target | None:
+        "@return: None for everything that is not surely on another website, like a page of the Moodle"
+        address = self._to_absolute(address)
+        is_of_a_website = _ADDRESS_OF_A_WEBSITE.fullmatch(address) and (
+            find_path_on_moodle(address, self._moodle_url) is None
+        )
+        return _Target(address) if is_of_a_website else None
 
     def is_sign_of_moodle(self, address: str) -> bool:
         "Like the flag of a question. It is no content."
@@ -275,7 +311,7 @@ class _Addresses:
         return f'{site}pluginfile.php{path}{number_sign if fragment else ""}{fragment}'
 
     def _to_absolute(self, address: str) -> str:
-        address = _as_browsers_read(address)
+        address = as_browsers_read(address)
         if address == '' or address.startswith('#'):
             return address
         try:
@@ -364,7 +400,7 @@ class _OfflineParser(HTMLParser):
         # The older name, which LocalLinks does not look for
         if 'xlink:href' in attributes:
             attributes.setdefault('href', attributes.pop('xlink:href'))
-        if tag in _TAGS_WITH_A_WINDOW:
+        if tag in TAGS_WITH_A_WINDOW:
             self._is_in_window = tag == 'iframe'
             self._add_content_of_window(tag, attributes)
         elif tag in _ALLOWED_TAGS and not _is_secret_field(tag, attributes):
@@ -518,7 +554,12 @@ class _OfflineParser(HTMLParser):
             # In SVG, for example a shape that is used again
             return _Target(address.strip())
         is_shown = attribute in _ATTRIBUTES_WITH_A_SHOWN_FILE or tag in _PICTURES_IN_DRAWINGS
-        return self._addresses.find_shown_file(address) if is_shown else None
+        if not is_shown:
+            return None
+        target = self._addresses.find_shown_file(address)
+        if target is None and tag in _TAGS_WITH_MEDIA_OF_WEBSITES:
+            target = self._addresses.find_media_of_a_website(address)
+        return target
 
     def _list_file_of(self, target: _Target) -> None:
         if target.file_url is not None:
@@ -532,7 +573,7 @@ class _OfflineParser(HTMLParser):
             self._add_outside_of_drawing(page.result)
             self.file_urls += page.file_urls
             return
-        address = attributes.get(_TAGS_WITH_A_WINDOW[tag], '')
+        address = attributes.get(TAGS_WITH_A_WINDOW[tag], '')
         replacement = self._list_and_link(address, attributes.get('title', ''))
         if tag == 'object':
             target = self._addresses.find_shown_file(address) or self._addresses.find_link_target(address)
@@ -547,7 +588,7 @@ class _OfflineParser(HTMLParser):
         List the file, if it belongs to the page, and note that its address is written at this place.
         @return: In place of something that the page does not show: a link, or the picture if the page itself has it
         """
-        address = _as_browsers_read(address)
+        address = as_browsers_read(address)
         if _PICTURE_IN_THE_PAGE.match(address):
             self._last_place_of[address] = len(self.result)
             return f'<img src={_quote(address)} alt={_quote(name)}>'
@@ -561,7 +602,7 @@ class _OfflineParser(HTMLParser):
             return html.escape(name)
         self._list_file_of(target)
         self._last_place_of[target.address] = len(self.result)
-        return f'<a href={_quote(target.address)}>{html.escape(name or _name_of_target(target.address))}</a>'
+        return build_link(target.address, name)
 
 
 def _encode_text_in_cdata(text: str) -> str:
@@ -575,7 +616,7 @@ def _encode_text_in_cdata(text: str) -> str:
     return _STYLE_SCRIPT_OR_CDATA.sub(encode, before + end) + after
 
 
-def _as_browsers_read(address: str) -> str:
+def as_browsers_read(address: str) -> str:
     return re.sub(r'[\t\r\n]', '', address).strip()
 
 

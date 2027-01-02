@@ -115,6 +115,12 @@ class FileNaming:
             raise ValueError('max_length must leave room for one unit of the name, the ellipsis and the extension')
         return PT.cut_to_length(name, kept_length) + ellipsis
 
+    def _to_folder_name(self, name: str) -> str:
+        folder_name = self.to_valid_name(name, is_file=False) or ''
+        # Without the prefix for long paths, Windows creates a folder without the dots at the end of its name, and then
+        # finds no file in the one with them.
+        return folder_name.rstrip('.') if sys.platform == 'win32' else folder_name
+
     def sanitize_path(self, path: str):
         """
         @param path: A path to sanitize.
@@ -122,16 +128,16 @@ class FileNaming:
         """
         # With the rules of the system, so that on Windows a backslash also separates folders.
         parts = os.path.normpath(path).split(os.sep)
-        return os.path.join('', *(self.to_valid_name(part, is_file=False) for part in parts if part not in ('.', '..')))
+        return os.path.join('', *(self._to_folder_name(part) for part in parts if part not in ('.', '..')))
 
     def folder_of_course(self, name: str, course_id: int) -> str:
         "@return: The name of the folder. If nothing is left of that of the course, one that no other course can get."
         # Without restricted names it is the full width sign, because to_valid_name() replaces that by the ordinary one.
         number_sign = '#' if self.restricted else '\N{FULLWIDTH NUMBER SIGN}'
-        return self.to_valid_name(name, is_file=False) or f'Course{number_sign}{course_id}'
+        return self._to_folder_name(name) or f'Course{number_sign}{course_id}'
 
     def _folder_of_sections(self, section_names: Iterable[str]) -> Path:
-        return Path(*(self.to_valid_name(name, is_file=False) for name in section_names))
+        return Path(*(self._to_folder_name(name) for name in section_names))
 
     def path_of_file_in_module(
         self,
@@ -152,7 +158,7 @@ class FileNaming:
         path = str(
             Path(course_path)
             / self._folder_of_sections(section_names)
-            / self.to_valid_name(file_module_name, is_file=False)
+            / self._to_folder_name(file_module_name)
             / self.sanitize_path(file_path).strip('/')
         )
         return path

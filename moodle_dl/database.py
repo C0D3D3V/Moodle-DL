@@ -4,7 +4,7 @@ import logging
 import os
 import sqlite3
 import time
-from collections.abc import Callable, Iterable, Iterator, Mapping
+from collections.abc import Callable, Collection, Iterable, Iterator, Mapping
 from contextlib import AbstractContextManager, contextmanager
 from typing import NamedTuple
 
@@ -412,6 +412,14 @@ class StateRecorder:
                 OR (content_type = 'file' AND module_modname LIKE '%book' AND content_filename = 'index.html')
             )"""
         )
+
+    def get_paths_of_saved_pages(self, module_kinds: Collection[str]) -> list[str]:
+        "@return: Of the HTML pages of these kinds of activities, also old versions and those deleted on Moodle"
+        return [
+            document.saved_to
+            for document in self.get_saved_documents()
+            if document.content_type == 'html' and document.module_modname in module_kinds
+        ]
 
     def get_current_files(self) -> list[SavedFile]:
         "All files except replaced versions. Files that still exist on Moodle come first, then newer ones."

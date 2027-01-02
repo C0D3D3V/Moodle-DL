@@ -1,5 +1,6 @@
 import random
 import sys
+from pathlib import Path
 
 import pytest
 
@@ -101,6 +102,39 @@ def test_names_are_cut_in_the_unit_of_the_platform(monkeypatch, platform, encodi
 
     limit_in_bytes = 200 * bytes_per_unit
     assert limit_in_bytes - 8 < len(result.encode(encoding)) <= limit_in_bytes
+
+
+@pytest.mark.parametrize(('platform', 'ending'), [('win32', 'e'), ('linux', 'e...')])
+def test_no_folder_on_windows_ends_in_dots(monkeypatch, platform, ending):
+    monkeypatch.setattr(sys, 'platform', platform)
+    naming, name = FileNaming(restricted=True), 'e' * 260
+
+    paths = [
+        naming.path_of_file_in_module('moodle', [name, name], name, f'/{name}/'),
+        naming.path_of_file('moodle', [name], f'/{name}/'),
+        naming.flat_path_of_file('moodle', f'/{name}/'),
+        f'moodle/{naming.folder_of_course(name, 101)}',
+    ]
+
+    folders = [folder for path in paths for folder in Path(path).parts[1:]]
+    assert len(folders) == 8
+    assert {folder.lstrip('e') for folder in folders} == {ending.lstrip('e')}
+
+
+@pytest.mark.parametrize('restricted', [False, True])
+def test_no_name_of_a_folder_gets_lost_with_the_dots_at_its_end(monkeypatch, restricted):
+    monkeypatch.setattr(sys, 'platform', 'win32')
+    naming, rng = FileNaming(restricted), random.Random(19)
+    names = [''.join(rng.choices(['.', ' ', '\u2025', '_', 'a'], k=rng.choice([3, 6, 260]))) for _ in range(2000)]
+
+    assert naming.folder_of_course(None, 101).endswith('101')
+    for name in ['.', '...', '.' * 260, *names]:
+        folder = naming.folder_of_course(name, 101)
+
+        assert folder != ''
+        assert not folder.endswith('.')
+        # Only a name of which nothing is left in any case becomes a number.
+        assert (folder in ('Course#101', 'Course\uff03101')) == (naming.to_valid_name(name, is_file=False) == '')
 
 
 def test_truncate_filename_rejects_a_limit_without_room_for_the_name():

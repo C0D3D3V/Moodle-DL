@@ -1,17 +1,15 @@
 """Points the addresses in saved HTML and Markdown files to the downloaded copies, so that they show offline."""
 
-import hashlib
 import logging
 import os
 import re
-import shutil
-import sys
 from contextlib import AbstractContextManager, nullcontext
 from dataclasses import dataclass
 from urllib.parse import quote, unquote, urljoin, urlsplit
 
 from moodle_dl.database import StateRecorder, StoredMove
 from moodle_dl.downloader.address_replacer import replace_addresses_in_html, replace_addresses_in_markdown
+from moodle_dl.downloader.saved_file import WriteProtectedError, path_for_access, replace_content
 from moodle_dl.moodle.pluginfile import PluginFile, find_copied_file, parse_pluginfile_url
 from moodle_dl.utils import PathTools as PT
 
@@ -44,10 +42,6 @@ class _Document:
     base_url: str
 
 
-class _WriteProtectedError(Exception):
-    pass
-
-
 class LocalLinks:
     """
     Changes an address only if it is certain which local file it means, because the original address is lost then.
@@ -71,7 +65,7 @@ class LocalLinks:
         for document in documents:
             try:
                 changed += self._update(document)
-            except _WriteProtectedError:
+            except WriteProtectedError:
                 logging.debug('%r is write protected and keeps its addresses', document.path)
                 outdated_documents.append(document)
             except FileNotFoundError:
@@ -116,7 +110,7 @@ class LocalLinks:
         return list(documents.values())
 
     def _update(self, document: _Document) -> bool:
-        with open(_path_for_access(document.path), 'rb') as file:
+        with open(path_for_access(document.path), 'rb') as file:
             # Keeps the bytes of files that were saved with another encoding.
             text = file.read().decode('utf-8', errors='surrogateescape')
 
@@ -129,10 +123,8 @@ class LocalLinks:
         new_text = replace_addresses(text, lambda address: self._new_address(address, document))
         if new_text == text:
             return False
-        if not os.access(_path_for_access(document.path), os.W_OK):
-            raise _WriteProtectedError(document.path)
         with self._storing_that_links_are_current(document):
-            _replace_content(_path_for_access(document.path), new_text.encode('utf-8', errors='surrogateescape'))
+            replace_content(path_for_access(document.path), new_text.encode('utf-8', errors='surrogateescape'))
         return True
 
     def _storing_that_links_are_current(self, document: _Document) -> AbstractContextManager:
@@ -162,7 +154,7 @@ class LocalLinks:
         target = self._find_copy(moodle_file)
         if target is None and old_target is not None:
             target = document.moves.new_paths.get(old_target, old_target)
-        if target is None or not os.path.isfile(_path_for_access(target)):
+        if target is None or not os.path.isfile(path_for_access(target)):
             return None
 
         folder = os.path.dirname(document.path)
@@ -179,7 +171,7 @@ class LocalLinks:
             if copy.is_at_least_as_new_as(moodle_file)
         ]
         copies.sort(key=lambda copy_and_path: copy_and_path[0] != moodle_file)
-        return next((path for _, path in copies if os.path.isfile(_path_for_access(path))), None)
+        return next((path for _, path in copies if os.path.isfile(path_for_access(path))), None)
 
     def _get_copies(self) -> dict[PluginFile, list[tuple[PluginFile, str]]]:
         if self._copies is None:
@@ -248,30 +240,3 @@ def _encoded_relative_address(target: str, folder: str, fragment: str) -> str | 
     if fragment:
         address += '#' + quote(fragment, safe='%=&,;:+/?@$*!', errors='surrogateescape')
     return address
-
-
-def _path_for_access(absolute_path: str) -> str:
-    "Without the prefix, Windows does not find files with a long path."
-    if sys.platform == 'win32' and not absolute_path.startswith('\\\\'):
-        return PT.LONG_PATH_PREFIX + absolute_path
-    return absolute_path
-
-
-def _replace_content(path: str, content: bytes) -> None:
-    "Replace the content atomically. Permissions and modification time stay, and a symbolic link stays a link."
-    path = os.path.realpath(path)
-    old = os.stat(path)
-    # The name is the same in each run, so the file of an interrupted run does not stay.
-    name = hashlib.sha1(os.fsencode(os.path.basename(path))).hexdigest()
-    temporary_path = os.path.join(os.path.dirname(path), f'.moodle-dl-{name}.tmp')
-    try:
-        with open(temporary_path, 'wb') as file:
-            file.write(content)
-            PT.flush_to_disk(file)
-        shutil.copymode(path, temporary_path)
-        os.utime(temporary_path, ns=(old.st_atime_ns, old.st_mtime_ns))
-        os.replace(temporary_path, path)
-    except BaseException:
-        if os.path.exists(temporary_path):
-            os.unlink(temporary_path)
-        raise

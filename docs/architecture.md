@@ -60,7 +60,8 @@ moodle_dl/
     former_addresses.py       writes the addresses of a Moodle that has moved in the way of today
     html_addresses.py         finds the addresses in the tags of a text
     unfinished_html.py        ends what a page starts and never ends, before it is converted
-    offline_page.py           a saved quiz or lesson loads nothing from outside: no scripts, no forms, links instead of external media
+    offline_page.py           a saved quiz or lesson loads only pictures, sounds and videos: no scripts, no forms, links instead of frames
+    old_pages.py              recognises quizzes and lessons of versions up to 2.3.13 and replaces the parts that load scripts
     offline_css.py            the part of its styles that loads nothing
     quiz_review.py            the page of a quiz attempt
     lesson_feedback.py        the answers in a lesson with their feedback, without what only teachers may see
@@ -97,7 +98,8 @@ moodle_dl/
                               skippable_wait.py (ends the wait for a server when the user skips the file),
                               stored_paths.py (finds the file of an earlier sync before it is moved or renamed),
                               local_links.py (points addresses in saved pages to the downloaded files,
-                              which address_replacer.py finds in HTML and Markdown)
+                              which address_replacer.py finds in HTML and Markdown),
+                              saved_file.py (replaces the content of a file in place)
   failures.py             L2  which kind of failure an exception is, by its type and codes
   language.py             L0  the language of the user and the catalogs in locale/, without Qt
   notifications/          L2  console, mail, telegram, discord, ntfy, xmpp; notifier.py sends to all of them.
@@ -108,7 +110,8 @@ moodle_dl/
                               and public_settings.py reads what it offers, login_ways.py names the ways to offer), each way to
                               log in and the logout (login.py, and web_login.py for a login in a browser), courses and sections (courses.py), a sync
                               (sync.py), the command of the user after it (post_sync_command.py), how to watch and stop it (run_control.py), one run at a time (run_lock.py),
-                              skipping files of a scan (skipping.py), missing files and outdated copies (archive.py), the
+                              skipping files of a scan (skipping.py), missing files and outdated copies (archive.py),
+                              improvements of saved pages that the user agrees to (improving_pages.py), the
                               errors of Moodle that a front end tells apart (errors.py), and what a folder is that the
                               user chooses in the window (folder_choice.py)
   cli/                    L4  interactive wizards (config, notifications, database, token),
@@ -552,6 +555,16 @@ goes on in the normal browser.
 - **Links in saved pages** (`local_links.py`): `moves_with_outdated_links` keeps the moves that a page still lacks, and
   `documents_with_updated_links` up to which move a page is current. So no link follows a move twice. A file is matched by its address on Moodle, never by
   its name, because a wrong picture is worse than a dead address. This happens at the end of a run, because the final names are not known before.
+- **Improving saved pages** (`core/improving_pages.py`): that links lead to the local copies is upkeep. To remove or replace content needs the consent of the user, for
+  each improvement by its own name, because a line in cron must not agree to later ones. An improvement is an `Improvement` there: which pages it knows, and what it makes of
+  them. It works without Moodle, recognises a page only by its exact bytes, changes nothing in the database, and a second run finds nothing. The one that exists cleans
+  quizzes and lessons: `--clean-quizzes-and-lessons`, after the sync, and the window of "Full scan...", before the scan, because a scan can fail after the user has agreed.
+  It is no sync and brings no changes of Moodle, so it does not start the command after a sync.
+- **The policy of a saved page** is a second barrier behind the filter of `offline_page.py`. In a cleaned page it is the only one, because its content stays byte for byte.
+  It does not stop a redirect (`<meta http-equiv="refresh">`) in such a content, and not a picture with a network path, which Windows would open.
+  A picture with another name of the same Moodle (`www.`, another port) counts as one of another website, because nobody knows these names.
+  Firefox applies no policy to files on the disk, so a downloaded script or page that such a content embeds still runs there.
+  The links below a cleaned page replace what it embeds, and a relative address gets none if it can leave the folder of the downloads or the content has a `<base>`: this helps, but is no barrier, because the content can hide a `<base>` from the check and can hold any link itself.
 - **Line ends:** content of Moodle is written with `newline=''`, so an archive is the same on every system.
 
 ### 1.6 Rules of the downloads

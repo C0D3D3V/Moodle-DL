@@ -17,6 +17,15 @@ class CanNotGoOnError(Exception):
     "Says why. The user can try it again."
 
 
+def describe_another_run(doubt: str) -> str:
+    "@param doubt: From doubt_about_the_other_run(), or why the user can not go on"
+    text = QCoreApplication.translate(
+        'GoOnAnyway',
+        'Moodle-DL is working in this folder right now. Try again when it has finished. Nothing was changed.',
+    )
+    return f'{text} {doubt}'.strip()
+
+
 def doubt_about_the_other_run(error: RunLockedError) -> str:
     "@return: Empty if the other run surely works"
     if error.leftover is not None:

@@ -118,6 +118,12 @@ def find_move(session: 'Session') -> Move | None:
     return find_move_of(Path(session.opts.path), *_read_saved_folders(session.config))
 
 
+def are_paths_settled(session: 'Session') -> bool:
+    "Otherwise the paths, or even the database, can belong to another folder."
+    move = find_move(session)
+    return move is None or move.can_wait
+
+
 def _read_saved_folders(config: ConfigHelper) -> tuple[Any, Any]:
     return config.get_property_or('misc_files_path'), config.get_property_or('download_path')
 

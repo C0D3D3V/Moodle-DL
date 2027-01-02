@@ -48,7 +48,7 @@ def answers(monkeypatch, request):
         dialog.findChild(confirm.QWidget, pending.pop(0)).click()
         return dialog.result()
 
-    monkeypatch.setattr(confirm._MessageDialog, 'exec', press)
+    monkeypatch.setattr(confirm.MessageDialog, 'exec', press)
     pending_and_questions = pending, questions
     yield pending_and_questions
     assert pending == []

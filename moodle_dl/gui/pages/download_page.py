@@ -20,8 +20,9 @@ from moodle_dl.core.sync import SyncPlan
 from moodle_dl.error_text import describe_error
 from moodle_dl.failures import ArchiveNotMovedError, RunFailureKind, classify_failed_run, describe_failed_run
 from moodle_dl.gui.accessibility import announce, prefers_reduced_motion
+from moodle_dl.gui.dialogs import run_dialog
 from moodle_dl.gui.dialogs.confirm import confirm, tell
-from moodle_dl.gui.dialogs.full_scan import ask_for_full_scan
+from moodle_dl.gui.dialogs.full_scan import FullScanDialog
 from moodle_dl.gui.dialogs.go_on_anyway import (
     CanNotGoOnError,
     doubt_about_the_other_run,
@@ -203,6 +204,9 @@ class DownloadPage(QWidget):
         layout.addWidget(self.browser_message)
         self.login_message = Message()
         layout.addWidget(self.login_message)
+        self.pages_message = Message()
+        self.pages_message.setObjectName('pages_message')
+        layout.addWidget(self.pages_message)
         self.login_needed_message = LoginNeededMessage()
         layout.addWidget(self.login_needed_message)
         self.switched_off_message = SwitchedOffMessage()
@@ -661,12 +665,20 @@ class DownloadPage(QWidget):
         self.login_message.show_text(self.tr('You are logged in again.'), 'success')
 
     def _on_full_scan(self) -> None:
-        if ask_for_full_scan(self, self.config):
+        dialog = FullScanDialog(self, self.config, self.opts)
+        run_dialog(dialog)
+        text, level = dialog.describe_result()
+        if dialog.wants_scan:
             self._scan_for_the_user(is_full=True)
+        # After the start of the scan, because that clears the message of an earlier cleaning.
+        if text:
+            self.pages_message.show_text(text, level)
+            bring_into_sight(self.pages_message)
 
     def _scan_for_the_user(self, is_full: bool) -> None:
         "Files that he skipped only this time are found again."
         self.login_message.clear()
+        self.pages_message.clear()
         self._skipped_this_time.clear()
         self._is_list_replaced = False
         if self._phase in (Phase.PREVIEW, Phase.DONE):
