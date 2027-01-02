@@ -1,6 +1,7 @@
 """If Moodle refuses a single call for a general reason, what the call would have listed does not count as deleted."""
 
 import logging
+import ntpath
 import sqlite3
 from contextlib import closing
 from pathlib import PureWindowsPath
@@ -8,6 +9,7 @@ from types import SimpleNamespace
 
 import pytest
 
+from moodle_dl import file_naming
 from moodle_dl.moodle.mods import common
 from tests.conftest import changed_files, load_configured, sync
 from tests.fake_moodle import moodle_error, section
@@ -115,8 +117,15 @@ def test_a_general_refusal_deletes_nothing(site, configured, function, refusal):
 
 @pytest.mark.parametrize('function', [SUBMISSIONS, ASSESSMENTS, SUBMISSION])
 def test_a_refusal_deletes_no_file_in_a_subfolder_on_windows(site, configured, function, monkeypatch):
-    windows_paths = SimpleNamespace(make_path=lambda *parts: str(PureWindowsPath(*parts)))
-    monkeypatch.setattr(common, 'PT', windows_paths)
+    join_below = common.join_below
+
+    def join_below_on_windows(folder, path):
+        with monkeypatch.context() as patch:
+            patch.setattr(file_naming, 'os', SimpleNamespace(path=ntpath, sep='\\', pardir='..'))
+            patch.setattr(file_naming, 'Path', PureWindowsPath)
+            return join_below(folder, path)
+
+    monkeypatch.setattr(common, 'join_below', join_below_on_windows)
     own, foreign = site.ws[SUBMISSIONS]['submissions'][0], site.ws[SUBMISSION]['submission']
     for submission in (own, foreign):
         submission['contentfiles'][0]['filepath'] = '/sub/'
