@@ -362,6 +362,7 @@ class MoodleService:
             self.scanned_courses.public_ids, self.scanned_courses.listed_ids
         )
 
+        former_addresses = FormerAddresses(moodle_url, load_former_addresses(database.db_file))
         async with request_helper.connections:
             core_contents, errors = await core_handler.async_load_core_contents(
                 courses, ids_missed_last_time=left_out_courses.load_ids_with_a_fault()
@@ -383,6 +384,7 @@ class MoodleService:
                     database.get_all_saved_texts_of_forums(), [pending.file for pending in database.get_pending_files()]
                 ),
                 naming,
+                former_addresses,
                 self.opts.full_sync,
             )
             if self.opts.full_sync:
@@ -396,7 +398,6 @@ class MoodleService:
 
         await _let_a_stop_take_effect()
         logging.debug('Combine API results...')
-        former_addresses = FormerAddresses(moodle_url, load_former_addresses(database.db_file))
         ResultBuilder(moodle_url, version, get_mod_plurals(), former_addresses).add_files_to_courses(
             courses, core_contents, fetched_mods_files
         )

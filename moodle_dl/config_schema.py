@@ -25,6 +25,10 @@ from moodle_dl.types import VIEW_LOGGING_MODS, VIEW_LOGGING_WARNING
 _LOGGED_ONCE_MORE_AFTER_A_CHANGE = (
     f'{VIEW_LOGGING_WARNING}. This is logged again only after the activity changed. See [cookies](cookies.md).'
 )
+_LIMITS_OF_SAVED_PAGES = (
+    'Formulas and some pictures look different than in Moodle, see'
+    ' [saved pages of quizzes and lessons](#saved-pages-of-quizzes-and-lessons).'
+)
 _RISK_OF_OPEN_ATTEMPTS = 'Risk: if the time of an attempt is over, Moodle can hand it in because Moodle-DL reads it.'
 
 
@@ -203,9 +207,19 @@ CONTENT = OptionGroup(
         Option(
             'download_quizzes',
             Switch(),
-            'Your quiz attempts. An attempt arrives after it is finished, and only if the teacher allows you to review'
-            ' it. For open ones see `download_open_quiz_attempts`.',
+            'Your quiz attempts, with all pictures and the feedback that your teacher shows. An attempt arrives after'
+            ' it is finished, and only if the teacher allows you to review it. For open ones see'
+            ' `download_open_quiz_attempts`.',
             False,
+            more=(
+                'If your teacher shows more later, for example after the quiz has closed, the saved page is'
+                ' replaced. If the teacher shows less again, the complete page stays. If the attempt itself changes'
+                ' meanwhile, for example through a new grade, the page with less replaces it, and the complete one'
+                ' is kept as an old version, usually with the ending `_old`. A page that an older version of'
+                ' Moodle-DL saved is replaced only after the attempt itself changes, because nothing tells what it'
+                ' shows.'
+                f' {_LIMITS_OF_SAVED_PAGES}'
+            ),
             since='2.2.0.2',
         ),
         Option(
@@ -248,9 +262,15 @@ SEEN_BY_TEACHERS = OptionGroup(
         Option(
             'download_lessons',
             Switch(),
-            'Of each lesson you have started, the pages you have reached. The grade also needs `download_descriptions`.'
+            'Of each lesson you have started, the pages you have reached, and a page `(feedback)` with your answers in'
+            ' all attempts and the feedback to them. The grade also needs `download_descriptions`.'
             f' {_LOGGED_ONCE_MORE_AFTER_A_CHANGE}',
             False,
+            more=(
+                'What the page `(feedback)` can not have stands in'
+                ' [your answers and the feedback](cookies.md#your-answers-and-the-feedback).'
+                f' {_LIMITS_OF_SAVED_PAGES}'
+            ),
             since='2.2.0.8',
         ),
         Option(
