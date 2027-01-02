@@ -39,6 +39,16 @@ def test_only_the_first_run_says_what_is_off(workdir, path):
     assert saved_in(path)[KEY_OF_THE_NOTE]['options'] == ['download_submissions']
 
 
+def test_the_command_after_a_download_has_a_sentence_of_its_own(workdir, path):
+    edit(path, **{KEY_OF_THE_NOTE: {'options': ['post_sync_command']}})
+
+    result = run_cli('--path', str(workdir))
+
+    output = result.stdout + result.stderr
+    assert 'The command after a download (post_sync_command) does not run any more' in output
+    assert 'These settings were on' not in output
+
+
 def test_a_quiet_run_keeps_it_for_the_next_one(workdir, path):
     quiet = run_cli('--path', str(workdir), '--quiet')
     loud = run_cli('--path', str(workdir))

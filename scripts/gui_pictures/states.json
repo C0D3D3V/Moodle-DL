@@ -50,11 +50,14 @@
   },
   "download": {
     "found-files": "Files found",
+    "command-announced": "A command comes after the download",
     "ticked-file": "A file is ticked",
     "downloading": "Downloading",
     "failed-file": "A file failed",
     "downloaded": "All downloaded",
     "downloaded-without-ffmpeg": "Videos without ffmpeg",
+    "command-running": "The command runs",
+    "command-failed": "The command failed",
     "update-offered": "A video failed",
     "update-running-download": "The update is tried",
     "update-installed-download": "The update is there",
@@ -78,6 +81,7 @@
     "scan-without-database": "Database not readable",
     "scan-stopped": "Scan stopped",
     "waiting-for-the-last-run": "The last run ends",
+    "waiting-for-the-command": "A scan waits for the command",
     "only-moved-files": "Only moved files",
     "skip-not-saved": "Always skip failed, damaged file",
     "skip-not-undone": "Undo of a skip failed, file in use",
@@ -136,6 +140,8 @@
     "updates-installed": "Update for videos is there",
     "updates-pip": "Updates with pip",
     "settings-end": "End, saved",
+    "settings-command": "A command after a download",
+    "settings-wrong-command": "The command is not readable",
     "settings-wrong-server": "A line is no server",
     "settings-not-saved": "Settings not saved, damaged file",
     "settings-switched-off": "Options are off after a damaged file",
@@ -202,6 +208,7 @@
     "mail-news": "New files",
     "mail-post": "A post",
     "mail-failed": "Failed files",
-    "mail-error": "A run that failed"
+    "mail-error": "A run that failed",
+    "mail-command": "A command that failed"
   }
 }

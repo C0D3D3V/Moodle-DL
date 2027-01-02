@@ -17,6 +17,7 @@ from moodle_dl.gui.dialogs.add_public_course_dialog import AddPublicCourseDialog
 from moodle_dl.gui.widgets.switched_off_message import SwitchedOffMessage  # noqa: E402
 from moodle_dl.gui.workers import ReportWorker  # noqa: E402
 from moodle_dl.switched_off import (  # noqa: E402
+    COMMAND,
     KEY_OF_THE_NOTE,
     OPEN_ATTEMPTS,
     SERVERS,
@@ -445,7 +446,21 @@ def test_every_permission_has_a_name(qtbot):
 
         assert len(message.text().split('\n')) == 2
         assert key not in message.text(), 'Give it a name in switched_off_message.py.'
-        assert message.options_btn.isHidden() is not message.settings_btn.isHidden()
+        # The window has no field for the command.
+        has_button = what_is_off.options != (COMMAND,)
+        assert [message.options_btn.isHidden(), message.settings_btn.isHidden()].count(False) == has_button
+
+
+def test_the_button_of_the_options_never_leads_to_the_command(qtbot):
+    message = SwitchedOffMessage()
+    qtbot.addWidget(message)
+    wanted = []
+    message.options_wanted.connect(wanted.append)
+
+    message.show_what_is_off(SwitchedOff(options=(COMMAND,), courses={OPEN_ATTEMPTS: (5,)}), str, is_announced=False)
+    message.options_btn.click()
+
+    assert wanted == ['']
 
 
 def test_a_new_permission_of_a_course_is_named_with_the_courses(start, monkeypatch):

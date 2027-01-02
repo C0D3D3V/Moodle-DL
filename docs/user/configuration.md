@@ -43,7 +43,7 @@ a new one. If you change the damaged file in between without repairing it, the w
 A login and a log out replace the unreadable file at the first try, and so does a Moodle-DL that could not read it at its start. They first
 copy it to `config.json.broken` (then `config.json.broken2` and so on). The copy still contains your token:
 repair it and rename it back, or delete it. If Moodle-DL knew your settings from before, it writes them again, but what needs your permission is off:
-servers without encryption, the options for insecure connections, submissions, lessons and all other downloads that teachers can see, and open quiz attempts.
+servers without encryption, the options for insecure connections, submissions, lessons and all other downloads that teachers can see, open quiz attempts, and the [command after the download](history.md).
 
 After that, the window names on each page what was on and is off now, also for single courses, until you press **Do not show again**. An option that you switch on again is
 not named any more. An option that had no effect is off too but not named, for example open quiz attempts while quizzes were off. The next run on the command line or of cron says it once too, as a warning. A run with
@@ -234,7 +234,7 @@ Moodle-DL writes these options when you log in. A log out removes `token`, `priv
 | `original_name` | a text |  | 1.6 | The name of the course in Moodle when its options were saved first. It is not needed. |
 | `overwrite_name_with` | a text or null | the name in Moodle | 1.6 | Your own name for the course. Its folder gets this name too. |
 | `create_directory_structure` | `true`, `false` | `true` | 1.6 | With `false`, the folder of the course has no subfolders. |
-| `excluded_sections` | a list of section ids | `[]` | 2.2.1.3 | These sections of the course are not downloaded. The window and the wizard show the sections with their ids. |
+| `excluded_sections` | a list of section ids | `[]` | 2.2.1.3 | These sections of the course are not downloaded. Moodle is not asked for your submissions, lessons, quiz attempts, workshops, database entries and forum posts in them, so teachers see no view of them either. For an exam with the Safe Exam Browser, Moodle can still log a refused access, because it gives the list of quizzes only for the whole course. What is already saved stays. A subsection is a section of its own and has to be excluded too. If a teacher hides an excluded section but makes an activity in it available, Moodle does not say that it belongs to the section, so it is still read. The window and the wizard show the sections with their ids. |
 | `download_open_quiz_attempts` | `true`, `false` | as for all courses | 2.4.0 | For this course, it takes the place of the option with the same name for all courses. Only has an effect if `download_quizzes` is `true`. **Risk: if the time of an attempt is over, Moodle can hand it in because Moodle-DL reads it.** The option for all courses has the details. |
 
 ### What is downloaded
@@ -398,10 +398,11 @@ In the window they are under **Settings** (language) and under **Notifications**
 
 | Key | Value | Default | Since | What it does |
 | --- | --- | --- | --- | --- |
+| `post_sync_command` | a text | no command | 2.4.0 | A command that Moodle-DL runs after each run that brought something new, for example for a backup or a history with git, see [a command after the download](history.md). No shell runs it. Dangerous with a command that you do not know, because it may do all that you may do. After a [damaged file](#if-configjson-cannot-be-read) was replaced, it is off. |
 | `sentry_dsn` | a text |  | 1.0 | The address (DSN) of your own Sentry project that receives error reports. It looks like `"https://PUBLIC_KEY@SENTRY_HOST/PROJECT_ID"`. |
 | `switched_off_after_damage` | an object | written by Moodle-DL | 2.4.0 | A note of Moodle-DL, you never have to write it. After a [damaged file](#if-configjson-cannot-be-read) was replaced, it says what is off now. It switches nothing on. Normally it is missing. |
 | `$schema` | a text |  | 2.4.0 | Lets an editor check the file, see [Check the file in an editor](#check-the-file-in-an-editor). Moodle-DL ignores it. |
 
-**`sentry_dsn`:** A report holds the error, the log lines before it and the name of your computer. The tokens and cookies that Moodle-DL knows are censored.
+**`sentry_dsn`:** A report holds the error, the log lines before it and the name of your computer. The tokens and cookies that Moodle-DL knows are censored. Arguments and output of your own programs are not in it.
 
 <!-- The reference ends here. -->

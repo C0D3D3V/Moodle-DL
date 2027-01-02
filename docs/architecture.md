@@ -72,6 +72,7 @@ moodle_dl/
     remembered_answers.py     calls web service functions that log a view only after a change, and keeps notes, such as
                               which posts a forum discussion had when it was read
     open_attempts.py          reads open quiz attempts, only with their option and only if their time is not over
+    wanted_activities.py      which activities are left out, asked before the requests for their details
     quiz_list.py              asks for the lists of quizzes, only after a change if Moodle logs an entry for it
     quiz_rules.py             which rules block a quiz, only for the option for open attempts
     view_logging.py           opt in and "only once" for activities whose page logs a view
@@ -92,7 +93,8 @@ moodle_dl/
   downloader/             L2  DownloadService (async task pool, status), Task (one file), extractors/ (yt-dlp),
                               guarded_clients.py (aiohttp and yt-dlp ask page_guard.py before each request and
                               redirect), existing_folders.py (reuses folders whose long names older versions cut later),
-                              external_program.py (runs a program of external_file_downloaders),
+                              external_program.py (runs a program of external_file_downloaders), program_run.py (starts any
+                              program of the user and ends it with its children, on Windows through windows_job.py),
                               skippable_wait.py (ends the wait for a server when the user skips the file),
                               stored_paths.py (finds the file of an earlier sync before it is moved or renamed),
                               local_links.py (points addresses in saved pages to the downloaded files,
@@ -107,7 +109,7 @@ moodle_dl/
   core/                   L3  what the front ends call: Session (session.py), which Moodle is behind an address (site_check.py,
                               and public_settings.py reads what it offers, login_ways.py names the ways to offer), each way to
                               log in and the logout (login.py, and web_login.py for a login in a browser), courses and sections (courses.py), a sync
-                              (sync.py), how to watch and stop it (run_control.py), one run at a time (run_lock.py),
+                              (sync.py), the command of the user after it (post_sync_command.py), how to watch and stop it (run_control.py), one run at a time (run_lock.py),
                               skipping files of a scan (skipping.py), missing files and outdated copies (archive.py),
                               improvements of saved pages that the user agrees to (improving_pages.py), the
                               errors of Moodle that a front end tells apart (errors.py), and what a folder is that the
@@ -167,7 +169,8 @@ and after that `gui/start_error.py` shows it.
      arrives because of it, the run ends with the error;
    - every mod in `mods/` fetches its instances for all courses at once (`*_get_*_by_courses`) and the
      details per instance (attempts, submissions, discussions...), skipping work when the mod is
-     switched off and using the last known timestamp per module to load only newer content; submissions and
+     switched off and using the last known timestamp per module to load only newer content. `WantedActivities` (`wanted_activities.py`)
+     says which activities the user wants, and only these are asked for details; submissions and
      lesson pages come from `remembered_answers.py` unless Moodle reports a change, and the list of quizzes from `quiz_list.py`;
    - `ResultBuilder` turns sections, modules, descriptions, mod results and links found in HTML into
      a flat `Course.files` list of `File` objects. A file of Moodle that a text shows or links becomes an
@@ -198,7 +201,7 @@ and after that `gui/start_error.py` shows it.
    one failure stands for all. A moved file only changes its place on disk. Every finished task is saved to
    the database. The placeholder of a hidden post that an older version saved becomes an old version of the post, once that is saved. At the end, addresses in saved HTML and Markdown files are pointed to the downloaded copies
    (`local_links.py`).
-4. `send_news()` sends the changes and the failed tasks to the channels; `main.py` releases the lock. The changes count as sent
+4. `send_news()` sends the changes and the failed tasks to the channels, and `run_post_sync_command()` starts the command of the user, if there is one; `main.py` releases the lock. The changes count as sent
    as soon as one remote channel worked, so that a broken channel never makes the others repeat a message. A retry per channel needs the state
    per channel in the database.
 
@@ -339,7 +342,7 @@ the next start corrects the rest or asks again. The schema stays, so older versi
 - `delete_old_files()` and `forget_files()` do nothing before the user has answered. After "Not now" with few files, only old files in this folder can be deleted. The window also looks before it opens "Missing files" and "Outdated copies".
 
 A `RunControl` reports the phases of a run and can stop it from any thread. A stop during the scan raises `RunStoppedError`,
-which is no failure. During the download it skips what is not complete, and the user still hears about what has arrived.
+which is no failure. During the download it skips what is not complete, and the user still hears about what has arrived. During the command of the user it ends only the command.
 A scan ends at once while it waits for Moodle, else after the current step (comparing, writing to the database). The cookies are the exception: they are
 written to a file, so a stop waits until they are fetched, for several minutes if Moodle does not answer then.
 The answer to a request that logs a view is still remembered if it comes within three seconds, so that the next scan does not ask again.
@@ -444,7 +447,8 @@ goes on in the normal browser.
   - For the name alone nothing is downloaded (`File.has_renamed_activity`). If the file is not at its path, entry and file stay as they are,
     also in the preview, and the next sync tries again (`StoredPaths.leave_out_waiting_moves()`). So it makes no difference whether the student deleted it or its drive is away.
   - What Moodle does not list, like old posts or the content of a switched off option, moves as a copy of its entry (`follow_new_name()`, `File.is_only_in_archive`).
-    No option holds back such a move, except an excluded section and a file that is always skipped.
+    No option holds back such a move, except an excluded section and a file that is always skipped. The section that the activity has now
+    decides, not the one of the entry: the files of an excluded activity keep the old name until its section is included again.
   - Older versions saved a text once for each name of its activity. One entry goes to the present name, if possible the one that has it. The others are reported as deleted,
     and their files stay.
 - **Names** (`file_naming.py`): `FileNaming` makes the names of files and folders. It carries the option `restricted_filenames` and has no default. The
@@ -459,6 +463,15 @@ goes on in the normal browser.
 - **A subsection lies in the folder of its section** (`moodle/subsections.py`), as on the course page. Without a listed parent, for example a hidden one, it lies in the
   folder of the course. Only the tag that Moodle adds for the app is removed from the name, because every other change of a name would move files. An excluded section
   does not exclude its subsections: the choice knows only ids, and Moodle lists each subsection with an id of its own.
+- **An excluded section** (`moodle/wanted_activities.py`) costs no request for an activity in it, and everything that the archive has of these activities counts as
+  not read, so it stays, also if the activity was in another section before. A section that a teacher hides is an exception: Moodle does not list its activities at all, so what
+  was saved of them elsewhere counts as deleted. The lists of a whole course are still asked for, because only they name
+  activities that the course page does not show, such as one that is made available in a hidden section. The user can exclude these too, with the section id -3, or -1 in a config of an older version. Then a course without
+  a wanted quiz is left out of the list of quizzes, and a quiz that is not on its page counts as not read, also if it was deleted. The same holds for entries of older versions
+  with an instance id. A noted file (`moodle/pending_files.py`) follows its forum: it comes if the section of today is wanted and gets the id of that section, but the section name and the folder of the
+  time when it was noted, like the other files of its discussion. If Moodle does not list the forum, the section in the note decides. A change of an excluded quiz is no reason to ask for the list of quizzes. Its rules are
+  asked only with `download_open_quiz_attempts` and only if the course also has a wanted quiz, because they decide whether the list of the course logs something, and those of the wanted quizzes first.
+  The answers of an excluded activity in `remembered_answers.py` count as not used. If its section is included again after more than a year, its views are logged once more.
 - **A damaged course page** (`moodle/course_sections.py`) never moves or repeats a file. If a section, an activity, or the name, id or type of one can not be read, nothing
   tells where its files are, so the course is left out of this run like one that Moodle refuses. An odd summary, description or address of an activity, and a file with an odd
   name or folder, are left out alone, and no file of the course counts as deleted in this run. The same holds if an activity whose only file is its address, like an external tool,
@@ -546,6 +559,7 @@ goes on in the normal browser.
   each improvement by its own name, because a line in cron must not agree to later ones. An improvement is an `Improvement` there: which pages it knows, and what it makes of
   them. It works without Moodle, recognises a page only by its exact bytes, changes nothing in the database, and a second run finds nothing. The one that exists cleans
   quizzes and lessons: `--clean-quizzes-and-lessons`, after the sync, and the window of "Full scan...", before the scan, because a scan can fail after the user has agreed.
+  It is no sync and brings no changes of Moodle, so it does not start the command after a sync.
 - **The policy of a saved page** is a second barrier behind the filter of `offline_page.py`. In a cleaned page it is the only one, because its content stays byte for byte.
   It does not stop a redirect (`<meta http-equiv="refresh">`) in such a content, and not a picture with a network path, which Windows would open.
   A picture with another name of the same Moodle (`www.`, another port) counts as one of another website, because nobody knows these names.
@@ -565,6 +579,10 @@ goes on in the normal browser.
 - **Which errors stop the other files** (`download_service.py`): one that Moodle checks before it looks at the file (token, account, maintenance) does so at once. A missing
   database connection can pass in seconds, so it does so only after three failures in a row. A status 503 without an error of Moodle never does, because a cache or
   firewall can send it for single files in every run, and all files behind them would never arrive.
+- **The command after a sync** (`core/post_sync_command.py`) runs under the lock of the run, after the notifications, and gets the changes of `send_news()`. It raises nothing but Ctrl+C:
+  the caller gets a `CommandResult` and tells the channels about a failure. Its list is a temporary file as standard input, because a pipe would block if the command never
+  reads. `RunControl.start_command()` makes a stop from now on end the command. Messages that the user has to act on come before it. Arguments, paths and output can hold secrets of other
+  programs, so all about it goes into `PROGRAM_LOG`. Of an external program, an error names only the program without its folder, the reason and the exit status. `connect_sentry()` drops that, and the command lines that Sentry notes itself. The option has `needs_permission`: it can only be removed by hand, and who damages the file with that must not get the command back.
 - **External programs** (`external_program.py`) start in a new folder, and their files move to the target folder afterwards. Comparing the target folder before and after would
   not work, because other downloads write there too. Nothing tells a program that hangs from one that works silently, so Moodle-DL reports it and the user
   ends it. A wrong entry in the option fails its links, otherwise they would be stored as downloaded.

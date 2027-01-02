@@ -19,6 +19,7 @@ from moodle_dl.moodle.mods.workshop import WorkshopMod
 from moodle_dl.moodle.remembered_answers import RememberedAnswers
 from moodle_dl.moodle.request_helper import RequestHelper
 from moodle_dl.moodle.saved_posts import SavedPosts
+from moodle_dl.moodle.wanted_activities import WantedActivities
 from moodle_dl.types import Course, File
 
 ALL_MODS = [
@@ -46,6 +47,7 @@ def get_all_mods(
     saved_posts: SavedPosts,
     naming: FileNaming,
     former_addresses: FormerAddresses,
+    wanted_activities: WantedActivities,
     is_full_sync: bool = False,
 ) -> list[MoodleMod]:
     result = []
@@ -61,6 +63,7 @@ def get_all_mods(
                 saved_posts,
                 naming,
                 former_addresses,
+                wanted_activities,
                 is_full_sync,
             )
         )

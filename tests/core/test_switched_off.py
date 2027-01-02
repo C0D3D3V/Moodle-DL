@@ -115,6 +115,20 @@ def test_the_note_switches_nothing_on(open_program, path):
     assert 'skip_cert_verify' not in saved_in(path)
 
 
+@pytest.mark.parametrize(('entry', 'is_named'), [('sh backup.sh', True), (' ', False), (5, False)])
+def test_the_command_after_a_download_is_off_until_it_is_entered_again(open_program, path, entry, is_named):
+    edit(path, post_sync_command=entry)
+    config = open_program()
+    path.write_bytes(DAMAGED)
+
+    save_twice(config)
+
+    assert config.get_post_sync_command() is None
+    assert config.get_switched_off().has_command is is_named
+    edit(path, post_sync_command='sh new.sh')
+    assert not open_program().get_switched_off().has_command
+
+
 def test_open_attempts_of_all_courses_name_no_single_one_and_count_only_with_quizzes(open_program, path):
     edit(path, download_open_quiz_attempts=True)
     with_quizzes = open_program()

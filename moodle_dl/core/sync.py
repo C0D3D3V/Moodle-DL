@@ -1,5 +1,6 @@
 """
-One sync: plan_sync() finds out what is new, download() brings it, send_news() tells the user. sync() does all three.
+One sync: plan_sync() finds out what is new, download() brings it, send_news() tells the user, and
+run_post_sync_command() starts the command of the user. sync() does all of it.
 The errors that end a run are those of the requests, the database and the disk, see classify_failed_run().
 """
 
@@ -7,11 +8,13 @@ import asyncio
 import copy
 import logging
 import sqlite3
+from collections.abc import Callable
 from dataclasses import dataclass
 
 from moodle_dl.blocking_call import wait_for_blocking_call
 from moodle_dl.core.left_out_courses import remember_left_out_courses, tell_about_left_out_courses
 from moodle_dl.core.moved_moodle import follow_moved_moodle
+from moodle_dl.core.post_sync_command import CommandResult, run_post_sync_command
 from moodle_dl.core.run_control import RunControl, RunPhase, RunStoppedError
 from moodle_dl.core.session import Session
 from moodle_dl.database import StateRecorder
@@ -30,6 +33,7 @@ from moodle_dl.moodle.saved_placeholders import replace_saved_placeholders
 from moodle_dl.notifications.notification_service import NotificationService
 from moodle_dl.notifications.notifier import (
     notify_about_error,
+    notify_about_failed_command,
     notify_about_failed_downloads,
     notify_about_pending_changes,
 )
@@ -167,14 +171,16 @@ def _without(tasks: list[Task], explained: list[Task]) -> list[Task]:
     return [task for task in tasks if task not in explained]
 
 
-def send_news(services: list[NotificationService], database: StateRecorder, failed_downloads: list[Task]) -> bool:
+def send_news(
+    services: list[NotificationService], database: StateRecorder, failed_downloads: list[Task]
+) -> list[Course]:
     """
     Also what an earlier run could not send. What no channel has received is sent again after the next run.
-    @return: Whether there were changes to send
+    @return: The changes that there were to send
     """
-    has_changes = notify_about_pending_changes(services, database)
+    changes = notify_about_pending_changes(services, database)
     notify_about_failed_downloads(services, failed_downloads)
-    return has_changes
+    return changes
 
 
 def is_news_overdue(session: Session, plan: SyncPlan) -> bool:
@@ -193,24 +199,58 @@ def report_failed_run(services: list[NotificationService], error: BaseException)
         notify_about_error(services, error)
 
 
-def sync(session: Session, control: RunControl, services: list[NotificationService]) -> list[Task]:
+def report_failed_command(services: list[NotificationService], result: CommandResult) -> None:
+    "Does nothing if the command has worked, or was stopped."
+    if result.failure is not None:
+        notify_about_failed_command(services, result.failure)
+
+
+def sync(
+    session: Session,
+    control: RunControl,
+    services: list[NotificationService],
+    on_needed_login: Callable[[LoginNeededError], None] = lambda _error: None,
+) -> list[Task]:
     """
     Blocks until its end, and must not be called inside an event loop. The caller hands an error to report_failed_run().
+    @param on_needed_login: Tells it before the command of the user runs, which can need an hour. Each
+        LoginNeededError that this function raises was handed to it before.
     @return: The failed downloads
     @raise RunStoppedError: The user has stopped it before the download. Later, a stop ends it early without an error.
     @raise LoginNeededError: Also after a part of the files has arrived, and after the news about them were sent
     """
-    plan = asyncio.run(plan_sync(session, control))
-    failed_downloads = asyncio.run(download(session, plan, control))
+    try:
+        plan = asyncio.run(plan_sync(session, control))
+        failed_downloads = asyncio.run(download(session, plan, control))
+    except LoginNeededError as error:
+        on_needed_login(error)
+        raise
     needed_login, failed_downloads = asyncio.run(find_needed_login(session, failed_downloads, control))
     control.enter(RunPhase.NOTIFYING)
-    has_changes = send_news(services, plan.database, failed_downloads)
+    changes = send_news(services, plan.database, failed_downloads)
+    try:
+        if needed_login is None:
+            tell_about_left_out_courses(services, plan.database, plan.scanned_courses)
+        else:
+            on_needed_login(needed_login)
+    except (Exception, SystemExit):
+        # The next run does not give these changes to the command again.
+        _run_command(session, control, services, changes)
+        raise
+    _run_command(session, control, services, changes)
     if needed_login is not None:
         raise needed_login
-    tell_about_left_out_courses(services, plan.database, plan.scanned_courses)
-    if not has_changes and not any(course.files for course in plan.courses):
+    if not changes and not any(course.files for course in plan.courses):
         if plan.scanned_courses.left_out or plan.scanned_courses.missed:
             logging.info('No changes found in the other courses of the configured Moodle-Account.')
         else:
             logging.info('No changes found for the configured Moodle-Account.')
     return failed_downloads
+
+
+def _run_command(
+    session: Session, control: RunControl, services: list[NotificationService], changes: list[Course]
+) -> None:
+    result = run_post_sync_command(session, changes, control)
+    if result is not None:
+        report_failed_command(services, result)

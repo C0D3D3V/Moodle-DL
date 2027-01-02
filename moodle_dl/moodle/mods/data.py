@@ -51,7 +51,7 @@ class DataMod(MoodleMod):
                 },
             )
 
-        await self.add_database_files(result)
+        await self.add_database_files(self.select_wanted(result))
         return result
 
     async def add_database_files(self, databases: dict[int, dict[int, dict]]):

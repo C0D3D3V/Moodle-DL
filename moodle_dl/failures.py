@@ -25,6 +25,7 @@ from moodle_dl.downloader.errors import (
     VideoDownloadError,
 )
 from moodle_dl.error_text import describe_error, describe_error_with_type
+from moodle_dl.language import N_
 from moodle_dl.moodle.error_answers import (
     CODES_FOR_THE_BROWSER,
     CODES_OF_MAINTENANCE,
@@ -199,6 +200,8 @@ class RunFailureKind(Enum):
     DATABASE = auto()
     # config.json does not say which courses the user wants.
     CHOICE_OF_COURSES = auto()
+    # The files are there, and only the command of the user after the download has failed.
+    COMMAND = auto()
     UNEXPECTED = auto()
 
 
@@ -287,6 +290,51 @@ def _kind_of_status(status: int) -> tuple[DownloadFailureKind, str]:
     return kind_of_status.get(status, other_kind), str(int(status))
 
 
+class CommandFailureKind(Enum):
+    WRONG_ENTRY = auto()
+    NOT_FOUND = auto()
+    NOT_STARTED = auto()
+    EXIT_STATUS = auto()
+    TIME_LIMIT = auto()
+    # Something else on the computer has ended it.
+    KILLED = auto()
+
+
+REASONS_OF_A_FAILED_COMMAND = {
+    CommandFailureKind.NOT_FOUND: N_('The program was not found on this computer.'),
+    CommandFailureKind.NOT_STARTED: N_('This computer could not start it.'),
+    CommandFailureKind.EXIT_STATUS: N_('It ended with error {status}.'),
+    CommandFailureKind.TIME_LIMIT: N_('It was ended after one hour, because other runs have to wait for it.'),
+    CommandFailureKind.KILLED: N_('Something else on this computer ended it.'),
+}
+
+
+class PostSyncCommandError(Exception):
+    "The files are saved all the same. The text has neither an argument nor output of the command."
+
+    def __init__(self, kind: CommandFailureKind, name: str = '', exit_status: int = 0, last_line: str = '') -> None:
+        """
+        @param name: Empty if the entry in config.json is wrong
+        @param last_line: Of the output, without the secrets that are known. It is foreign text, so only the window
+            shows it.
+        """
+        self.kind = kind
+        self.name = name
+        self.exit_status = exit_status
+        self.last_line = last_line
+        if kind is CommandFailureKind.WRONG_ENTRY:
+            text = (
+                'Your files are saved, but no command ran after the download: the entry post_sync_command in'
+                ' config.json must be a text in which each quote has its end.'
+            )
+        else:
+            text = (
+                f'Your files are saved, but the command {name} from config.json (post_sync_command) did not work.'
+                f' {REASONS_OF_A_FAILED_COMMAND[kind].format(status=exit_status)}'
+            )
+        super().__init__(text)
+
+
 class ArchiveNotMovedError(Exception):
     "Its cause is the failure. See follow_moved_moodle()"
 
@@ -319,6 +367,8 @@ def classify_failed_run(error: BaseException) -> RunFailureKind:
         return kinds.MOVED_FOR_NOW if error.is_temporary else kinds.MOVED
     if isinstance(error, UnencryptedMoodleError):
         return kinds.UNENCRYPTED
+    if isinstance(error, PostSyncCommandError):
+        return kinds.COMMAND
     if isinstance(error, UnreadableChoiceError):
         return kinds.CHOICE_OF_COURSES
     if isinstance(error, NoWebServiceError):

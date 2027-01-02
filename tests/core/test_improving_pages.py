@@ -502,6 +502,34 @@ def test_command_line_cleans_after_the_full_sync(workdir, site, configured, page
     assert len(list(workdir.rglob('*_old.html'))) == 1
 
 
+@pytest.mark.parametrize(('flags', 'old_pages_for_the_command'), [((), []), (('--full-sync',), [3])])
+def test_only_the_sync_starts_the_command_of_the_user(
+    workdir, site, configured, pages, flags, old_pages_for_the_command
+):
+    copies = workdir.parent / 'copies'
+    script = workdir.parent / 'backup.py'
+    script.write_text(
+        'import pathlib, shutil, sys, tempfile\n'
+        f'copies = pathlib.Path({str(copies)!r})\n'
+        'copies.mkdir(exist_ok=True)\n'
+        'folder = tempfile.mkdtemp(dir=copies)\n'
+        f'for number, page in enumerate(pathlib.Path({str(workdir)!r}).rglob("Quiz (attempt*.html")):\n'
+        '    shutil.copy(page, pathlib.Path(folder, str(number)))\n',
+        encoding='utf-8',
+    )
+    config, _ = configured
+    config.set_property('post_sync_command', f'"{sys.executable}" "{script}"')
+    add_quiz(site, attempt(1, 'finished', timemodified=1_790_009_999), attempt(2, 'finished'), attempt(3, 'finished'))
+
+    result = run_cli('--path', str(workdir), *flags, '--clean-quizzes-and-lessons')
+
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert {read_kind_of_page(page) for page in pages} == {PageKind.OTHER}
+    runs = copies.iterdir() if copies.exists() else []
+    kinds = [[read_kind_of_page(page) for page in run.iterdir()] for run in runs]
+    assert [kinds_of_run.count(PageKind.OLD) for kinds_of_run in kinds] == old_pages_for_the_command
+
+
 def test_full_sync_alone_cleans_nothing(workdir, configured, pages):
     config, opts = configured
 

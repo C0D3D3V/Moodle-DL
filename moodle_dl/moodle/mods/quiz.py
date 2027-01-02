@@ -66,7 +66,12 @@ class QuizMod(MoodleMod):
     async def real_fetch_mod_entries(
         self, courses: list[Course], core_contents: dict[int, list[dict]]
     ) -> dict[int, dict[int, dict]]:
-        on_course_pages = {course.id: _find_visible_quizzes(core_contents.get(course.id, [])) for course in courses}
+        # Moodle can log an entry for the list, so a course where nothing can be wanted is left out.
+        on_course_pages = {
+            course.id: _find_visible_quizzes(core_contents.get(course.id, []))
+            for course in courses
+            if self._page_allows_wanted_quiz(course.id, core_contents.get(course.id, []))
+        }
         courses_with_open_attempts = {
             course_id for course_id in on_course_pages if self.config.should_download_open_quiz_attempts_of(course_id)
         }
@@ -74,15 +79,18 @@ class QuizMod(MoodleMod):
             {course_id: modules.keys() for course_id, modules in on_course_pages.items()},
             ask_for_all=self.is_full_sync,
             courses_with_open_attempts=courses_with_open_attempts,
+            is_quiz_wanted=self.wanted_activities.is_wanted,
         )
 
         result = {}
         for course_id, visible_quizzes in on_course_pages.items():
             listed = quizzes_of_courses.get(course_id, QuizzesOfCourse([], []))
-            is_wanted = course_id in courses_with_open_attempts
+            wants_open_attempts = course_id in courses_with_open_attempts and any(
+                self.wanted_activities.is_wanted(course_id, quiz['coursemodule']) for quiz in listed.quizzes
+            )
             # Reading an open attempt needs the current list.
-            reads_open_attempts = is_wanted and not listed.names_of_logged
-            if is_wanted and listed.names_of_logged:
+            reads_open_attempts = wants_open_attempts and not listed.names_of_logged
+            if wants_open_attempts and listed.names_of_logged:
                 logging.info(
                     'Open quiz attempts of course %d are left out, because Moodle could log a refused access to these'
                     ' quizzes: %s',
@@ -108,12 +116,17 @@ class QuizMod(MoodleMod):
                 self.add_unread_part(quiz, _is_not_from_attempt)
                 self.add_module(result, course_id, module_id, quiz)
 
-        await self.add_quizzes_files(result)
+        await self.add_quizzes_files(self.select_wanted(result))
         for course_id in on_course_pages.keys() - quizzes_of_courses.keys():
             quizzes_off_course_page = {'files': []}
             self.add_unread_part(quizzes_off_course_page, _is_off_course_page)
             result.setdefault(course_id, {})[None] = quizzes_off_course_page
         return result
+
+    def _page_allows_wanted_quiz(self, course_id: int, sections: list[dict]) -> bool:
+        return self.wanted_activities.are_wanted_off_course_page(course_id) or any(
+            self.wanted_activities.is_wanted(course_id, module['id']) for module in self.find_modules(sections)
+        )
 
     def _get_files_of_introduction(self, quiz: dict) -> list[dict]:
         files = [dict(file) for file in quiz['introfiles']]

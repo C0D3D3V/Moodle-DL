@@ -16,6 +16,7 @@ KEY_OF_THE_NOTE = 'switched_off_after_damage'
 SERVERS = 'send_token_unencrypted_to'
 OPEN_ATTEMPTS = 'download_open_quiz_attempts'
 ALL_LESSON_PAGES = 'download_all_lesson_pages'
+COMMAND = 'post_sync_command'
 
 # For these, every value that is not empty counts as true.
 _LOOSELY_READ_OPTIONS = ('download_submissions', 'download_lessons')
@@ -50,6 +51,15 @@ class SwitchedOff:
     def weaker_checks(self) -> tuple[str, ...]:
         checks = keys_of_permissions(CONFIG, Risk.WEAKER_CHECK)
         return tuple(key for key in self.options if key in checks)
+
+    @property
+    def choices_of_content(self) -> tuple[str, ...]:
+        "The options that stand under What to download"
+        return tuple(key for key in self.options if key not in (*self.weaker_checks, COMMAND))
+
+    @property
+    def has_command(self) -> bool:
+        return COMMAND in self.options
 
     @property
     def has_open_attempts_of_all_courses(self) -> bool:
@@ -256,6 +266,8 @@ def _is_course_id(value: str) -> bool:
 
 def _is_on(settings: Mapping[str, Any], key: str) -> bool:
     value = settings.get(key)
+    if key == COMMAND:
+        return isinstance(value, str) and bool(value.strip())
     return bool(value) if key in _LOOSELY_READ_OPTIONS else value is True
 
 

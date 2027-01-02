@@ -25,6 +25,7 @@ from moodle_dl.moodle.moodle_service import MoodleService
 from moodle_dl.moodle.request_helper import RequestHelper
 from moodle_dl.types import File, MoodleDlOpts
 from tests.fake_moodle import PRIVATE_TOKEN, TOKEN, FakeMoodle
+from tests.fake_sentry import FakeSentry
 from tests.keep_alive import KeepAliveRequestHandler
 from tests.known_config_keys import unknown_keys, watch_config_keys
 
@@ -259,6 +260,15 @@ class FakeMessenger:
             'from moodle_dl.notifications.telegram.telegram_shooter import TelegramShooter;'
             f'TelegramShooter.API_URL = {self.url!r}'
         )
+
+
+@pytest.fixture
+def sentry():
+    "Not connected yet"
+    with HTTPServer(host='127.0.0.1', port=0) as server:
+        fake_sentry = FakeSentry(server)
+        yield fake_sentry
+        fake_sentry.close()
 
 
 @pytest.fixture

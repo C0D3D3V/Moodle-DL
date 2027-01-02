@@ -15,7 +15,14 @@ import pytest
 
 from moodle_dl.config import UnreadableChoiceError
 from moodle_dl.downloader.errors import MissingCookiesError, OpenedOnlyOnceError, PartlyDownloadedActivityError
-from moodle_dl.failures import DownloadFailureKind, MovedMoodleError, RunFailureKind, UnencryptedMoodleError
+from moodle_dl.failures import (
+    CommandFailureKind,
+    DownloadFailureKind,
+    MovedMoodleError,
+    PostSyncCommandError,
+    RunFailureKind,
+    UnencryptedMoodleError,
+)
 from moodle_dl.file_naming import FileNaming
 from moodle_dl.left_out_courses import LeftOutCourse, Reason, whole_list_is_refused
 from moodle_dl.main import get_parser
@@ -535,6 +542,39 @@ def test_every_kind_of_failure_has_a_sentence_and_only_commands_that_exist(send)
     # parse_args() would also take the start of an option.
     options = {option for action in get_parser()._actions for option in action.option_strings}
     assert {command.split()[1] for command in commands} <= options
+
+
+@all_channels
+@pytest.mark.parametrize(
+    ('kind', 'sentence_en', 'sentence_de'),
+    [
+        (CommandFailureKind.NOT_FOUND, 'The program was not found', 'Das Programm wurde auf diesem Computer nicht'),
+        (CommandFailureKind.NOT_STARTED, 'This computer could not start it', 'Dieser Computer konnte ihn nicht'),
+        (CommandFailureKind.EXIT_STATUS, 'It ended with error 128.', 'Er endete mit dem Fehler 128.'),
+        (CommandFailureKind.TIME_LIMIT, 'It was ended after one hour', 'Er wurde nach einer Stunde beendet'),
+        (CommandFailureKind.KILLED, 'Something else on this computer', 'Etwas anderes auf diesem Computer'),
+        (CommandFailureKind.WRONG_ENTRY, 'is not written correctly', 'ist nicht richtig geschrieben'),
+    ],
+)
+def test_failed_command_says_that_the_files_are_saved_and_shows_no_output(
+    send, channel, kind, sentence_en, sentence_de
+):
+    name = '' if kind is CommandFailureKind.WRONG_ENTRY else 'save history.sh'
+    error = PostSyncCommandError(kind, name, 128, 'the output')
+    english, german = (send(channel, 'error', error, language=language) for language in ('en', 'de'))
+
+    assert 'The command after the download failed' in english.title
+    assert 'Der Befehl nach dem Download ist fehlgeschlagen' in german.title
+    for sent, saved, sentence in (
+        (english, 'Your files are saved', sentence_en),
+        (german, 'Deine Dateien sind gespeichert', sentence_de),
+    ):
+        text = ' '.join(html.unescape(sent.text).split())
+        assert saved in text
+        assert sentence in text
+        assert name in text
+        assert 'the output' not in text
+        assert sent.count == 1
 
 
 @all_channels

@@ -218,6 +218,8 @@ class Risk(Enum):
     HANDED_IN = auto()
     WEAKER_CHECK = auto()
     TOKEN_READABLE = auto()
+    # Of the user, and not of Moodle-DL. It may do all that he may do.
+    STARTS_A_PROGRAM = auto()
 
 
 @dataclass(frozen=True)

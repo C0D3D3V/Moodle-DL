@@ -35,5 +35,6 @@ The pages below explain single topics and the options in `config.json`. They app
 
 - [Read everything again after an update: `--full-sync`](full-sync.md)
 - [Run Moodle-DL periodically or via Telegram](periodic-runs.md)
+- [Run a command after the download, for example for a history with git](history.md)
 - [Telegram notifications](telegram.md)
 - [Run with Docker](docker.md)

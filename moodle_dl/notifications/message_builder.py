@@ -8,10 +8,13 @@ from typing import Any
 
 from moodle_dl.failures import (
     NEXT_TRIES,
+    REASONS_OF_A_FAILED_COMMAND,
+    CommandFailureKind,
     DownloadFailure,
     DownloadFailureKind,
     MovedMoodleError,
     NextTry,
+    PostSyncCommandError,
     RunFailureKind,
     classify_failed_run,
     describe_for_a_bug_report,
@@ -214,12 +217,27 @@ _RUN_FAILURES = {
         N_('Nothing was downloaded. The files you already have stay as they are.'),
         N_('Choose your courses again on the page Courses, or run moodle-dl --config.'),
     ),
+    RunFailureKind.COMMAND: (
+        N_('The command after the download failed'),
+        N_('Your files are saved, but the command {name} did not work. {reason}'),
+        N_(
+            'Check the script, or the command in config.json (post_sync_command). It runs again after the next'
+            ' download.'
+        ),
+    ),
     RunFailureKind.UNEXPECTED: (
         N_('Moodle-DL stopped unexpectedly'),
         N_('The files you already have stay as they are. Moodle-DL tries again next time.'),
         N_('If this keeps happening, report it at {url} with the text below. Remove private data first.'),
     ),
 }
+_WRONG_ENTRY_OF_THE_COMMAND = (
+    N_('The command after the download failed'),
+    N_(
+        'Your files are saved, but no command ran: the entry post_sync_command in config.json is not written correctly.'
+    ),
+    N_('Correct the entry.'),
+)
 _WITH_TECHNICAL_TEXT = (
     RunFailureKind.CONNECTION,
     RunFailureKind.MOODLE_PROBLEM,
@@ -644,7 +662,14 @@ class MessageBuilder:
             'url': ISSUES_URL,
             'host': error.host if isinstance(error, MovedMoodleError) else '',
         }
-        title, text, advice = (self._gettext(part).format(**values) for part in _RUN_FAILURES[kind])
+        parts = _RUN_FAILURES[kind]
+        if isinstance(error, PostSyncCommandError):
+            if error.kind is CommandFailureKind.WRONG_ENTRY:
+                parts = _WRONG_ENTRY_OF_THE_COMMAND
+            else:
+                reason = self._gettext(REASONS_OF_A_FAILED_COMMAND[error.kind]).format(status=error.exit_status)
+                values |= {'name': error.name, 'reason': reason}
+        title, text, advice = (self._gettext(part).format(**values) for part in parts)
         has_technical_text = kind in _WITH_TECHNICAL_TEXT
         return self._create_message(
             MessageKind.PROBLEM,

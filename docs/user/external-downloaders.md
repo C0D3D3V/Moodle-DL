@@ -51,7 +51,7 @@ link counts as downloaded.
 Moodle-DL remembers only the largest file. If the activity moves to another section, only this file moves with it, and
 if the link changes, only this file is renamed to `_old`.
 
-The download ends with the program. What it started in the background is stopped on Linux and macOS, so a script has
+The download ends with the program. What it started in the background is stopped, so a script has
 to wait for the programs it starts.
 
 A link that was downloaded is not given to the program again in the next run.

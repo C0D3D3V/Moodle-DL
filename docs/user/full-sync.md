@@ -58,6 +58,8 @@ moodle-dl --path ~/moodle --clean-quizzes-and-lessons
 
 It needs no Moodle, no login and only seconds. Together with `--full-sync`, the sync comes first, and if it fails, nothing is cleaned. In the GUI, **Full scan...** counts the
 old pages and offers to clean them, with the scan or without it. After **Log out**, only the command line can do it, because the GUI then shows the login.
+The cleaning never starts [a command after the download](history.md). With both options, that command runs after the sync and before the cleaning, so a backup gets
+the cleaned pages with the next run that brings something new.
 
 - Only the beginning and the end of a page are replaced, which were the same in all pages. Your answers and everything else of the page stay exactly as they are, and so do the
   time and the rights of the file. Only the look changes. This can not be undone.

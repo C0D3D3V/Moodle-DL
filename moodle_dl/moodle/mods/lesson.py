@@ -120,7 +120,7 @@ class LessonMod(MoodleMod):
                 self.add_unread_part(module, lambda file: not _is_from_attempt(file))
             self.add_module(result, course_id, lesson.get('coursemodule', 0), module)
 
-        await self.add_lessons_files(result)
+        await self.add_lessons_files(self.select_wanted(result))
         return result
 
     async def add_lessons_files(self, lessons: dict[int, dict[int, dict]]):
