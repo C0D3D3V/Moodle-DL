@@ -34,6 +34,20 @@ def get_number(answer: Mapping, key: str) -> int | float | None:
     return _get(answer, key, (int, float), None, is_null_allowed=True)
 
 
+def parse_whole_number(value: object) -> int | None:
+    "@return: None for everything that is no usable number. Moodle can also send a number as text."
+    if isinstance(value, str) and value.isdecimal() and len(value) < 19:
+        return int(value)
+    is_number = isinstance(value, (int, float)) and not isinstance(value, bool)
+    # Not true for NaN either
+    return int(value) if is_number and abs(value) <= LARGEST_NUMBER_IN_DATABASE else None
+
+
+def get_whole_number(item: Mapping, key: str) -> int:
+    "@return: 0 for everything that is no usable number"
+    return parse_whole_number(item.get(key)) or 0
+
+
 def get_file_size(file: Mapping) -> int:
     "@return: 0 for an unknown size, also if Moodle sends no whole number. A negative number stays as it is."
     size = file.get('filesize')
