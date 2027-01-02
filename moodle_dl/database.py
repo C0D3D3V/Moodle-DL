@@ -325,17 +325,54 @@ class StateRecorder:
 
     def store_new_path(self, file: File):
         with self._transaction() as cursor:
-            cursor.execute('UPDATE files SET saved_to = ? WHERE file_id = ?;', (file.saved_to, file.file_id))
+            self._store_new_path(cursor, file)
+
+    def store_path_of_old_version(self, file: File, first_path: str | None):
+        """
+        Only for crash_cleanup.py.
+        @param first_path: The path of the file before it became an old version. It is noted until the new version is
+            stored, as a move to itself, so that no program changes links because of it. None removes the note.
+        """
+        with self._transaction() as cursor:
+            self._store_new_path(cursor, file)
+            self._forget_planned_move(cursor, file.file_id)
+            if first_path is not None:
+                cursor.execute(
+                    'INSERT INTO moves_with_outdated_links (move_id, old_path, new_path) VALUES (?, ?, ?);',
+                    (-file.file_id, first_path, first_path),
+                )
+
+    def get_unfinished_replacements(self) -> list[tuple[File, str]]:
+        "The old versions whose new one is not stored yet, each with its first path. Only for crash_cleanup.py."
+        with self._transaction() as cursor:
+            cursor.row_factory = sqlite3.Row
+            cursor.execute(
+                """SELECT files.*, new_path FROM files JOIN moves_with_outdated_links ON move_id = -file_id
+                WHERE old_path = new_path AND saved_to != new_path AND deleted = 0 AND modified = 0 AND moved = 0;"""
+            )
+            return [(File.fromRow(row), row['new_path']) for row in cursor.fetchall()]
+
+    @staticmethod
+    def _store_new_path(cursor: sqlite3.Cursor, file: File):
+        "A document takes along what is known about its links."
+        paths = {'new_path': file.saved_to, 'file_id': file.file_id}
+        # The state of a document that was at the new path before
+        cursor.execute(
+            """DELETE FROM documents_with_updated_links
+            WHERE saved_to = :new_path AND saved_to != (SELECT saved_to FROM files WHERE file_id = :file_id);""",
+            paths,
+        )
+        cursor.execute(
+            """UPDATE documents_with_updated_links SET saved_to = :new_path
+            WHERE saved_to = (SELECT saved_to FROM files WHERE file_id = :file_id);""",
+            paths,
+        )
+        cursor.execute('UPDATE files SET saved_to = ? WHERE file_id = ?;', (file.saved_to, file.file_id))
 
     def store_as_old_version(self, old_file: File, file: File):
         "old_file is an entry of its own, and its path can be new. It becomes the oldest version of file."
         with self._transaction() as cursor:
-            cursor.execute(
-                """UPDATE OR REPLACE documents_with_updated_links SET saved_to = :new_path
-                WHERE saved_to = (SELECT saved_to FROM files WHERE file_id = :file_id);""",
-                {'new_path': old_file.saved_to, 'file_id': old_file.file_id},
-            )
-            cursor.execute('UPDATE files SET saved_to = ? WHERE file_id = ?;', (old_file.saved_to, old_file.file_id))
+            self._store_new_path(cursor, old_file)
             file.old_file = old_file
             self._add_older_versions(cursor, file)
 

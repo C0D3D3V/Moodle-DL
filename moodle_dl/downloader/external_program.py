@@ -21,6 +21,7 @@ from dataclasses import dataclass
 from pathlib import Path, PureWindowsPath
 from typing import Any
 
+from moodle_dl.downloader.file_work import finish_in_thread, wait_for_thread
 from moodle_dl.file_naming import FileNaming
 from moodle_dl.packaged_program import environment_for_other_programs
 from moodle_dl.types import DownloadSkippedError
@@ -126,19 +127,19 @@ class ExternalProgram:
         """
         folder = PT.make_path(parent_folder, f'.moodle-dl-{uuid.uuid4().hex[:8]}')
         is_cancelled = threading.Event()
-        job = thread_pool.submit(self._run_in, folder, lambda: is_cancelled.is_set() or is_skipped())
+        result = None
 
-        def cancel() -> None:
-            is_cancelled.set()
-            job.cancel()
+        def run() -> None:
+            nonlocal result
+            result = self._run_in(folder, lambda: is_cancelled.is_set() or is_skipped())
 
         try:
-            result = await _wait_for_thread(asyncio.wrap_future(job), cancel)
+            await finish_in_thread(run, executor=thread_pool, request_end=is_cancelled.set)
             yield result
         except BaseException:
-            # In all other cases the thread of the program deletes the folder.
-            if job.done() and not job.cancelled() and job.exception() is None:
-                await _wait_for_thread(self._start_removing(folder, shutil.rmtree), lambda: None)
+            # Without a result, the thread of the program has deleted the folder.
+            if result is not None:
+                await wait_for_thread(self._start_removing(folder, shutil.rmtree))
             raise
         if not result.is_known:
             return
@@ -278,16 +279,6 @@ class _SignsOfLife:
                 self._content = content
                 self.note()
         return time.monotonic() - self._last_sign
-
-
-async def _wait_for_thread(future: asyncio.Future, cancel: Callable[[], None]) -> Any:
-    "Also after a cancel, because the thread still works with files."
-    try:
-        return await asyncio.shield(future)
-    except asyncio.CancelledError:
-        cancel()
-        await asyncio.gather(future, return_exceptions=True)
-        raise
 
 
 def _find_result(folder: str, naming: FileNaming, log: logging.Logger | logging.LoggerAdapter) -> ProgramResult:

@@ -6,6 +6,7 @@ import os
 from dataclasses import dataclass
 
 from moodle_dl.database import StateRecorder
+from moodle_dl.downloader.crash_cleanup import CrashCleanup, undo_interrupted_renames
 from moodle_dl.path_identity import find_file_id
 from moodle_dl.types import Course, File
 from moodle_dl.utils import PathTools as PT
@@ -31,6 +32,7 @@ def complete_interrupted_moves(database: StateRecorder) -> None:
         elif os.path.isfile(move.new_path) and not stored_paths.is_stored(move.new_path):
             # The path was free when the move was noted.
             database.complete_planned_move(move)
+    undo_interrupted_renames(database, stored_paths.is_stored)
 
 
 def _stat_if_there(path: str) -> os.stat_result | None:
@@ -72,6 +74,9 @@ class StoredPaths:
         self._entries_at: dict[tuple, list[File]] | None = None
         self._claimed_places: set[tuple] = set()
         self._ids_of_moved_entries: set[int] = set()
+        # Of the files that this run creates
+        self.new_paths: set[str] = set()
+        self.crash_cleanup = CrashCleanup(database, self.is_stored, self.new_paths)
         self._ids_of_folders: dict[str, tuple[int, int] | str] = {}
 
     def claim_previous_place(self, file: File, new_path: str | None) -> PreviousPlace:
@@ -247,6 +252,10 @@ class StoredPaths:
     def is_stored(self, path: str) -> bool:
         return bool(self._get_entries_at(path))
 
+    def is_ours(self, path: str) -> bool:
+        "From any thread. Otherwise the file can belong to the student."
+        return path in self.new_paths or self.is_stored(path)
+
     def _other_entries_at(self, path: str, old_file: File) -> list[File]:
         was_downloaded = old_file.time_stamp > 0 or self._is_as_downloaded(path, old_file)
         return [
@@ -295,9 +304,11 @@ class StoredPaths:
 
     def _get_entries_at(self, path: str) -> list[File]:
         if self._entries_at is None:
-            self._entries_at = {}
+            entries_at: dict[tuple, list[File]] = {}
             for entry in self._database.get_current_entries():
-                self._entries_at.setdefault(self._place_of(entry.saved_to), []).append(entry)
+                entries_at.setdefault(self._place_of(entry.saved_to), []).append(entry)
+            # Only when it is complete, because other threads ask too.
+            self._entries_at = entries_at
         return self._entries_at.get(self._place_of(path), [])
 
     def _place_of(self, path: str) -> tuple:

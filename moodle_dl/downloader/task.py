@@ -1,7 +1,6 @@
 import asyncio
 import contextlib
 import errno
-import functools
 import logging
 import os
 import posixpath
@@ -19,7 +18,6 @@ from io import StringIO
 from pathlib import Path
 from urllib.error import ContentTooShortError
 
-import aiofiles
 import aiohttp
 import html2text
 from yarl import URL
@@ -27,6 +25,7 @@ from yt_dlp.utils import DownloadCancelled
 
 from moodle_dl.bundled_tools import with_paths_of_tools
 from moodle_dl.config import problem_of_yt_dlp_options
+from moodle_dl.downloader.crash_cleanup import flush_to_disk
 from moodle_dl.downloader.errors import (
     MissingCookiesError,
     OpenedOnlyOnceError,
@@ -36,6 +35,8 @@ from moodle_dl.downloader.errors import (
 from moodle_dl.downloader.existing_folders import reuse_folders_cut_longer
 from moodle_dl.downloader.external_program import ExternalProgram, ProgramResult, find_command
 from moodle_dl.downloader.extractors import add_additional_extractors
+from moodle_dl.downloader.file_work import finish_in_thread, open_in_thread
+from moodle_dl.downloader.foreign_files import ForeignFiles
 from moodle_dl.downloader.guarded_clients import GuardedYoutubeDL, trace_config_of_guard
 from moodle_dl.downloader.shortcuts import (
     TEXT_EXTENSION,
@@ -152,6 +153,7 @@ class Task:
         self._created_folders: list[str] = []
 
         self._path_before_rename = ''
+        self._crash_cleanup = stored_paths.crash_cleanup.for_file(file)
 
         self._stored_paths = stored_paths
         # Asked before any task runs, because later another file can be at the old path.
@@ -180,13 +182,14 @@ class Task:
     @property
     def moved_file(self) -> MovedFile | None:
         "Set if the task has finished and the file is at another path than before."
+        old_path = self._crash_cleanup.first_path or self._previous.path_in_links
         if (
-            self._previous.path_in_links in ('', self.file.saved_to)
+            old_path in ('', self.file.saved_to)
             or self.status.state in (TaskState.INIT, TaskState.FAILED)
             or not os.path.isfile(self.file.saved_to)
         ):
             return None
-        return MovedFile(self._previous.path_in_links, self.file.saved_to)
+        return MovedFile(old_path, self.file.saved_to)
 
     def _has_name_from_moodle(self) -> bool:
         "All other files get their name or extension during the download."
@@ -253,9 +256,10 @@ class Task:
         @return: Path to the touched target file
         """
         check_is_in_storage_folder(target_path, self.opts.download_path)
-        target_path = self._find_unused_path(target_path)
+        target_path = self._crash_cleanup.take_path(target_path) or self._find_unused_path(target_path)
         PT.touch_file(target_path)
         self._created_files.add(target_path)
+        self._stored_paths.new_paths.add(target_path)
         return target_path
 
     def _find_unused_path(self, wanted_path: str) -> str:
@@ -303,7 +307,7 @@ class Task:
         self._report_after_failure(DlEvent.ERROR_ANSWER_STAYS)
 
     def _restore_renamed_file(self) -> None:
-        "The new version did not arrive, and the database still has the old path."
+        "The new version did not arrive, and the database can still have the old path."
         if self._path_before_rename == '':
             return
         if os.path.exists(self._path_before_rename):
@@ -311,10 +315,12 @@ class Task:
             logging.info('[%d] The old file is now %r', self.task_id, self.file.old_file.saved_to)
             self._report_after_failure(DlEvent.OLD_FILE_RENAMED)
             return
+        renamed_path = self.file.old_file.saved_to
         try:
-            shutil.move(self.file.old_file.saved_to, self._path_before_rename)
+            shutil.move(renamed_path, self._path_before_rename)
             self.file.old_file.saved_to = self._path_before_rename
-        except OSError as err:
+            self._crash_cleanup.store_rename(renamed_path, first_path=None)
+        except Exception as err:
             logging.warning('[%d] %r could not get its name back: %s', self.task_id, self._path_before_rename, err)
             self._report_after_failure(DlEvent.OLD_FILE_RENAMED)
 
@@ -331,6 +337,10 @@ class Task:
         if self._previous.is_shared or not os.path.isfile(old_path):
             return
 
+        if self._crash_cleanup.first_path:
+            self._path_before_rename = self._crash_cleanup.first_path
+            return
+
         logging.debug('[%d] Renaming old file', self.task_id)
 
         new_path = PT.get_unused_path_of_old_version(
@@ -339,12 +349,15 @@ class Task:
             else old_path
         )
 
+        self._path_before_rename = old_path
         try:
             shutil.move(old_path, new_path)
             self.file.old_file.saved_to = new_path
-            self._path_before_rename = old_path
-        except OSError:
-            logging.warning('[%d] Failed to renaming old file %r to %r', self.task_id, old_path, new_path)
+            self._crash_cleanup.store_rename(old_path, first_path=old_path)
+        except Exception as err:
+            if self.file.old_file.saved_to == old_path:
+                self._path_before_rename = ''
+            logging.warning('[%d] Failed to rename old file %r to %r: %s', self.task_id, old_path, new_path, err)
 
     class YtLogger:
         "logger for yt-dlp"
@@ -480,6 +493,8 @@ class Task:
             if not self.opts.yt_dlp_options.keys() & {'outtmpl', 'paths'}:
                 raise
             logging.info('[%d] yt_dlp_options lead out of the download folder, to %r', self.task_id, final_filename)
+        # real_run() flushes only the last video of a link, and none of an activity that logs a view.
+        flush_to_disk(final_filename)
         self.file.saved_to = final_filename
 
     def is_blocked_for_yt_dlp(self, url: str):
@@ -619,6 +634,7 @@ class Task:
         ydl = GuardedYoutubeDL(
             with_paths_of_tools(ydl_opts),
             self._page_guard(sends_cookies_to=lambda url: ydl.cookiejar.get_cookie_header(url) is not None),
+            foreign_files=ForeignFiles(self._stored_paths, lambda path: path == self._crash_cleanup.first_path),
             check_skip=self._end_skipped_video,
             before_first_request=before_first_request,
             finished_template=output_template,
@@ -646,8 +662,10 @@ class Task:
         self.status.yt_dlp_was_skipped = False
         ydl._download_retcode = 0  # pylint: disable=protected-access
         try:
-            loop = asyncio.get_running_loop()
-            is_successful = await loop.run_in_executor(self.thread_pool, functools.partial(ydl.download, dl_url)) == 0
+            return_code = await finish_in_thread(
+                ydl.download, dl_url, executor=self.thread_pool, request_end=self.request_skip
+            )
+            is_successful = return_code == 0
         except DownloadCancelled:
             raise DownloadSkippedError() from None
         except Exception as yt_err:
@@ -725,15 +743,17 @@ class Task:
     def _move_from_program(self, result: ProgramResult, name: str, new_paths: dict[str, str]) -> bool:
         path = Path(result.folder) / name
         part = result.parts[name]
-        new_path = PT.get_unused_path_without_added_dot(
-            str(Path(self.destination) / name), is_folder=name in part.folders
-        )
+        wanted_path = str(Path(self.destination) / name)
+        is_folder = name in part.folders
+        temporary_path = None if is_folder else self._crash_cleanup.take_path(wanted_path)
+        new_path = temporary_path or PT.get_unused_path_without_added_dot(wanted_path, is_folder)
         try:
             os.rename(path, new_path)
         except OSError as err:
             logging.debug('[%d] %r can not be moved: %s', self.task_id, str(path), err)
             return False
         new_paths[name] = new_path
+        self._stored_paths.new_paths.add(new_path)
         # Noted at once, because other tasks can save files in a moved folder while the next part has to wait.
         self._created_files.update(new_path + file.removeprefix(name) for file in part.files)
         self._created_folders.extend(new_path + folder.removeprefix(name) for folder in part.folders)
@@ -800,17 +820,7 @@ class Task:
     async def _move_old_file_to_another_drive(self, old_path: str, wanted_path: str):
         self.file.saved_to = self.create_target_file(wanted_path)
         should_stop = threading.Event()
-        # No task, because asyncio.run() cancels all tasks at its end, and the thread would go on alone.
-        copying = asyncio.get_running_loop().run_in_executor(
-            None, _copy_to_disk, old_path, self.file.saved_to, should_stop
-        )
-        try:
-            await asyncio.shield(copying)
-        except asyncio.CancelledError:
-            should_stop.set()
-            # A copy that is still open can not be deleted on Windows, and elsewhere it could be created again.
-            await asyncio.gather(copying, return_exceptions=True)
-            raise
+        await finish_in_thread(_copy_to_disk, old_path, self.file.saved_to, should_stop, request_end=should_stop.set)
         self.report_success()
         self._created_files.discard(self.file.saved_to)
         try:
@@ -981,7 +991,8 @@ class Task:
                 )
                 text = build_text_of_address(address)
             else:
-                text = build_shortcut(extension, address, self.file.saved_to.removesuffix(f'.{extension}'))
+                path = self._crash_cleanup.final_path_of(self.file.saved_to)
+                text = build_shortcut(extension, address, path.removesuffix(f'.{extension}'))
             await self._write_text_unchanged(text.replace('\n', '\r\n') if extension == 'url' else text)
 
     def set_path(self, ignore_attributes: bool = False, force_file_extension=None):
@@ -1037,8 +1048,8 @@ class Task:
 
     async def _write_text_unchanged(self, text: str) -> None:
         # Without newline='' Windows writes every \r\n as \r\r\n.
-        async with aiofiles.open(self.file.saved_to, 'w', encoding='utf-8', newline='') as text_file:
-            await text_file.write(text)
+        async with open_in_thread(self.file.saved_to, 'w', encoding='utf-8', newline='') as text_file:
+            await finish_in_thread(text_file.write, text)
 
     async def create_data_url_file(self):
         url_to_download = self.file.content_fileurl
@@ -1048,8 +1059,8 @@ class Task:
         with urllib.request.urlopen(url_to_download) as response:
             data = response.read()
 
-        async with aiofiles.open(self.file.saved_to, "wb") as target_file:
-            await target_file.write(data)
+        async with open_in_thread(self.file.saved_to, 'wb') as target_file:
+            await finish_in_thread(target_file.write, data)
 
     async def _download_page_with_token(self) -> None:
         await self.external_download_url(add_token=True, delete_if_successful=True, needs_moodle_cookies=False)
@@ -1181,6 +1192,7 @@ class Task:
             await self._get_download_method()()
 
             logging.debug('[%d] Download finished', self.task_id)
+            await self._crash_cleanup.finish(self._created_files, self._find_unused_path)
             self.set_utime()
             self.report_success()
         except FileNotAvailableError as reason:
@@ -1376,7 +1388,7 @@ class Task:
                                 raise ContentRangeError(f"[{self.task_id}] Server continued with another file")
 
                             if file_obj is None:
-                                file_obj = await open_files.enter_async_context(aiofiles.open(dest_path, "wb"))
+                                file_obj = await open_files.enter_async_context(open_in_thread(dest_path, 'wb'))
                             chunks = resp.content.iter_chunked(self.opts.global_opts.download_chunk_size)
                             while (chunk := await self._skippable.wait_for(anext(chunks, None))) is not None:
                                 if self.status.skip_requested:
@@ -1387,10 +1399,10 @@ class Task:
                                 if 0 < max_size <= total_bytes_received:
                                     self.report_received_bytes(-total_bytes_received)
                                     raise FileNotAvailableError('it is larger than max_file_size allows')
-                                await file_obj.write(chunk)
+                                await finish_in_thread(file_obj.write, chunk)
 
                         if file_obj is not None and not file_obj.closed:
-                            await file_obj.close()
+                            await finish_in_thread(file_obj.close)
 
                         if content_length >= 0 and total_bytes_received < content_length:
                             raise ContentTooShortError(
@@ -1445,7 +1457,7 @@ class Task:
                             can_continue_on_fail = False
                             # Clean up failed file because we can not recover
                             if file_obj is not None and not file_obj.closed:
-                                await file_obj.close()
+                                await finish_in_thread(file_obj.close)
                             file_obj = None
 
                             # TODO: If download can be continued and size > 0,
@@ -1507,6 +1519,8 @@ def _copy_to_disk(source: str, target: str, should_stop: threading.Event) -> Non
     with open(source, 'rb') as source_file, open(target, 'wb') as target_file:
         while not should_stop.is_set() and (chunk := source_file.read(1024 * 1024)):
             target_file.write(chunk)
+        if should_stop.is_set():
+            return
         PT.flush_to_disk(target_file)
     shutil.copystat(source, target)
 

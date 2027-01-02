@@ -5,6 +5,7 @@ from pathlib import Path
 
 from moodle_dl.config import ConfigHelper
 from moodle_dl.database import StateRecorder
+from moodle_dl.downloader.crash_cleanup import is_unfinished_replacement
 from moodle_dl.downloader.shortcuts import extensions_for
 from moodle_dl.downloader.task import Task
 from moodle_dl.types import Course, DownloadStatus, MoodleDlOpts
@@ -48,8 +49,8 @@ class FakeDownloadService:
 
     def _save_files(self, course: Course) -> None:
         for file in course.files:
-            if file.is_move_to_new_name:
-                # With its old name in the database, the next sync that moves files finds it.
+            if file.is_move_to_new_name or is_unfinished_replacement(self.database, file):
+                # The entry stays as it is, so the next sync moves the file, or replaces the unfinished one.
                 continue
 
             if file.moved and os.path.exists(file.old_file.saved_to):

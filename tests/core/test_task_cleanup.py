@@ -7,12 +7,12 @@ import sqlite3
 import sys
 import threading
 
-import aiofiles.threadpool
 import pytest
 from pytest_httpserver import HTTPServer
 from werkzeug import Response
 
 from moodle_dl.database import StateRecorder
+from moodle_dl.downloader import file_work
 from moodle_dl.downloader import task as task_module
 from moodle_dl.downloader.download_service import DownloadService
 from moodle_dl.downloader.task import Task
@@ -121,7 +121,7 @@ def opened_files(monkeypatch):
         opened.append(open(*args, **options))
         return opened[-1]
 
-    monkeypatch.setattr(aiofiles.threadpool, 'sync_open', remember)
+    monkeypatch.setattr(file_work, 'open', remember, raising=False)
     return opened
 
 

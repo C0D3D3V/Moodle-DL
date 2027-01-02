@@ -93,6 +93,9 @@ moodle_dl/
                               guarded_clients.py (aiohttp and yt-dlp ask page_guard.py before each request and
                               redirect), existing_folders.py (reuses folders whose long names older versions cut later),
                               external_program.py (runs a program of external_file_downloaders),
+                              file_work.py (work with files in threads, a stopped task waits for it),
+                              foreign_files.py (yt-dlp never writes over a file that can belong to the student),
+                              crash_cleanup.py (repairs what a killed run leaves of a replaced file, can be removed),
                               skippable_wait.py (ends the wait for a server when the user skips the file),
                               stored_paths.py (finds the file of an earlier sync before it is moved or renamed),
                               local_links.py (points addresses in saved pages to the downloaded files,
@@ -346,6 +349,32 @@ An error that ends a scan starts no more requests either, see `gather_or_cancel(
 A file ends at once while it waits for a server. yt-dlp waits in a thread that nobody can interrupt, so it looks at the wish with each
 request and each piece of data, after 20 seconds without data at the latest, unless `socket_timeout` in `yt_dlp_options` says otherwise.
 ffmpeg, which joins, converts or loads a video for yt-dlp, and the move of a file to another drive are not interrupted.
+Ctrl+C and the end of the window cancel the task of each file. Before it removes its files and gives the old version its name back, it waits for its thread
+(`file_work.py`), because a late thread would empty or replace the old version. A wait of more than a second is logged once.
+Every write of a download that goes on in a thread goes through `file_work.py`.
+
+The process can also end at any moment: the window ends it two seconds after the stop, and a run can be killed or lose its power. Only
+`crash_cleanup.py` is for that. It stores the path of the old version directly after it got `_old`, and after it got its name back. Only between these two steps the
+database names a path where nothing is. A new version is flushed to the disk before the database names it. Two things can not be promised after a power failure: on
+macOS a flush does not reach the drive itself, and if the files are on another drive than the database, the new name of the old version can arrive later than its entry.
+
+With the path of the old version, its first path is noted until the new version is stored: in `moves_with_outdated_links`, as a move of this path to itself, which
+changes no links (`get_unfinished_replacements()`). A run that finds the note leaves the old version where it is. What lies at the path of the new version
+can be the unfinished file of the ended run or a file of the student. So the new version gets a temporary name (`.moodle-dl-<entry>-<number>`, the same in each run) until
+it is complete. It replaces the other file only if the whole content of that file is the start of the new version. Otherwise the file stays, and the new version gets
+a number. If Moodle does not list the file any more, or has changed it again, nothing can tell, and the unfinished file stays.
+A saved error message of Moodle is the exception: its entry keeps the first path and is marked until the file has arrived.
+
+yt-dlp chooses the name of a video itself, and with `nopart`, `overwrites` or without `continuedl` it writes over a file with this name. `foreign_files.py` renames such
+a file to `_old` first, also without a crash, unless the database or this run knows it. After a crash it does so with every option, or yt-dlp would take a file of the
+student for the new version. Afterwards the renamed file goes only if its whole content is the start of the new video. Without these options, a file that is already
+there counts as the complete video.
+
+So there are two parts. The wait after a stop (`file_work.py` and its calls) is needed. The repair after a crash can be removed if it gets too complex: delete
+`crash_cleanup.py`, `tests/core/test_crashed_writes.py`, the lines that name `crash_cleanup` in `task.py`, `stored_paths.py` and `fake_download_service.py`, and
+`store_path_of_old_version()` and `get_unfinished_replacements()` in `database.py`. Then a crash during a replacement leaves an unfinished file that the database names as
+the old version. A note that is still in a database does no harm, because nothing else reads it.
+
 An activity whose page logs a view counts as opened directly before the first request, so a skip before it does not use up the only try.
 Ctrl+C is different: it ends the process, during a scan after up to three seconds for the answer to a request that logs a view, and the next run sends the news. The numbers of a download change too often for
 events, so who shows them reads `RunControl.download.status` at an interval of his own.
