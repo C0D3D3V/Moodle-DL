@@ -10,7 +10,7 @@ from tests.conftest import run_cli, write_config
 
 NOTE = {
     'options': ['download_submissions'],
-    'courses': [303],
+    'courses': {'download_open_quiz_attempts': [303]},
     'servers': ['files.example'],
     'copy': 'config.json.broken',
 }

@@ -18,6 +18,7 @@ from gui_pictures import LARGE_FONT, PAGE_SIZES, SIZE_OF_DIALOGS, demo_site
 from gui_pictures.camera import SECONDS_FOR_A_STEP, Camera, GuideCamera, PageCamera
 from gui_pictures.components import sample_of_components
 from moodle_dl import config_file
+from moodle_dl.config_schema import CONFIG, keys_of_permissions
 from moodle_dl.core.errors import LoggedOutError
 from moodle_dl.core.folder_choice import FolderState
 from moodle_dl.core.login import CheckedLogin, OldCookiesError
@@ -64,7 +65,7 @@ from moodle_dl.left_out_courses import LeftOutCourse, Reason, whole_list_is_refu
 from moodle_dl.moodle.login_guard import UnencryptedFileError
 from moodle_dl.moodle.request_helper import RequestRejectedError
 from moodle_dl.sqlite_transaction import transaction
-from moodle_dl.switched_off import KEY_OF_THE_NOTE, OPEN_ATTEMPTS, PERMISSIONS
+from moodle_dl.switched_off import KEY_OF_THE_NOTE, OPEN_ATTEMPTS
 from moodle_dl.types import MoodleDlOpts, TaskState
 from tests.conftest import make_opts
 from tests.gui.fake_browser import FakeWebLoginView
@@ -628,7 +629,7 @@ class _FirstUse:
         self._config_path.write_bytes(before)
 
     @contextlib.contextmanager
-    def _options_that_are_off(self, **note: list) -> Iterator[None]:
+    def _options_that_are_off(self, **note: list | dict) -> Iterator[None]:
         copy = self._config_path.with_name('config.json.broken')
         copy.write_text('{', encoding='utf-8')
         message = self.page.switched_off_message
@@ -645,8 +646,8 @@ class _FirstUse:
         if self.camera.wants('options-switched-off') or self.camera.wants('courses-switched-off'):
             courses = list(self.window.config_page._course_checkboxes)[:1]
             with self._options_that_are_off(
-                options=[key for key in PERMISSIONS if key not in (OPEN_ATTEMPTS, 'use_all_ciphers')],
-                courses=courses,
+                options=[key for key in keys_of_permissions(CONFIG) if key not in (OPEN_ATTEMPTS, 'use_all_ciphers')],
+                courses={OPEN_ATTEMPTS: courses},
                 servers=['files.nordhaven.example', 'media.nordhaven.example:8080'],
             ):
                 self.camera.take(self.window, 'options-switched-off')

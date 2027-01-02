@@ -64,9 +64,9 @@ What else a new option needs:
 
 - Its default also goes into `test_the_defaults_of_the_users_stay`, so that nobody changes a default by mistake. A new `download_...` switch has
   to be asked for by a run, otherwise `test_a_run_asks_only_for_keys_of_the_schema` fails.
-- An option that teachers can notice, or that is risky, needs the permission of the user. Its text has the warning, and its key goes into
-  `_PERMISSIONS` in `moodle_dl/config.py`, so that it is off after a damaged file. If it can also be set for one course,
-  `_without_permissions()` and `_find_permissions()` there have to know it too. They look only at the options of a course that they name.
+- An option that teachers can notice, or that is risky, needs the permission of the user. Its text has the warning, and `needs_permission` names
+  the risk. Then it is off after a damaged file, and the log and the message about it name it, also as an option of a course. If it only has an effect
+  with another switch, `only_with` names that one. A new key also needs its name in `gui/widgets/switched_off_message.py`, otherwise `test_every_permission_has_a_name` fails.
 
 ### Dependencies and advisories
 

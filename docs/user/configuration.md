@@ -301,9 +301,9 @@ Moodle-DL writes these options when you log in. A log out removes `token`, `priv
 | `max_parallel_downloads` | a whole number above 0, at most 50 | `10` | 2.4.0 | How many files are downloaded at the same time. Flag: `--max-parallel-downloads`. |
 | `max_parallel_yt_dlp` | a whole number above 0, at most 32 | `5` | 2.4.0 | How many videos are downloaded at the same time, never more than `max_parallel_downloads`. Also limits [external programs](external-downloaders.md). Flag: `--max-parallel-yt-dlp`. |
 | `download_chunk_size` | a whole number above 0, at most 10485760 | `102400` | 2.4.0 | How many bytes of a file are read at once. Flag: `--download-chunk-size`. |
+| `skip_cert_verify` | `true`, `false` | `false` | 2.4.0 | Does not check the certificate of a server. Dangerous: somebody in the same network can pretend to be your Moodle and get your login. Flag: `--skip-cert-verify`, `--no-skip-cert-verify`. |
 | `allow_insecure_ssl` | `true`, `false` | `false` | 2.4.0 | Allows connections to servers that were not updated for a long time. They are less safe. Flag: `--allow-insecure-ssl`, `--no-allow-insecure-ssl`. |
 | `use_all_ciphers` | `true`, `false` | `false` | 2.4.0 | Allows all encryption methods, also insecure ones. Only needed if the connection fails with an error about ciphers. Flag: `--use-all-ciphers`, `--no-use-all-ciphers`. |
-| `skip_cert_verify` | `true`, `false` | `false` | 2.4.0 | Does not check the certificate of a server. Dangerous: somebody in the same network can pretend to be your Moodle and get your login. Flag: `--skip-cert-verify`, `--no-skip-cert-verify`. |
 | `verbose` | `true`, `false` | `false` | 2.4.0 | Writes more details into the log. `--quiet` wins over it. Flag: `--verbose`, `--no-verbose`. |
 | `send_token_unencrypted_to` | a list of server names | `[]` | 2.4.0 | Servers without encryption that get your token, for example `["files.uni.example"]`. **Dangerous: others in the same network can read the token, and with it they can see your courses, grades and messages, and act in your name.** |
 

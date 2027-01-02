@@ -8,6 +8,7 @@ import re
 from abc import ABC, abstractmethod
 from collections.abc import Iterator
 from dataclasses import dataclass, field
+from enum import Enum, auto
 from functools import cached_property
 from typing import Any
 
@@ -209,6 +210,16 @@ class MapOf(Kind):
         return {'type': 'object', 'additionalProperties': self.kind.to_json_schema()}
 
 
+class Risk(Enum):
+    "Why an option needs the permission of the user. Messages name the options in this order."
+
+    SEEN_BY_TEACHERS = auto()
+    # Moodle can hand in an attempt.
+    HANDED_IN = auto()
+    WEAKER_CHECK = auto()
+    TOKEN_READABLE = auto()
+
+
 @dataclass(frozen=True)
 class Option:
     key: str
@@ -228,6 +239,10 @@ class Option:
     is_required: bool = False
     # Whether the command line has a flag with the same name, which wins over config.json
     has_flag: bool = False
+    # Its text has to warn of this risk. After a damaged file it is off, and the user learns that (switched_off.py).
+    needs_permission: Risk | None = None
+    # The key of a switch without which this option has no effect
+    only_with: str = ''
 
     def to_json_schema(self) -> dict[str, Any]:
         # Editors show the description as plain text.

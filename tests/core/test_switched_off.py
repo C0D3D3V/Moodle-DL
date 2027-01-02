@@ -7,15 +7,17 @@ import os
 
 import pytest
 
-from moodle_dl import config_file
+from moodle_dl import config_file, switched_off
 from moodle_dl.cli.switched_off import tell_once_what_is_off
 from moodle_dl.config import ConfigHelper
 from moodle_dl.config_file import DamagedConfigError
+from moodle_dl.config_kinds import Fields, Option, Risk, Switch
+from moodle_dl.config_schema import CONFIG, COURSE_OPTIONS
 from moodle_dl.core import moved_moodle
 from moodle_dl.core.login import CheckedLogin, log_out, save_checked_login
 from moodle_dl.core.moved_moodle import AddressChange, follow_moved_moodle
 from moodle_dl.core.session import Session
-from moodle_dl.switched_off import KEY_OF_THE_NOTE, SwitchedOff
+from moodle_dl.switched_off import KEY_OF_THE_NOTE, OPEN_ATTEMPTS, SwitchedOff
 from moodle_dl.types import MoodleURL
 from tests.config_on_disk import edit, saved_in
 from tests.conftest import make_opts
@@ -43,7 +45,7 @@ SAVED = {
 }
 LOST = SwitchedOff(
     options=('download_submissions', 'download_kalvidres_and_log_view', 'skip_cert_verify'),
-    courses=(1,),
+    courses={OPEN_ATTEMPTS: (1,)},
     servers=('files.example', 'media.example:8080'),
     copy='config.json.broken',
 )
@@ -123,9 +125,9 @@ def test_open_attempts_of_all_courses_name_no_single_one_and_count_only_with_qui
         path.write_bytes(DAMAGED)
         save_twice(config)
 
-        switched_off = config.get_switched_off()
-        assert switched_off.has_open_attempts_of_all_courses is is_named
-        assert switched_off.courses == ()
+        found = config.get_switched_off()
+        assert found.has_open_attempts_of_all_courses is is_named
+        assert found.courses == {}
 
 
 def test_a_damaged_file_is_replaced_only_after_the_user_has_heard_of_it(open_program, path):
@@ -252,7 +254,7 @@ def test_the_note_shrinks_and_does_not_grow_again_when_the_user_switches_somethi
     switched_off = open_program().get_switched_off()
     assert switched_off.options == ('download_kalvidres_and_log_view', 'skip_cert_verify')
     assert switched_off.servers == ('media.example:8080',)
-    assert switched_off.courses == ()
+    assert switched_off.courses == {}
     for key in switched_off.options:
         config.set_property(key, True)
     config.allow_servers_without_encryption(['media.example:8080'])
@@ -343,8 +345,10 @@ def test_hiding_keeps_what_another_program_has_noted_since_then(open_program, pa
         'x',
         [],
         {},
-        {'options': 7, 'courses': {'1': 2}, 'servers': 'files.example', 'copy': ['x']},
-        {'options': [[], None, 'token'], 'courses': [True, -1, '1', 1.5], 'servers': [None, '/', 'x' * 100_000]},
+        {'options': 7, 'courses': 7, 'servers': 'files.example', 'copy': ['x']},
+        {'options': [[], None, 'token'], 'servers': [None, '/', 'x' * 100_000]},
+        {'courses': {OPEN_ATTEMPTS: [True, -1, '1', 1.5], 'token': [1], 'new': 5}},
+        {'courses': {OPEN_ATTEMPTS: {'1': 2}}},
         {'copy': '../../secret', 'is_told_by_a_run': 'yes'},
         {'copy': 'config.json.broken\n'},
     ],
@@ -360,7 +364,8 @@ def test_a_broken_note_breaks_nothing(open_program, path, note):
 
 
 def test_what_a_newer_version_has_noted_stays(open_program, path):
-    edit(path, download_submissions=False, **{KEY_OF_THE_NOTE: {'options': ['download_submissions', 'new'], 'more': 1}})
+    note_of_a_newer_version = {'options': ['download_submissions', 'new'], 'courses': {'new': [5]}, 'more': 1}
+    edit(path, download_submissions=False, **{KEY_OF_THE_NOTE: note_of_a_newer_version})
     config = open_program()
 
     config.set_property('download_submissions', True)
@@ -370,7 +375,73 @@ def test_what_a_newer_version_has_noted_stays(open_program, path):
 
     note = saved_in(path)[KEY_OF_THE_NOTE]
     assert note['options'] == [*LOST.options, 'new']
+    assert note['courses'] == {OPEN_ATTEMPTS: [1], 'new': [5]}
     assert note['more'] == 1
+
+
+INVENTED = Option('download_invented', Switch(), 'A text', False, needs_permission=Risk.SEEN_BY_TEACHERS)
+
+
+@pytest.mark.parametrize('option', [INVENTED, CONFIG['download_submissions']], ids=lambda option: option.key)
+def test_one_entry_in_the_schema_is_enough_for_a_new_permission_of_a_course(
+    open_program, path, monkeypatch, caplog, option
+):
+    monkeypatch.setattr(switched_off, 'COURSE_OPTIONS', Fields((*COURSE_OPTIONS.options, option)))
+    courses = {'1': {option.key: True, 'excluded_sections': [3]}, '2': {option.key: False}, '3': {option.key: True}}
+    edit(path, download_submissions=False, options_of_courses=courses)
+    config = open_program()
+    path.write_bytes(DAMAGED)
+
+    save_twice(config)
+
+    assert saved_in(path)['options_of_courses'] == {'1': {'excluded_sections': [3]}, '2': {option.key: False}, '3': {}}
+    assert config.get_switched_off().courses == {option.key: (1, 3)}
+    caplog.clear()
+    tell_once_what_is_off(config)
+    assert f'{option.key} of the course 1; {option.key} of the course 3' in warnings_of(caplog)
+    config.set_property('options_of_courses', {'1': {option.key: True}, '2': {}, '3': {}})
+    assert config.get_switched_off().courses == {option.key: (3,)}
+
+
+def test_one_entry_in_the_schema_is_enough_for_a_new_permission_of_all_courses(open_program, path, monkeypatch):
+    dependent = Option(
+        'download_more', Switch(), 'A text', False, needs_permission=Risk.SEEN_BY_TEACHERS, only_with=INVENTED.key
+    )
+    monkeypatch.setattr(switched_off, 'CONFIG', Fields((*CONFIG.options, INVENTED, dependent)))
+    edit(path, download_invented=True, download_more=True)
+    with_both = open_program()
+    edit(path, download_invented=False)
+    without_effect = open_program()
+
+    for config, named in ((with_both, {'download_invented', 'download_more'}), (without_effect, set())):
+        path.write_bytes(DAMAGED)
+        save_twice(config)
+
+        assert not saved_in(path).get('download_more')
+        assert {*config.get_switched_off().options} - {*LOST.options} == named
+
+
+def test_a_switch_of_the_course_counts_for_the_option_that_needs_it(open_program, path, monkeypatch):
+    monkeypatch.setattr(
+        switched_off,
+        'COURSE_OPTIONS',
+        Fields((*COURSE_OPTIONS.options, Option('download_quizzes', Switch(), 'A text'))),
+    )
+    courses = {
+        '1': {OPEN_ATTEMPTS: True},
+        '2': {OPEN_ATTEMPTS: True, 'download_quizzes': True},
+        '3': {OPEN_ATTEMPTS: True, 'download_quizzes': False},
+    }
+    edit(path, options_of_courses=courses)
+    with_quizzes = open_program()
+    edit(path, download_quizzes=False)
+    without_quizzes = open_program()
+
+    for config, named in ((with_quizzes, (1, 2)), (without_quizzes, (2,))):
+        path.write_bytes(DAMAGED)
+        save_twice(config)
+
+        assert config.get_switched_off().courses == {OPEN_ATTEMPTS: named}
 
 
 def test_a_course_without_a_possible_number_is_not_noted(open_program, path):
@@ -381,7 +452,7 @@ def test_a_course_without_a_possible_number_is_not_noted(open_program, path):
 
     save_twice(config)
 
-    assert saved_in(path)[KEY_OF_THE_NOTE]['courses'] == [1]
+    assert saved_in(path)[KEY_OF_THE_NOTE]['courses'] == {OPEN_ATTEMPTS: [1]}
 
 
 def test_the_log_names_the_same_as_the_note(open_program, path, caplog):
@@ -433,7 +504,11 @@ def test_a_run_without_a_window_says_it_once_and_the_window_still_has_it(open_pr
             ('--config', 'checks of the connection', '--skip-cert-verify'),
         ),
         ({'options': ['download_lessons']}, '`moodle-dl --config`', ('--skip-cert-verify', '--send-token')),
-        ({'courses': [1]}, 'again in the window or in config.json', ('--config', '--skip-cert-verify', '--send-token')),
+        (
+            {'courses': {OPEN_ATTEMPTS: [1]}},
+            'again in the window or in config.json',
+            ('--config', '--skip-cert-verify', '--send-token'),
+        ),
     ],
 )
 def test_a_run_only_advises_what_helps(workdir, open_program, path, caplog, note, advice, wrong_advice):

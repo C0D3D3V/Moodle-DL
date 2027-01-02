@@ -12,7 +12,7 @@ from moodle_dl.gui.accessibility import announce
 from moodle_dl.gui.widgets.forms import button
 from moodle_dl.gui.widgets.long_lists import join_first_names
 from moodle_dl.gui.widgets.message import Message
-from moodle_dl.switched_off import ALL_LESSON_PAGES, SwitchedOff
+from moodle_dl.switched_off import ALL_LESSON_PAGES, OPEN_ATTEMPTS, SwitchedOff
 
 
 class SwitchedOffMessage(Message):
@@ -57,19 +57,22 @@ class SwitchedOffMessage(Message):
                 ' written anew. Your files stay, and you can switch the options on again.'
             )
         ]
-        if switched_off.views:
+        views = _names_of_views(switched_off.views)
+        for key, course_ids in switched_off.views_of_courses.items():
+            [name] = _names_of_views([key])
+            views.append(f'{name} ({join_first_names([name_of_course(course_id) for course_id in course_ids])})')
+        if views:
             lines.append(
-                self.tr('Not downloaded any more, because teachers see it: {names}.').format(
-                    names=', '.join(_names_of_views(switched_off.views))
-                )
+                self.tr('Not downloaded any more, because teachers see it: {names}.').format(names=', '.join(views))
             )
         if switched_off.has_open_attempts_of_all_courses:
             lines.append(self.tr('Not saved any more, because Moodle could hand it in: open quiz attempts.'))
-        elif switched_off.courses:
+        elif OPEN_ATTEMPTS in switched_off.courses:
             lines.append(
                 self.tr('Not saved any more, because Moodle could hand it in: open quiz attempts in {courses}.').format(
                     courses=join_first_names(
-                        [name_of_course(course_id) for course_id in switched_off.courses], follows_a_preposition=True
+                        [name_of_course(course_id) for course_id in switched_off.courses[OPEN_ATTEMPTS]],
+                        follows_a_preposition=True,
                     )
                 )
             )
@@ -242,7 +245,7 @@ def _names_of_views(keys: Sequence[str]) -> list[str]:
     if 'download_lessons' in keys and ALL_LESSON_PAGES in keys:
         names['download_lessons'] = QCoreApplication.translate('SwitchedOff', 'Lessons (also pages not reached yet)')
         keys = [key for key in keys if key != ALL_LESSON_PAGES]
-    return [names[key] for key in keys]
+    return [names.get(key, key) for key in keys]
 
 
 def _names_of_checks(keys: Sequence[str]) -> list[str]:
@@ -252,4 +255,4 @@ def _names_of_checks(keys: Sequence[str]) -> list[str]:
         'allow_insecure_ssl': QCoreApplication.translate('SettingsPage', 'Allow old, insecure TLS'),
         'use_all_ciphers': QCoreApplication.translate('SettingsPage', 'Allow all encryption methods'),
     }
-    return [f'"{names[key]}"' for key in keys]
+    return [f'"{names.get(key, key)}"' for key in keys]

@@ -6,8 +6,10 @@ pytest.importorskip('PySide6')
 
 from PySide6.QtCore import QPoint, Qt  # noqa: E402
 
-from moodle_dl import config_file  # noqa: E402
+from moodle_dl import config_file, switched_off  # noqa: E402
 from moodle_dl.config_file import DamagedConfigError  # noqa: E402
+from moodle_dl.config_kinds import Fields, Risk  # noqa: E402
+from moodle_dl.config_schema import CONFIG, COURSE_OPTIONS, keys_of_permissions  # noqa: E402
 from moodle_dl.core.errors import LoggedOutError  # noqa: E402
 from moodle_dl.failures import ExpiredLoginError  # noqa: E402
 from moodle_dl.gui import main_window as main_window_module  # noqa: E402
@@ -16,8 +18,7 @@ from moodle_dl.gui.widgets.switched_off_message import SwitchedOffMessage  # noq
 from moodle_dl.gui.workers import ReportWorker  # noqa: E402
 from moodle_dl.switched_off import (  # noqa: E402
     KEY_OF_THE_NOTE,
-    OPTIONS_THAT_LOG_A_VIEW,
-    PERMISSIONS,
+    OPEN_ATTEMPTS,
     SERVERS,
     SwitchedOff,
 )
@@ -30,7 +31,7 @@ pytestmark = pytest.mark.gui
 DAMAGED = b'{"token": "a-token",,}'
 NOTE = {
     'options': ['download_submissions', 'download_lessons', 'download_all_lesson_pages', 'skip_cert_verify'],
-    'courses': [303, 999],
+    'courses': {OPEN_ATTEMPTS: [303, 999]},
     'servers': ['files.example'],
     'copy': 'config.json.broken',
 }
@@ -109,7 +110,7 @@ def test_a_broken_note_does_not_break_the_start(start, note):
 
 
 def test_every_option_has_its_name_in_the_text(start):
-    main_window = start({'options': list(OPTIONS_THAT_LOG_A_VIEW)})
+    main_window = start({'options': keys_of_permissions(CONFIG, Risk.SEEN_BY_TEACHERS)})
 
     assert main_window.download_page.switched_off_message.text().split('\n')[1] == (
         'Not downloaded any more, because teachers see it: Submissions, Lessons (also pages not reached yet), Videos of'
@@ -119,7 +120,7 @@ def test_every_option_has_its_name_in_the_text(start):
 
 @pytest.mark.parametrize('name', ['download', 'config'])
 def test_the_way_to_a_new_login_stands_above_what_is_off(german, large_font, start, name):
-    main_window = start({**NOTE, 'options': list(PERMISSIONS)})
+    main_window = start({**NOTE, 'options': keys_of_permissions(CONFIG)})
     getattr(main_window, f'act_{name}').trigger()
     page = getattr(main_window, f'{name}_page')
     login, switched_off = page.login_needed_message, page.switched_off_message
@@ -153,7 +154,9 @@ def test_hundreds_of_servers_leave_the_buttons_on_the_page(start):
     ],
 )
 def test_only_buttons_that_lead_to_something_are_there(start, options, courses, servers, buttons):
-    message = start({'options': options, 'courses': courses, 'servers': servers}).download_page.switched_off_message
+    message = start(
+        {'options': options, 'courses': {OPEN_ATTEMPTS: courses}, 'servers': servers}
+    ).download_page.switched_off_message
 
     assert {name for name in ('options', 'settings') if getattr(message, f'{name}_btn').isVisible()} == buttons
     assert message.hide_btn.isVisible()
@@ -176,7 +179,7 @@ def test_the_buttons_lead_to_the_option(start):
 
 
 def test_options_of_courses_lead_to_the_list_of_courses(start):
-    main_window = start({'courses': [303]})
+    main_window = start({'courses': {OPEN_ATTEMPTS: [303]}})
     main_window.config_page.tabs.setCurrentIndex(1)
 
     main_window.download_page.switched_off_message.options_btn.click()
@@ -434,10 +437,23 @@ def test_a_logout_of_another_program_during_a_download_is_named_with_the_result(
 def test_every_permission_has_a_name(qtbot):
     message = SwitchedOffMessage()
     qtbot.addWidget(message)
+    lost = [(key, SwitchedOff(options=(key,))) for key in keys_of_permissions(CONFIG) if key != SERVERS]
+    lost += [(key, SwitchedOff(courses={key: (5,)})) for key in keys_of_permissions(COURSE_OPTIONS)]
 
-    for key in PERMISSIONS:
-        switched_off = SwitchedOff(servers=('files.example',)) if key == SERVERS else SwitchedOff(options=(key,))
-        message.show_what_is_off(switched_off, str, is_announced=False)
+    for key, what_is_off in [*lost, (SERVERS, SwitchedOff(servers=('files.example',)))]:
+        message.show_what_is_off(what_is_off, str, is_announced=False)
 
         assert len(message.text().split('\n')) == 2
+        assert key not in message.text(), 'Give it a name in switched_off_message.py.'
         assert message.options_btn.isHidden() is not message.settings_btn.isHidden()
+
+
+def test_a_new_permission_of_a_course_is_named_with_the_courses(start, monkeypatch):
+    options = Fields((*COURSE_OPTIONS.options, CONFIG['download_submissions']))
+    monkeypatch.setattr(switched_off, 'COURSE_OPTIONS', options)
+
+    main_window = start({'options': ['download_lessons'], 'courses': {'download_submissions': [303, 999]}})
+
+    message = main_window.download_page.switched_off_message
+    assert 'teachers see it: Lessons, Submissions (My databases, course 999).' in message.text()
+    assert message.options_btn.isVisible()
