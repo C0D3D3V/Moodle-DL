@@ -431,6 +431,107 @@
     </message>
 </context>
 <context>
+    <name>CommandMessage</name>
+    <message>
+        <source>Your files are saved, but no command ran after the download: the entry post_sync_command in config.json is not written correctly. Correct it there, or delete this line.</source>
+        <translation>Deine Dateien sind gespeichert, aber nach dem Download lief kein Befehl: Der Eintrag post_sync_command in config.json ist nicht richtig geschrieben. Korrigiere ihn dort, oder lösche diese Zeile.</translation>
+    </message>
+    <message>
+        <source>Your files are saved, but the command {} from config.json did not work.</source>
+        <translation>Deine Dateien sind gespeichert, aber der Befehl {} aus config.json hat nicht funktioniert.</translation>
+    </message>
+    <message>
+        <source>The program was not found on this computer.</source>
+        <translation>Das Programm wurde auf diesem Computer nicht gefunden.</translation>
+    </message>
+    <message>
+        <source>This computer could not start it.</source>
+        <translation>Dieser Computer konnte ihn nicht starten.</translation>
+    </message>
+    <message>
+        <source>It ended with error {}.</source>
+        <translation>Er endete mit dem Fehler {}.</translation>
+    </message>
+    <message>
+        <source>It was ended after one hour, because other runs have to wait for it.</source>
+        <translation>Er wurde nach einer Stunde beendet, weil andere Läufe auf ihn warten müssen.</translation>
+    </message>
+    <message>
+        <source>Something else on this computer ended it.</source>
+        <translation>Etwas anderes auf diesem Computer hat ihn beendet.</translation>
+    </message>
+    <message>
+        <source>If it needs longer, start it once yourself.</source>
+        <translation>Wenn er länger braucht, starte ihn einmal selbst.</translation>
+    </message>
+    <message>
+        <source>Check the script or the command. It runs again after the next download.</source>
+        <translation>Prüfe das Skript oder den Befehl. Nach dem nächsten Download läuft er wieder.</translation>
+    </message>
+    <message>
+        <source>Last line of its output: {}</source>
+        <translation>Letzte Zeile seiner Ausgabe: {}</translation>
+    </message>
+    <message>
+        <source>The log has more details: {}</source>
+        <translation>Mehr Einzelheiten stehen im Protokoll: {}</translation>
+    </message>
+    <message>
+        <source>The terminal in which you started Moodle-DL shows more.</source>
+        <translation>Mehr steht im Terminal, in dem du Moodle-DL gestartet hast.</translation>
+    </message>
+</context>
+<context>
+    <name>CommandSettings</name>
+    <message>
+        <source>Command after a download</source>
+        <translation>Befehl nach dem Download</translation>
+    </message>
+    <message>
+        <source>No command runs after a download, because the entry post_sync_command in config.json is not written correctly.</source>
+        <translation>Nach einem Download läuft kein Befehl, weil der Eintrag post_sync_command in config.json nicht richtig geschrieben ist.</translation>
+    </message>
+    <message>
+        <source>If a download brings something new, Moodle-DL then starts {} on this computer, also in runs in the background. The whole command stands in config.json under post_sync_command.</source>
+        <translation>Wenn ein Download etwas Neues bringt, startet Moodle-DL danach {} auf diesem Computer, auch bei Läufen im Hintergrund. Der ganze Befehl steht in config.json unter post_sync_command.</translation>
+    </message>
+</context>
+<context>
+    <name>CommandState</name>
+    <message>
+        <source>When the files are there, the command {} from config.json runs.</source>
+        <translation>Wenn die Dateien da sind, läuft der Befehl {} aus config.json.</translation>
+    </message>
+    <message>
+        <source>The command {} from config.json is still running. This can take some minutes. If you close Moodle-DL, it ends too.</source>
+        <translation>Der Befehl {} aus config.json läuft noch. Das kann einige Minuten dauern. Wenn du Moodle-DL schließt, endet auch er.</translation>
+    </message>
+    <message>
+        <source>You stopped the command {}. It runs again after the next download.</source>
+        <translation>Du hast den Befehl {} abgebrochen. Nach dem nächsten Download läuft er wieder.</translation>
+    </message>
+    <message>
+        <source>The command {} has run.</source>
+        <translation>Der Befehl {} ist gelaufen.</translation>
+    </message>
+    <message>
+        <source>The scan starts by itself after that.</source>
+        <translation>Der Scan startet danach von selbst.</translation>
+    </message>
+    <message>
+        <source>The command {} from config.json is still running. The scan starts by itself after that.</source>
+        <translation>Der Befehl {} aus config.json läuft noch. Der Scan startet danach von selbst.</translation>
+    </message>
+    <message>
+        <source>The download starts by itself after that.</source>
+        <translation>Der Download startet danach von selbst.</translation>
+    </message>
+    <message>
+        <source>The command {} from config.json is still running. The download starts by itself after that.</source>
+        <translation>Der Befehl {} aus config.json läuft noch. Der Download startet danach von selbst.</translation>
+    </message>
+</context>
+<context>
     <name>ConfigPage</name>
     <message>
         <source>Courses</source>
@@ -965,10 +1066,6 @@
         <translation>Der letzte Lauf wird noch beendet...</translation>
     </message>
     <message>
-        <source>The scan starts by itself after that.</source>
-        <translation>Der Scan startet danach von selbst.</translation>
-    </message>
-    <message>
         <source>One moment</source>
         <translation>Einen Moment</translation>
     </message>
@@ -997,6 +1094,14 @@
         <translation>Scan abbrechen</translation>
     </message>
     <message>
+        <source>Stop command</source>
+        <translation>Befehl abbrechen</translation>
+    </message>
+    <message>
+        <source>Ends only the command. Your files stay.</source>
+        <translation>Beendet nur den Befehl. Deine Dateien bleiben.</translation>
+    </message>
+    <message>
         <source>Open Moodle</source>
         <translation>Moodle öffnen</translation>
     </message>
@@ -1007,6 +1112,10 @@
     <message>
         <source>Stop waiting</source>
         <translation>Nicht mehr warten</translation>
+    </message>
+    <message>
+        <source>Stopping...</source>
+        <translation>Wird abgebrochen...</translation>
     </message>
     <message>
         <source>Moodle-DL has also run somewhere else in the meantime, so your list was no longer right. Your download has not started yet.</source>
@@ -1159,10 +1268,6 @@
     <message>
         <source>Your browser did not open. Open this address yourself: {}</source>
         <translation>Dein Browser hat sich nicht geöffnet. Öffne diese Adresse selbst: {}</translation>
-    </message>
-    <message>
-        <source>The download starts by itself after that.</source>
-        <translation>Der Download startet danach von selbst.</translation>
     </message>
     <message>
         <source>Keep waiting</source>

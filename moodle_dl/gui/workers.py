@@ -19,8 +19,9 @@ from moodle_dl.core.errors import LoginNeededError
 from moodle_dl.core.left_out_courses import tell_about_left_out_courses
 from moodle_dl.core.moved_folder import Move, MoveKind, UnreadableDatabaseError, find_move, follow
 from moodle_dl.core.moved_moodle import find_noted_address, follow_moved_moodle
+from moodle_dl.core.post_sync_command import run_post_sync_command
 from moodle_dl.core.public_courses import fetch_chosen_public_courses
-from moodle_dl.core.run_control import RunControl, RunStoppedError
+from moodle_dl.core.run_control import RunControl, RunPhase, RunStoppedError
 from moodle_dl.core.run_lock import RunLockedError, run_lock, wait_for_the_end_of_other_runs
 from moodle_dl.core.session import Session
 from moodle_dl.core.sync import (
@@ -31,6 +32,7 @@ from moodle_dl.core.sync import (
     find_needed_login,
     is_news_overdue,
     plan_sync,
+    report_failed_command,
     report_failed_run,
     send_news,
 )
@@ -239,18 +241,41 @@ class _RunWorker(AsyncWorker):
 
     # Emits the exception.
     run_failed = Signal(object)
+    # The post_sync_command, with its name
+    command_started = Signal(str)
+    command_ended = Signal(object)  # emits the CommandResult
 
-    def __init__(self, config: ConfigHelper, opts: MoodleDlOpts, control: RunControl) -> None:
+    def __init__(self, config: ConfigHelper, opts: MoodleDlOpts) -> None:
         super().__init__()
         self.config = config
         self.opts = opts
-        self.control = control
+        self.control = RunControl(self._on_phase)
         self._was_left = False
+
+    def _on_phase(self, phase: RunPhase) -> None:
+        if phase is RunPhase.RUNNING_COMMAND:
+            self.command_started.emit(self.control.command_name)
 
     def leave(self) -> None:
         "The window closes, or the user logs out or stops the scan. The next run sends the notifications."
         self._was_left = True
         self.control.request_stop()
+
+    def stop_command(self) -> None:
+        "Only while the command runs. The result of the run stays."
+        self.control.request_stop()
+
+    def _send_news_and_run_command(self, session: Session, plan: SyncPlan, failed_tasks: list) -> None:
+        "If the news could not be sent at all, the next run does both."
+        changes: list[Course] = []
+        self._use_channels(lambda services: changes.extend(send_news(services, plan.database, failed_tasks) or ()))
+        if self._was_left:
+            return
+        result = run_post_sync_command(session, changes, self.control, is_left=lambda: self._was_left)
+        if result is not None:
+            self.command_ended.emit(result)
+            if result.failure is not None:
+                self._use_channels(lambda services: report_failed_command(services, result))
 
     def _fail(self, error: Exception) -> None:
         _log_error(error)
@@ -291,7 +316,7 @@ class FetchWorker(_RunWorker):
         @param accepted_move: One that is not clear, and the user has said that he wants the files here
         @param keeps_old_paths: Do not ask about a move that can wait
         """
-        super().__init__(config, opts, RunControl())
+        super().__init__(config, opts)
         self._accepted_move = accepted_move
         self.keeps_old_paths = keeps_old_paths
 
@@ -325,7 +350,7 @@ class FetchWorker(_RunWorker):
         try:
             if is_news_overdue(session, plan):
                 with run_lock(session):
-                    self._use_channels(lambda services: send_news(services, plan.database, []))
+                    self._send_news_and_run_command(session, plan, [])
         except RunLockedError:
             logging.debug('Another run has begun, and it sends the news of the earlier ones')
         except Exception as e:
@@ -361,8 +386,8 @@ class FetchWorker(_RunWorker):
 
 class DownloadWorker(_RunWorker):
     """
-    Downloads what the user has not skipped, and sends the notifications. Both under one lock, otherwise another run
-    could begin between them.
+    Downloads what the user has not skipped, sends the notifications and runs the command. All under one lock,
+    otherwise another run could begin between them.
     """
 
     download_started = Signal(object)  # emits the DownloadService instance
@@ -376,10 +401,13 @@ class DownloadWorker(_RunWorker):
     plan_outdated = Signal()
 
     def __init__(self, config: ConfigHelper, opts: MoodleDlOpts, plan: SyncPlan) -> None:
-        super().__init__(
-            config, opts, RunControl(on_phase=lambda _phase: self.download_started.emit(self.control.download))
-        )
+        super().__init__(config, opts)
         self.plan = plan
+
+    def _on_phase(self, phase: RunPhase) -> None:
+        super()._on_phase(phase)
+        if phase is RunPhase.DOWNLOADING:
+            self.download_started.emit(self.control.download)
 
     async def do_work(self) -> None:
         session = Session(self.opts, self.config)
@@ -393,7 +421,7 @@ class DownloadWorker(_RunWorker):
                 self.download_finished.emit(
                     [f'{task.file.content_filename}: {task.status.get_error_text()}' for task in failed_tasks]
                 )
-                self._use_channels(lambda services: send_news(services, self.plan.database, failed_tasks))
+                self._send_news_and_run_command(session, self.plan, failed_tasks)
                 if needed_login is not None:
                     self._use_channels(lambda services: report_failed_run(services, needed_login))
         except RunLockedError as e:
