@@ -10,7 +10,7 @@ from urllib.parse import unquote, urlsplit
 import pytest
 
 from moodle_dl.database import StateRecorder
-from moodle_dl.downloader import local_links
+from moodle_dl.downloader import local_links, saved_file
 from moodle_dl.downloader.local_links import LocalLinks
 from moodle_dl.moodle import mods
 from moodle_dl.moodle.pluginfile import FILE_TYPES_OF_COPIES
@@ -604,10 +604,10 @@ def test_link_whose_text_is_its_address_leads_to_the_file(config_and_opts, fake_
 
 
 def test_long_paths_get_the_windows_prefix(monkeypatch):
-    monkeypatch.setattr(local_links.sys, 'platform', 'win32')
+    monkeypatch.setattr(saved_file.sys, 'platform', 'win32')
 
-    assert local_links._path_for_access('C:\\a\\b.html') == '\\\\?\\C:\\a\\b.html'
-    assert local_links._path_for_access('\\\\server\\share') == '\\\\server\\share'
+    assert saved_file.path_for_access('C:\\a\\b.html') == '\\\\?\\C:\\a\\b.html'
+    assert saved_file.path_for_access('\\\\server\\share') == '\\\\server\\share'
 
 
 def test_every_file_type_of_the_content_providers_counts_as_a_local_copy():

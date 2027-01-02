@@ -27,8 +27,8 @@ _LOGGED_ONCE_MORE_AFTER_A_CHANGE = (
     f'{VIEW_LOGGING_WARNING}. This is logged again only after the activity changed. See [cookies](cookies.md).'
 )
 _LIMITS_OF_SAVED_PAGES = (
-    'Formulas and some pictures look different than in Moodle, see'
-    ' [saved pages of quizzes and lessons](#saved-pages-of-quizzes-and-lessons).'
+    'Formulas and some pictures look different than in Moodle, and pictures, sounds and videos of other websites load'
+    ' from there when you open the page, see [saved pages of quizzes and lessons](#saved-pages-of-quizzes-and-lessons).'
 )
 _RISK_OF_OPEN_ATTEMPTS = 'Risk: if the time of an attempt is over, Moodle can hand it in because Moodle-DL reads it.'
 

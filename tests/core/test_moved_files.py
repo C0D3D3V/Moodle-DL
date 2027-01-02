@@ -596,7 +596,7 @@ def test_page_that_could_not_be_written_gets_its_links_later(configured, fake_mo
         raise PermissionError('the page is open in another program')
 
     with monkeypatch.context() as patch:
-        patch.setattr(local_links, '_replace_content', fail)
+        patch.setattr(local_links, 'replace_content', fail)
         for slides_section in ('Week_2', 'Week_3'):
             set_page_with_slides(fake_moodle, 'Week_1', slides_section)
             sync(config, opts)
@@ -1023,14 +1023,14 @@ def set_pages_and_slides(site, new_slides=False, version_of_first=0):
 
 @pytest.fixture
 def second_page_is_blocked(monkeypatch):
-    replace_content = local_links._replace_content
+    replace_content = local_links.replace_content
 
     def replace_unless_blocked(path, content):
         if 'Notes502' in path:
             raise PermissionError('the page is open in another program')
         replace_content(path, content)
 
-    monkeypatch.setattr(local_links, '_replace_content', replace_unless_blocked)
+    monkeypatch.setattr(local_links, 'replace_content', replace_unless_blocked)
 
 
 @pytest.mark.parametrize('can_be_renamed', [True, False])

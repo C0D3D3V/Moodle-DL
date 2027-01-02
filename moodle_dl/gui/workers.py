@@ -16,6 +16,7 @@ from PySide6.QtCore import QThread, Signal
 from moodle_dl.config import ConfigHelper
 from moodle_dl.core.courses import fetch_courses, fetch_sections
 from moodle_dl.core.errors import LoggedOutError, LoginNeededError
+from moodle_dl.core.improving_pages import Improvement, PathsNotSettledError, find_old_pages, improve_old_pages
 from moodle_dl.core.left_out_courses import tell_about_left_out_courses
 from moodle_dl.core.moved_folder import Move, MoveKind, UnreadableDatabaseError, find_move, follow
 from moodle_dl.core.moved_moodle import find_noted_address, follow_moved_moodle
@@ -514,6 +515,63 @@ class FetchSectionsWorker(AsyncWorker):
 
     async def do_work(self) -> None:
         self.sections_fetched.emit(fetch_sections(Session(self.opts, self.config), self.course_id))
+
+
+class _OldPagesWorker(AsyncWorker):
+    "For one improvement of saved pages, see core/improving_pages.py"
+
+    # Nothing was read or changed.
+    paths_not_settled = Signal()
+
+    def __init__(self, session: Session, improvement: Improvement) -> None:
+        super().__init__()
+        self.session = session
+        self.improvement = improvement
+        self._stop = threading.Event()
+
+    def leave(self) -> None:
+        self._stop.set()
+
+    def cancel(self) -> None:
+        self._stop.set()
+
+    async def do_work(self) -> None:
+        try:
+            self._work()
+        except PathsNotSettledError:
+            self.paths_not_settled.emit()
+
+    def _work(self) -> None:
+        raise NotImplementedError
+
+
+class FindOldPagesWorker(_OldPagesWorker):
+    """Counts the pages that can be improved."""
+
+    counted = Signal(int, int)  # emits the number of these, and of those that stay because somebody has changed them
+
+    def _work(self) -> None:
+        pages = find_old_pages(self.session, self.improvement, self._stop)
+        self.counted.emit(len(pages.old), len(pages.changed))
+
+
+class ImproveOldPagesWorker(_OldPagesWorker):
+    """Improves them. After leave() it finishes the page in work."""
+
+    progressed = Signal(int, int)  # emits the number of finished pages and of all
+    improved = Signal(object)  # emits the ImprovementResult
+    # Another run works with the folder, so nothing was done. Emits the RunLockedError.
+    folder_is_busy = Signal(object)
+
+    def _work(self) -> None:
+        try:
+            with run_lock(self.session):
+                result = improve_old_pages(self.session, self.improvement, self._stop, self.progressed.emit)
+        except RunLockedError as error:
+            self.folder_is_busy.emit(error)
+        else:
+            # Without the lock, because a scan can start at once.
+            self.improved.emit(result)
 
 
 class LoadStoredFilesWorker(AsyncWorker):

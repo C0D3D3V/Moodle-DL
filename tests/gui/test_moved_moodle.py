@@ -59,7 +59,7 @@ def questions(monkeypatch):
             answer(dialog)
         return dialog.result()
 
-    monkeypatch.setattr(confirm._MessageDialog, 'exec', press)
+    monkeypatch.setattr(confirm.MessageDialog, 'exec', press)
     yield answers, asked
     assert answers == []
 

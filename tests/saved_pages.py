@@ -14,12 +14,18 @@ _ADDRESSES = {
     *('src', 'href', 'srcset', 'poster', 'data', 'background', 'action', 'formaction', 'ping', 'xlink:href'),
     *('srcdoc', 'imagesrcset', 'codebase', 'archive', 'manifest', 'style', 'content', 'fill', 'mask', 'filter'),
 }
+# Only they may show something from another website.
+_MEDIA = {
+    *(('img', 'src'), ('input', 'src'), ('audio', 'src'), ('video', 'src'), ('video', 'poster'), ('source', 'src')),
+    *(('image', 'href'), ('image', 'src'), ('feimage', 'href')),
+}
 
 
 class _Loads(HTMLParser):
     def __init__(self):
         super().__init__()
         self.addresses: list[str] = []
+        self.media_of_websites: list[str] = []
         self.tags: set[str] = set()
         self._is_in_style = False
 
@@ -27,7 +33,9 @@ class _Loads(HTMLParser):
         self.tags.add(tag)
         self._is_in_style = tag == 'style'
         for name, value in attrs:
-            if name in _ADDRESSES and (tag, name) not in _LINKS and value:
+            if (tag, name) in _MEDIA and re.match('https?://', value or ''):
+                self.media_of_websites.append(value)
+            elif name in _ADDRESSES and (tag, name) not in _LINKS and value:
                 is_text = name in ('content', 'style', 'fill', 'mask', 'filter')
                 self.addresses += re.findall(r'url\(\s*([^)]*)\)', value) if is_text else [value]
 
@@ -64,21 +72,26 @@ def assert_every_browser_finds_the_same_tags(body: str) -> None:
         assert '&' not in style
 
 
-def find_loaded_addresses(text: str) -> list[str]:
-    "Everything but links, which wait for a click. Scripts could load anything, so a page must have none."
+def find_loaded_addresses(text: str) -> tuple[list[str], list[str]]:
+    """
+    Everything but links, which wait for a click. Scripts could load anything, so a page must have none.
+    @return: The pictures, sounds and videos that have the address of a server, and everything else
+    """
     assert re.findall(r'<meta\s[^>]*http-equiv\W*([\w-]+)', text) in ([], list(_HEADERS_OF_PAGE))
     parser = _Loads()
     parser.feed(text)
     parser.close()
     assert parser.tags <= _HARMLESS_TAGS, parser.tags - _HARMLESS_TAGS
-    return parser.addresses
+    return parser.media_of_websites, parser.addresses
 
 
 def assert_shows_everything_offline(page: Path) -> None:
     assert_every_browser_finds_the_same_tags(
         page.read_text(encoding='utf-8').partition('<body>')[2].partition('</body>')[0]
     )
-    for address in find_loaded_addresses(page.read_text(encoding='utf-8')):
+    media_of_websites, addresses = find_loaded_addresses(page.read_text(encoding='utf-8'))
+    assert media_of_websites == []
+    for address in addresses:
         assert address.startswith(('data:', '#')) or (page.parent / unquote(address)).is_file(), address
 
 

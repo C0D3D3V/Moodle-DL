@@ -5,6 +5,7 @@ from copy import copy
 
 from moodle_dl.file_naming import FileNaming
 from moodle_dl.types import Course, File
+from moodle_dl.utils import PathTools as PT
 
 MODULES_WITH_OWN_FOLDER = (
     'assign',
@@ -39,15 +40,31 @@ def find_role(file: File, filename: str | None = None) -> str | None:
         if file.module_modname == 'page':
             return 'page'
         if file.module_modname == 'lesson':
-            # The name of a lesson can have the word too.
-            has_feedback = str(filename).count('feedback') > str(file.module_name).count('feedback')
-            return 'feedback' if has_feedback else 'page'
+            return 'feedback' if _is_name_of_feedback_page(str(filename), str(file.module_name)) else 'page'
         attempt = _ATTEMPT.search(str(filename)) if file.module_modname == 'quiz' else None
         return f'attempt {attempt[1]} {attempt[2]}' if attempt is not None else None
     if file.content_type == 'description' and filename == file.module_name:
         # Moodle names a label after its text, so only the same text shows that it is the same one.
         return f'label {file.hash}' if file.module_modname == 'label' else 'text'
     return None
+
+
+def build_name_of_feedback_page(naming: FileNaming, lesson_name: str) -> str:
+    "Never the name of the page of the lesson itself, also if the name of the lesson is too long for both"
+    page_name = naming.to_valid_name(f'{lesson_name} (feedback)', is_file=False)
+    if page_name != naming.to_valid_name(lesson_name, is_file=False):
+        return page_name
+    ending = naming.to_valid_name('x (feedback)', is_file=False).removeprefix('x')
+    max_length = PT.MAX_NAME_LENGTH - PT.length_in_file_system(ending)
+    return naming.to_valid_name(lesson_name, is_file=False, max_length=max_length) + ending
+
+
+def _is_name_of_feedback_page(filename: str, lesson_name: str) -> bool:
+    # The name of a lesson can have the word too, also behind the place where it is cut.
+    if filename.count('feedback') > lesson_name[: PT.MAX_NAME_LENGTH].count('feedback'):
+        return True
+    # Only the ending has made it too long.
+    return filename.endswith((PT.ELLIPSIS, '...')) and PT.length_in_file_system(lesson_name) <= PT.MAX_NAME_LENGTH
 
 
 def is_path_outdated(course: Course, file: File, entry: File) -> bool:
@@ -113,6 +130,8 @@ def _build_new_filename(course: Course, file: File, entry: File) -> str:
         return filename
     if filename == entry.module_name:
         return file.module_name
+    if find_role(entry) == 'feedback':
+        return build_name_of_feedback_page(course.naming, file.module_name)
     old_start = course.naming.to_valid_name(entry.module_name, is_file=False)
     if not filename.startswith(old_start):
         return filename

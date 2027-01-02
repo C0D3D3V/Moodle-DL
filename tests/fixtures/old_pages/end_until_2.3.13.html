@@ -1,0 +1,180 @@
+
+  </div>
+                            </form>
+
+                        </div>
+
+
+                    </section>
+
+                </div>
+            </div>
+        </div>
+
+        <div id="goto-top-link">
+            <a class="btn btn-light" role="button" href="#" aria-label="Nach oben">
+                <i class="icon fa fa-arrow-up fa-fw " aria-hidden="true"></i>
+            </a>
+        </div>
+        <footer id="page-footer" class="py-3 bg-dark text-light">
+            <div class="container">
+
+                <script>
+                    //<![CDATA[
+                    var require = {
+                        baseUrl: 'https://moodle.ruhr-uni-bochum.de/lib/requirejs.php/1633802793/',
+                        // We only support AMD modules with an explicit define() statement.
+                        enforceDefine: true,
+                        skipDataMain: true,
+                        waitSeconds: 0,
+
+                        paths: {
+                            jquery: 'https://moodle.ruhr-uni-bochum.de/lib/javascript.php/1633802793/lib/jquery/jquery-3.5.1.min',
+                            jqueryui: 'https://moodle.ruhr-uni-bochum.de/lib/javascript.php/1633802793/lib/jquery/ui-1.12.1/jquery-ui.min',
+                            jqueryprivate: 'https://moodle.ruhr-uni-bochum.de/lib/javascript.php/1633802793/lib/requirejs/jquery-private'
+                        },
+
+                        // Custom jquery config map.
+                        map: {
+                            // '*' means all modules will get 'jqueryprivate'
+                            // for their 'jquery' dependency.
+                            '*': { jquery: 'jqueryprivate' },
+                            // Stub module for 'process'. This is a workaround for a bug in MathJax (see MDL-60458).
+                            '*': { process: 'core/first' },
+
+                            // 'jquery-private' wants the real jQuery module
+                            // though. If this line was not here, there would
+                            // be an unresolvable cyclic dependency.
+                            jqueryprivate: { jquery: 'jquery' }
+                        }
+                    };
+
+//]]>
+                </script>
+                <script
+                    src="https://moodle.ruhr-uni-bochum.de/lib/javascript.php/1633802793/lib/requirejs/require.min.js"></script>
+                <script>
+                    //<![CDATA[
+                    M.util.js_pending("core/first");
+                    require(['core/first'], function () {
+                        require(['core/prefetch'])
+                            ;
+                        require(["media_videojs/loader"], function (loader) {
+                            loader.setUp('de');
+                        });;
+
+                        require(['jquery', 'core/custom_interaction_events'], function ($, CustomEvents) {
+                            CustomEvents.define('#single_select6164887fd25b35', [CustomEvents.events.accessibleChange]);
+                            $('#single_select6164887fd25b35').on(CustomEvents.events.accessibleChange, function () {
+                                var ignore = $(this).find(':selected').attr('data-ignore');
+                                if (typeof ignore === typeof undefined) {
+                                    $('#single_select_f6164887fd25b34').submit();
+                                }
+                            });
+                        });
+                        ;
+
+                        require(['jquery', 'message_popup/notification_popover_controller'], function ($, controller) {
+                            var container = $('#nav-notification-popover-container');
+                            var controller = new controller(container);
+                            controller.registerEventListeners();
+                            controller.registerListNavigationEventListeners();
+                        });
+                        ;
+
+                        require(
+                            [
+                                'jquery',
+                                'core_message/message_popover'
+                            ],
+                            function (
+                                $,
+                                Popover
+                            ) {
+                                var toggle = $('#message-drawer-toggle-6164887fdb8d26164887fd25b38');
+                                Popover.init(toggle);
+                            });
+                        ;
+
+                        require(['jquery', 'core/custom_interaction_events'], function ($, CustomEvents) {
+                            CustomEvents.define('#jump-to-activity', [CustomEvents.events.accessibleChange]);
+                            $('#jump-to-activity').on(CustomEvents.events.accessibleChange, function () {
+                                if (!$(this).val()) {
+                                    return false;
+                                }
+                                $('#url_select_f6164887fd25b317').submit();
+                            });
+                        });
+                        ;
+
+                        require(['jquery', 'core_message/message_drawer'], function ($, MessageDrawer) {
+                            var root = $('#message-drawer-6164887fddde16164887fd25b318');
+                            MessageDrawer.init(root, '6164887fddde16164887fd25b318', false);
+                        });
+                        ;
+
+                        require(['jquery', 'core/custom_interaction_events'], function ($, CustomEvents) {
+                            CustomEvents.define('#single_select6164887fd25b320', [CustomEvents.events.accessibleChange]);
+                            $('#single_select6164887fd25b320').on(CustomEvents.events.accessibleChange, function () {
+                                var ignore = $(this).find(':selected').attr('data-ignore');
+                                if (typeof ignore === typeof undefined) {
+                                    $('#single_select_f6164887fd25b319').submit();
+                                }
+                            });
+                        });
+                        ;
+
+                        M.util.js_pending('theme_boost/loader');
+                        require(['theme_boost/loader'], function () {
+                            M.util.js_complete('theme_boost/loader');
+                        });
+
+                        M.util.js_pending('theme_boost/drawer');
+                        require(['theme_boost/drawer'], function (drawer) {
+                            drawer.init();
+                            M.util.js_complete('theme_boost/drawer');
+                        });
+                        ;
+                        M.util.js_pending('qtype_multichoice/answers'); require(['qtype_multichoice/answers'], function (amd) { amd.init("question-8-1"); M.util.js_complete('qtype_multichoice/answers'); });;
+                        M.util.js_pending('core/notification'); require(['core/notification'], function (amd) { amd.init(104, []); M.util.js_complete('core/notification'); });;
+                        M.util.js_pending('core/log'); require(['core/log'], function (amd) { amd.setConfig({ "level": "warn" }); M.util.js_complete('core/log'); });;
+                        M.util.js_pending('core/page_global'); require(['core/page_global'], function (amd) { amd.init(); M.util.js_complete('core/page_global'); });
+                        M.util.js_complete("core/first");
+                    });
+//]]>
+                </script>
+                <script>
+                    //<![CDATA[
+                    M.yui.add_module({ "qtype_multianswer": { "name": "qtype_multianswer", "fullpath": "https:\/\/moodle.ruhr-uni-bochum.de\/lib\/javascript.php\/1633802793\/question\/type\/multianswer\/module.js", "requires": ["base", "node", "event", "overlay"] }, "core_question_engine": { "name": "core_question_engine", "fullpath": "https:\/\/moodle.ruhr-uni-bochum.de\/lib\/javascript.php\/1633802793\/question\/qengine.js", "requires": ["node", "event"] }, "mod_quiz": { "name": "mod_quiz", "fullpath": "https:\/\/moodle.ruhr-uni-bochum.de\/lib\/javascript.php\/1633802793\/mod\/quiz\/module.js", "requires": ["base", "dom", "event-delegate", "event-key", "core_question_engine", "moodle-core-formchangechecker"] } });
+
+//]]>
+                </script>
+                <script>
+                    //<![CDATA[
+                    M.str = { "moodle": { "lastmodified": "Zuletzt ge\u00e4ndert", "name": "Name", "error": "Fehler", "info": "Infos", "yes": "Ja", "no": "Nein", "cancel": "Abbrechen", "changesmadereallygoaway": "Sie haben etwas ver\u00e4ndert. M\u00f6chten Sie die Seite wirklich verlassen, ohne die \u00c4nderungen zu speichern?", "confirm": "Best\u00e4tigen", "areyousure": "Sind Sie sicher?", "closebuttontitle": "Schlie\u00dfen", "unknownerror": "Unbekannter Fehler", "file": "Datei", "url": "URL" }, "repository": { "type": "Typ", "size": "Gr\u00f6\u00dfe", "invalidjson": "Ung\u00fcltiger JSON-Text", "nofilesattached": "Keine Datei", "filepicker": "Dateiauswahl", "logout": "Abmelden", "nofilesavailable": "Keine Dateien vorhanden", "norepositoriesavailable": "Sie k\u00f6nnen hier zur Zeit keine Dateien hochladen.", "fileexistsdialogheader": "Datei bereits vorhanden", "fileexistsdialog_editor": "Eine Datei mit diesem Namen wurde bereits an den Text angeh\u00e4ngt, den Sie gerade bearbeiten", "fileexistsdialog_filemanager": "Eine Datei mit diesem Namen wurde bereits an den Text angeh\u00e4ngt", "renameto": "Nach '{$a}' umbenennen", "referencesexist": "Es gibt {$a} Links zu dieser Datei.", "select": "W\u00e4hlen Sie" }, "admin": { "confirmdeletecomments": "M\u00f6chten Sie die Kommentare wirklich l\u00f6schen?", "confirmation": "Best\u00e4tigung" }, "question": { "flagged": "markiert" }, "quiz": { "functiondisabledbysecuremode": "Diese Funktion ist aktuell deaktiviert", "startattempt": "Versuch beginnen", "timesup": "Zeit ist abgelaufen." }, "debug": { "debuginfo": "Debug-Info", "line": "Zeile", "stacktrace": "Stack trace" }, "langconfig": { "labelsep": ":\u00a0" } };
+//]]>
+                </script>
+                <script>
+                    //<![CDATA[
+                    (function () {
+                        Y.use("moodle-filter_mathjaxloader-loader", function () {
+                            M.filter_mathjaxloader.configure({ "mathjaxconfig": "\nMathJax.Hub.Config({\n    config: [\"Accessible.js\", \"Safe.js\"],\n    errorSettings: { message: [\"!\"] },\n    skipStartupTypeset: true,\n    messageStyle: \"none\"\n});\n", "lang": "de" });
+                        });
+                        M.util.js_pending('random6164887fd25b31'); Y.use('core_question_flags', function (Y) { M.core_question_flags.init(Y, "https:\/\/moodle.ruhr-uni-bochum.de\/question\/toggleflag.php", [{ "src": "https:\/\/moodle.ruhr-uni-bochum.de\/theme\/image.php\/boost\/core\/1633802793\/i\/unflagged", "title": "Diese Frage als Referenz markieren", "alt": "nicht markiert" }, { "src": "https:\/\/moodle.ruhr-uni-bochum.de\/theme\/image.php\/boost\/core\/1633802793\/i\/flagged", "title": "Markierung entfernen", "alt": "markiert" }], ["Frage markieren", "Markierung entfernen"]); M.util.js_complete('random6164887fd25b31'); });
+                        M.util.js_pending('random6164887fd25b32'); Y.use('mod_quiz', function (Y) { M.mod_quiz.nav.init(Y); M.util.js_complete('random6164887fd25b32'); });
+                        M.util.help_popups.setup(Y);
+                        M.util.js_pending('random6164887fd25b321'); Y.use('qtype_multianswer', function (Y) { M.qtype_multianswer.init(Y, "#question-8-5"); M.util.js_complete('random6164887fd25b321'); });
+                        M.util.js_pending('random6164887fd25b322'); Y.use('mod_quiz', function (Y) { M.mod_quiz.init_review_form(Y); M.util.js_complete('random6164887fd25b322'); });
+                        M.util.js_pending('random6164887fd25b323'); Y.on('domready', function () { M.util.js_complete("init"); M.util.js_complete('random6164887fd25b323'); });
+                    })();
+//]]>
+                </script>
+
+            </div>
+        </footer>
+    </div>
+
+</body>
+
+</html>
+    

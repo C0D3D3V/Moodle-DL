@@ -554,7 +554,7 @@ def test_dialog_with_many_failed_files_fits_on_a_small_screen(request, german, f
         assert dialog.details.horizontalScrollBar().maximum() == 0
 
     with pytest.MonkeyPatch.context() as patch:
-        patch.setattr('moodle_dl.gui.dialogs.confirm._MessageDialog.exec', look)
+        patch.setattr('moodle_dl.gui.dialogs.confirm.MessageDialog.exec', look)
         tell(
             window(), 'Einige Dateien fehlen', 'Scanne erneut.', '\n'.join(f'{"lang " * 40}{n}.pdf' for n in range(200))
         )

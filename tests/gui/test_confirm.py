@@ -39,7 +39,7 @@ def look(monkeypatch):
             function(dialog)
             return dialog.result()
 
-        monkeypatch.setattr(confirm_module._MessageDialog, 'exec', exec_dialog)
+        monkeypatch.setattr(confirm_module.MessageDialog, 'exec', exec_dialog)
 
     return set_look
 

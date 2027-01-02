@@ -1,6 +1,7 @@
-"""A saved page contacts no server by itself, whatever a teacher or Moodle put into it."""
+"""By itself a saved page loads only pictures, sounds and videos, whatever a teacher or Moodle put into it."""
 
 import html
+import re
 
 import pytest
 
@@ -126,26 +127,89 @@ def convert(text):
         '<iframe srcdoc="</div><svg><image href=//evil.invalid/a.png><style>@import \'//evil.invalid\'"></iframe>',
         '<video src="data:application/x-mpegurl,https://evil.invalid/a.ts"></video>',
         '<video src="data:video/mpegurl,https://evil.invalid/a.ts"></video>',
+        '<img src="https:/evil.invalid/a.png"><img src="https:evil.invalid/a.png"><img src="https:///evil.invalid/a">',
+        '<img src="https:\\\\evil.invalid\\a.png"><img src="https://evil.invalid\\@moodle.invalid/a.png">',
+        '<img src="\x01//evil.invalid/a.png"><img src="\x00file://evil.invalid/a"><img src="\x1fhttps://evil.invalid/a">',
+        '<img src="view-source:https://evil.invalid/a"><img src="blob:https://evil.invalid/a"><img src="ftp://evil.invalid">',
+        '<img src="///evil.invalid/a.png"><img src="/\\evil.invalid/a.png"><img src="/\t/evil.invalid/a.png">',
+        '<img src="C:\\a.png"><img src="/etc/a.png"><img src="../../a.png"><video src="smb://evil.invalid/a"></video>',
+        '<image src="https://evil.invalid/a.png"><picture><source srcset="//evil.invalid/a.png"><img></picture>',
+        '<svg><use href="https://evil.invalid/a.svg#b"/></svg>',
+        '<svg><script href="https://evil.invalid/a.js"/><font-face-uri href="https://evil.invalid/a.woff"/></svg>',
+        '<embed type="image/png" src="https://evil.invalid/a.png"><portal src="https://evil.invalid/"></portal>',
+        '<div src="https://evil.invalid/a.png" poster="https://evil.invalid/a.png" href="https://evil.invalid/a">x</div>',
+        '<img lowsrc="https://evil.invalid/a.png" dynsrc="https://evil.invalid/a" longdesc="https://evil.invalid/a">',
     ],
 )
-def test_nothing_is_loaded_from_outside(text):
+def test_only_pictures_sounds_and_videos_are_loaded_from_websites(text):
     "The policy of the page is not needed for it."
     result = convert(text)
 
     assert_every_browser_finds_the_same_tags(result.html)
-    for address in find_loaded_addresses(result.html):
-        assert address.startswith(('data:image/', '#', PICTURE)), address
+    media_of_websites, other_addresses = find_loaded_addresses(result.html)
+    for address in media_of_websites:
+        assert re.match(r'https?://(evil\.invalid/|moodle\.invalid/(?!mod/|theme/))', address), address
+    for address in other_addresses:
+        assert address.startswith(('data:image/', '#')), address
 
 
-def test_what_another_server_shows_becomes_a_link():
+@pytest.mark.parametrize(
+    ('text', 'shown'),
+    [
+        ('<img src="https://other.invalid/a.png" alt="A">', '<img src="https://other.invalid/a.png" alt="A">'),
+        ('<img src="http://other.invalid:8080/a b?c=\\&amp;d#e">',) * 2,
+        ('<img src="//other.invalid/a.png">', '<img src="https://other.invalid/a.png">'),
+        ('<img srcset="https://other.invalid/a.png 2x">', '<img src="https://other.invalid/a.png">'),
+        ('<img src="https://b\u00fccher.invalid/a.png">',) * 2,
+        ('<audio controls=""><source src="https://other.invalid/a.mp3"></audio>',) * 2,
+        ('<video poster="https://other.invalid/a.png" src="https://other.invalid/a.mp4"></video>',) * 2,
+        (
+            '<svg><image href="https://other.invalid/a.png"/></svg>',
+            '<svg><image href="https://other.invalid/a.png"></image></svg>',
+        ),
+    ],
+)
+def test_pictures_sounds_and_videos_of_other_websites_are_shown_from_there(text, shown):
+    result = convert(text)
+
+    assert (result.html, result.file_urls) == (shown, [])
+
+
+def test_frame_of_another_website_becomes_a_link():
     result = convert(
-        '<img src="https://other.invalid/a.png" alt="A &lt;graph&gt;"><iframe src="https://video.invalid/1"></iframe>'
-        '<video controls><source src="https://other.invalid/a.mp4">old browser</video>'
+        '<iframe src="https://video.invalid/1"></iframe><iframe src="//video.invalid/2" title="A &lt;b&gt;">'
     )
 
-    assert '<a href="https://other.invalid/a.png">A &lt;graph&gt;</a>' in result.html
-    assert '<a href="https://video.invalid/1">video.invalid/1</a>' in result.html
-    assert result.html.endswith('</video><a href="https://other.invalid/a.mp4">other.invalid/a.mp4</a>')
+    assert result.html == (
+        '<a href="https://video.invalid/1">video.invalid/1</a><a href="https://video.invalid/2">A &lt;b&gt;</a>'
+    )
+
+
+@pytest.mark.parametrize(
+    'address',
+    [
+        'https://moodle.invalid/mod/quiz/view.php?id=1',
+        'http://MOODLE.invalid.:80/course/../mod/quiz/view.php?id=1',
+        'https://moodle.invalid:/mod/quiz/view.php',
+        'https://moodle.invalid\\mod\\quiz\\view.php',
+        'https://moodle%2Einvalid/mod/quiz/view.php',
+        'https://moodle\u3002invalid/mod/quiz/view.php',
+        'https://\uff4doodle.invalid/mod/quiz/view.php',
+        'https://moo\u00addle.invalid/mod/quiz/view.php',
+        'https://me:secret@moodle.invalid/mod/quiz/view.php',
+        'https://me@other.invalid/a.png',
+        'https://moodle.invalid/%6dod//quiz/./view.php',
+        'https://old.invalid/mod/quiz/view.php',
+        'mod/quiz/view.php',
+    ],
+)
+def test_page_of_the_moodle_is_never_loaded_as_a_picture(address):
+    "Also if its address is written in another way. Moodle could log a view."
+    old = MoodleURL(use_http=False, domain='old.invalid', path='/')
+
+    for text in (f'<img src="{address}">', f'<video src="{address}"></video>', f'<svg><image href="{address}"/></svg>'):
+        result = make_offline(text, PageSite(MOODLE, FormerAddresses(MOODLE, [old])), lambda _component: True)
+        assert find_loaded_addresses(result.html) == ([], [])
 
 
 RASTER = 'data:image/png;base64,AA/+A='
@@ -167,9 +231,6 @@ def test_only_the_picture_behind_a_text_becomes_a_link():
     )
     assert convert('<p style="background:image-set(&quot;https://other.invalid/a&quot; 1x)">x</p>').html == (
         '<a href="https://other.invalid/a">other.invalid/a</a><p>x</p>'
-    )
-    assert convert('<video poster="https://other.invalid/a"></video>').html == (
-        '<a href="https://other.invalid/a">other.invalid/a</a><video></video>'
     )
     assert convert('<table background="red"><tr><td>x</td></tr></table>').html == '<table><tr><td>x</td></tr></table>'
 
@@ -263,16 +324,13 @@ VECTOR = 'data:image/svg+xml,AA'
 @pytest.mark.parametrize(
     'part',
     [
-        '<image href="{}"/>',
         '<use xlink:href="{}"/>',
-        '<filter><feImage href="{}"/></filter>',
         '<rect mask="url({})"/>',
         '<rect style="mask:url({})"/>',
         '<style>rect{{mask:url({})}}</style>',
         '<object data="{}"></object>',
         '<iframe src="{}"></iframe>',
-        '<video><source src="{}"></video>',
-        '<foreignObject><img src="{}"></foreignObject>',
+        '<video><track src="{}"></video>',
         '<foreignObject><table><td background="{}"></td></table></foreignObject>',
         '<svg><embed src="{}"></svg>',
     ],
@@ -296,7 +354,7 @@ def test_picture_of_the_page_itself_stands_after_a_drawing():
 
 
 def test_link_in_place_of_a_part_is_there_also_if_the_drawing_has_no_end():
-    assert '<a href="https://other.invalid/a.png">' in convert('<svg><image href="https://other.invalid/a.png">').html
+    assert '<a href="https://other.invalid/a">' in convert('<svg><use href="https://other.invalid/a">').html
 
 
 def test_picture_of_the_page_itself_is_shown_in_place_of_a_window():
@@ -341,6 +399,8 @@ def test_playlist_in_the_page_is_left_out():
         ('', '<object data="https://other.invalid/a">', ''),
         ('<iframe srcdoc="', '<b></i>', '"></iframe>'),
         ('', '<svg><image href="https://other.invalid/a">', ''),
+        ('<img src="https://', 'a.', '">'),
+        ('<img src="https://a/', '?', '">'),
         ('', '<svg><title>', ''),
         ('', '<![CDATA[', ''),
         ('', '<![CDATA[', ']]>'),
@@ -483,14 +543,21 @@ def test_links_that_run_a_script_lose_their_target():
     assert 'alert' not in convert('<a href="javascript:alert(1)">x</a><a href=" java&#115;cript:alert(1)">y</a>').html
 
 
-def test_browser_is_told_to_load_nothing_from_outside():
+def test_browser_is_told_to_load_only_pictures_sounds_and_videos():
     page = build_page('<Quiz> & more', '<p>text</p>')
 
-    policy = page[page.index('Content-Security-Policy') : page.index('<title>')]
-    assert "default-src 'none'" in policy
-    assert 'https:' not in policy
+    policy = re.search('Content-Security-Policy" content="([^"]*)"', page)[1]
+    sources = {name: set(values) for name, *values in map(str.split, policy.split(';'))}
+    websites = {'http:', 'https:'}
+    assert sources.pop('img-src') == sources.pop('media-src') == {"'self'", 'file:', 'data:'} | websites
+    assert sources == {
+        'default-src': {"'none'"},
+        'style-src': {"'unsafe-inline'"},
+        'base-uri': {"'none'"},
+        'form-action': {"'none'"},
+    }
     assert page.index('Content-Security-Policy') < page.index('<title>&lt;Quiz&gt; &amp; more</title>')
-    assert find_loaded_addresses(page) == []
+    assert find_loaded_addresses(page) == ([], [])
 
 
 def test_picture_with_the_address_before_a_move_is_found():

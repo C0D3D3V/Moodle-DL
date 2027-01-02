@@ -179,7 +179,7 @@
     },
     "download_quizzes": {
       "type": "boolean",
-      "description": "Your quiz attempts, with all pictures and the feedback that your teacher shows. An attempt arrives after it is finished, and only if the teacher allows you to review it. For open ones see `download_open_quiz_attempts`. If your teacher shows more later, for example after the quiz has closed, the saved page is replaced. If the teacher shows less again, the complete page stays. If the attempt itself changes meanwhile, for example through a new grade, the page with less replaces it, and the complete one is kept as an old version, usually with the ending `_old`. A page that an older version of Moodle-DL saved is replaced only after the attempt itself changes, because nothing tells what it shows. Formulas and some pictures look different than in Moodle, see saved pages of quizzes and lessons.",
+      "description": "Your quiz attempts, with all pictures and the feedback that your teacher shows. An attempt arrives after it is finished, and only if the teacher allows you to review it. For open ones see `download_open_quiz_attempts`. If your teacher shows more later, for example after the quiz has closed, the saved page is replaced. If the teacher shows less again, the complete page stays. If the attempt itself changes meanwhile, for example through a new grade, the page with less replaces it, and the complete one is kept as an old version, usually with the ending `_old`. A page that an older version of Moodle-DL saved is replaced only after the attempt itself changes, because nothing tells what it shows. Formulas and some pictures look different than in Moodle, and pictures, sounds and videos of other websites load from there when you open the page, see saved pages of quizzes and lessons.",
       "default": false
     },
     "download_open_quiz_attempts": {
@@ -194,7 +194,7 @@
     },
     "download_lessons": {
       "type": "boolean",
-      "description": "Of each lesson you have started, the pages you have reached, and a page `(feedback)` with your answers in all attempts and the feedback to them. The grade also needs `download_descriptions`. Teachers see a view, and the activity may count as completed. This is logged again only after the activity changed. See cookies. What the page `(feedback)` can not have stands in your answers and the feedback. Formulas and some pictures look different than in Moodle, see saved pages of quizzes and lessons.",
+      "description": "Of each lesson you have started, the pages you have reached, and a page `(feedback)` with your answers in all attempts and the feedback to them. The grade also needs `download_descriptions`. Teachers see a view, and the activity may count as completed. This is logged again only after the activity changed. See cookies. What the page `(feedback)` can not have stands in your answers and the feedback. Formulas and some pictures look different than in Moodle, and pictures, sounds and videos of other websites load from there when you open the page, see saved pages of quizzes and lessons.",
       "default": false
     },
     "download_all_lesson_pages": {

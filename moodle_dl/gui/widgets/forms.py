@@ -157,8 +157,10 @@ def lines_field(example: str) -> QTextEdit:
     return lines
 
 
-def option(widget: QAbstractButton, explanation: str, more: str = '') -> QVBoxLayout:
+def option(widget: QAbstractButton, explanation: str | TextLabel, more: str = '') -> QVBoxLayout:
     """
+    @param explanation: A label if its text changes later. Then change the description of the widget too.
+
     A check box or radio button with one short sentence below it. `more` is opened with an icon behind the name of the
     option, so nothing that has a consequence may stand only there. The option already needs its object name then.
     """
@@ -174,9 +176,9 @@ def option(widget: QAbstractButton, explanation: str, more: str = '') -> QVBoxLa
         layout.addLayout(row)
     else:
         layout.addWidget(widget)
-    text = text_label(explanation, 'help')
+    text = text_label(explanation, 'help') if isinstance(explanation, str) else explanation
     text.setContentsMargins(option_indent(), 0, 0, 0)
-    widget.setAccessibleDescription(explanation)
+    widget.setAccessibleDescription(text.text())
     layout.addWidget(text)
     if more:
         indented = QHBoxLayout()

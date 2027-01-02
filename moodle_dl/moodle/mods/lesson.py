@@ -26,6 +26,7 @@ from moodle_dl.moodle.mods.common import MoodleMod, path_starts_with
 from moodle_dl.moodle.offline_page import build_page, list_files, make_offline
 from moodle_dl.moodle.pluginfile import PluginFile, parse_pluginfile_url
 from moodle_dl.moodle.remembered_answers import ActivityNotReadError
+from moodle_dl.names_of_activities import build_name_of_feedback_page
 from moodle_dl.types import Course, File
 
 # From validate_attempt() in mod/lesson/classes/external.php, Moodle v4.5.0
@@ -302,7 +303,7 @@ class LessonMod(MoodleMod):
         return [
             *list_files(file_urls, lesson['files'], _FEEDBACK_FOLDER, 'lesson_file'),
             {
-                'filename': self.naming.to_valid_name(f'{name} (feedback)', is_file=False),
+                'filename': build_name_of_feedback_page(self.naming, name),
                 'filepath': '/',
                 'timemodified': page.last_answer_at,
                 'ignores_time': True,

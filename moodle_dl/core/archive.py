@@ -8,7 +8,7 @@ import os
 from collections.abc import Iterable
 from typing import NamedTuple
 
-from moodle_dl.core.moved_folder import find_move
+from moodle_dl.core.moved_folder import are_paths_settled, find_move
 from moodle_dl.core.session import Session
 from moodle_dl.file_naming import NAMING_IN_LISTS
 from moodle_dl.moodle.mods import belongs_to_a_switched_off_option
@@ -42,13 +42,12 @@ def load_missing_files(session: Session) -> list[Course]:
     return [course for course in courses if course.files]
 
 
-def _are_paths_settled(session: Session) -> bool:
-    "Otherwise the paths, or even the database, can belong to another folder. See moved_folder.py"
-    move = find_move(session)
-    if move is None or move.can_wait:
-        return True
+def _warn_if_paths_are_not_settled(session: Session) -> bool:
+    "@return: Whether it has warned. Then nothing may be changed."
+    if are_paths_settled(session):
+        return False
     logging.warning('Nothing was changed, because the paths can lead to files of another folder. Scan first.')
-    return False
+    return True
 
 
 def forget_files(session: Session, files: Iterable[File]) -> None:
@@ -58,7 +57,7 @@ def forget_files(session: Session, files: Iterable[File]) -> None:
     In a folder that was moved or copied nothing happens before the paths are corrected.
     """
     files = _check_entries(files)
-    if _are_paths_settled(session):
+    if not _warn_if_paths_are_not_settled(session):
         session.open_database().batch_delete_files_from_db(files)
 
 
@@ -74,7 +73,7 @@ def delete_old_files(session: Session, files: Iterable[File]) -> DeletionResult:
     @param files: From load_old_files()
     """
     files = _check_entries(files)
-    if not _are_paths_settled(session):
+    if _warn_if_paths_are_not_settled(session):
         return DeletionResult(0, 0, len(files))
     move = find_move(session)
     database = session.open_database()
