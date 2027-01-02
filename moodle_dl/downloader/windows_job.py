@@ -1,6 +1,7 @@
 """
 Holds a program and all it starts, also what has lost its parent. taskkill follows only living parents, and a shell of
 Git for Windows ends the process in between when it starts a program.
+What the program starts before it is in the job, in its first milliseconds, can stay outside.
 """
 
 import ctypes

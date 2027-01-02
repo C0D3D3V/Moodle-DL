@@ -31,6 +31,7 @@ class CommandState(QObject):
         self.is_shown_as_running = False
 
     def _show_as_running(self) -> None:
+        self._timer.stop()
         self.is_shown_as_running = True
         self.got_slow.emit()
 

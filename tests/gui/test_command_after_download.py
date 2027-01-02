@@ -11,6 +11,7 @@ from PySide6.QtCore import Qt  # noqa: E402
 from moodle_dl.core import post_sync_command  # noqa: E402
 from moodle_dl.gui import workers  # noqa: E402
 from moodle_dl.gui.pages.download_page import Phase  # noqa: E402
+from moodle_dl.gui.widgets.command_after_download import CommandState  # noqa: E402
 from moodle_dl.notifications.telegram.telegram_service import TelegramService  # noqa: E402
 from tests.gui.helpers import WAIT_MS, shot  # noqa: E402
 from tests.waiting import LIMIT_SECONDS  # noqa: E402
@@ -190,6 +191,31 @@ def test_stop_ends_only_the_command(page_with, command, qtbot, channel):
     assert len(channel) == sent_before == 1
     assert page.window().focusWidget() is page.scan_btn
     assert page.stop_command_btn.text() == 'Stop command'
+
+
+def test_expired_login_is_told_before_the_command(page_with, command, qtbot, channel, fake_moodle):
+    page = page_with(command.entry, telegram={'token': '1:fake', 'chat_id': '42', 'send_error_msg': True})
+    fake_moodle.expires_before = 'sheet.pdf'
+
+    download_until_the_command_is_shown(qtbot, page)
+    told_while_it_runs = [message for message in channel if 'log in again' in message]
+    command.let_it_end()
+    wait_for_the_end(qtbot, page)
+
+    assert len(told_while_it_runs) == 1
+
+
+def test_command_shown_by_hand_is_not_shown_again(qtbot):
+    state = CommandState(None)
+    state._timer.setInterval(1)
+    shown = []
+    state.got_slow.connect(lambda: shown.append(True))
+
+    state.start('save-history.sh')
+    state._show_as_running()
+
+    assert not state._timer.isActive()
+    assert shown == [True]
 
 
 def test_failed_command_has_a_message_and_a_notification(page_with, command, qtbot, channel, announced):

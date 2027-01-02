@@ -12,7 +12,6 @@ from dataclasses import dataclass
 from enum import Enum, auto
 from http import HTTPStatus
 from pathlib import Path
-from typing import ClassVar
 from urllib.error import ContentTooShortError
 
 import aiohttp
@@ -26,6 +25,7 @@ from moodle_dl.downloader.errors import (
     VideoDownloadError,
 )
 from moodle_dl.error_text import describe_error, describe_error_with_type
+from moodle_dl.language import N_
 from moodle_dl.moodle.error_answers import (
     CODES_FOR_THE_BROWSER,
     CODES_OF_MAINTENANCE,
@@ -297,16 +297,17 @@ class CommandFailureKind(Enum):
     KILLED = auto()
 
 
+REASONS_OF_A_FAILED_COMMAND = {
+    CommandFailureKind.NOT_FOUND: N_('The program was not found on this computer.'),
+    CommandFailureKind.NOT_STARTED: N_('This computer could not start it.'),
+    CommandFailureKind.EXIT_STATUS: N_('It ended with error {status}.'),
+    CommandFailureKind.TIME_LIMIT: N_('It was ended after one hour, because other runs have to wait for it.'),
+    CommandFailureKind.KILLED: N_('Something else on this computer ended it.'),
+}
+
+
 class PostSyncCommandError(Exception):
     "The files are saved all the same. The text has neither an argument nor output of the command."
-
-    _REASONS: ClassVar = {
-        CommandFailureKind.NOT_FOUND: 'The program was not found',
-        CommandFailureKind.NOT_STARTED: 'This computer could not start it',
-        CommandFailureKind.EXIT_STATUS: 'It ended with error {status}',
-        CommandFailureKind.TIME_LIMIT: 'It was ended after one hour, because other runs have to wait for it',
-        CommandFailureKind.KILLED: 'Something else on this computer ended it',
-    }
 
     def __init__(self, kind: CommandFailureKind, name: str = '', exit_status: int = 0, last_line: str = '') -> None:
         """
@@ -326,7 +327,7 @@ class PostSyncCommandError(Exception):
         else:
             text = (
                 f'Your files are saved, but the command {name} from config.json (post_sync_command) did not work.'
-                f' {self._REASONS[kind].format(status=exit_status)}.'
+                f' {REASONS_OF_A_FAILED_COMMAND[kind].format(status=exit_status)}'
             )
         super().__init__(text)
 

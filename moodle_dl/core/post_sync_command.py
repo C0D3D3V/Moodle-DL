@@ -4,7 +4,6 @@ are saved before, so whatever happens to it never fails the run.
 """
 
 import json
-import logging
 import os
 import re
 import shutil
@@ -18,7 +17,7 @@ from moodle_dl.censoring import censor
 from moodle_dl.config import ConfigHelper
 from moodle_dl.core.run_control import RunControl
 from moodle_dl.core.session import Session
-from moodle_dl.downloader.program_run import ProgramNotStartedError, ProgramRun, split_command
+from moodle_dl.downloader.program_run import PROGRAM_LOG, ProgramNotStartedError, ProgramRun, split_command
 from moodle_dl.error_text import describe_error, describe_traceback
 from moodle_dl.failures import CommandFailureKind, PostSyncCommandError
 from moodle_dl.types import Course, File
@@ -141,17 +140,17 @@ def run_post_sync_command(
         is_stopped = control.start_command(name)
         _run(command, _folder_of(session.config), list_of_changes, lambda: is_left() or is_stopped())
     except _CommandStoppedError:
-        logging.info('The command %s was stopped', name)
+        PROGRAM_LOG.info('The command %s was stopped', name)
         return CommandResult(name, is_stopped=True)
     except PostSyncCommandError as error:
-        logging.error('%s', error)
+        PROGRAM_LOG.error('%s', error)
         return CommandResult(name, failure=error)
     except Exception as error:
         failure = PostSyncCommandError(CommandFailureKind.NOT_STARTED, name)
-        logging.error('%s (%s)', failure, describe_error(error))
-        logging.debug(describe_traceback(error))
+        PROGRAM_LOG.error('%s (%s)', failure, describe_error(error))
+        PROGRAM_LOG.debug(describe_traceback(error))
         return CommandResult(name, failure=failure)
-    logging.info('The command %s has run', name)
+    PROGRAM_LOG.info('The command %s has run', name)
     return CommandResult(name)
 
 
@@ -203,8 +202,8 @@ def _run(command: PostSyncCommand, folder: str, list_of_changes: dict, should_st
 
     if should_stop():
         raise _CommandStoppedError
-    logging.info('Starting the command %s from config.json...', name)
-    program = ProgramRun(name, logging.getLogger(), _MAX_LOGGED_LINES)
+    PROGRAM_LOG.info('Starting the command %s from config.json...', name)
+    program = ProgramRun(name, PROGRAM_LOG, _MAX_LOGGED_LINES)
     failure_kind = None
     # Not a pipe: a command that never reads would block it.
     with tempfile.TemporaryFile() as stdin:
@@ -215,7 +214,7 @@ def _run(command: PostSyncCommand, folder: str, list_of_changes: dict, should_st
         try:
             exit_status = program.run(arguments, folder, look_after, stdin)
         except ProgramNotStartedError as error:
-            logging.warning('%s could not be started: %s', name, error)
+            PROGRAM_LOG.warning('%s could not be started: %s', name, error)
             failure_kind = CommandFailureKind.NOT_STARTED
         except _TimeLimitError:
             failure_kind = CommandFailureKind.TIME_LIMIT
@@ -225,8 +224,7 @@ def _run(command: PostSyncCommand, folder: str, list_of_changes: dict, should_st
         return
     last_lines = program.last_lines
     if last_lines:
-        # No error, because Sentry would get the foreign text with it.
-        logging.warning('Last output of %s:\n%s', name, '\n'.join(last_lines))
+        PROGRAM_LOG.warning('Last output of %s:\n%s', name, '\n'.join(last_lines))
     raise PostSyncCommandError(failure_kind, name, exit_status, _last_readable_line(last_lines))
 
 
@@ -245,6 +243,6 @@ def _find_program(command: PostSyncCommand, folder: str) -> str:
     if path is not None:
         return os.path.abspath(path)
     if has_folder and os.path.isfile(program):
-        logging.warning('%s is there, but the system does not allow to run it as a program', command.short_name)
+        PROGRAM_LOG.warning('%s is there, but the system does not allow to run it as a program', command.short_name)
         raise PostSyncCommandError(CommandFailureKind.NOT_STARTED, command.short_name)
     raise PostSyncCommandError(CommandFailureKind.NOT_FOUND, command.short_name)

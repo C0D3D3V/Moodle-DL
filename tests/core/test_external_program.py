@@ -334,6 +334,30 @@ def output(caplog):
     return lines
 
 
+def test_sentry_gets_neither_the_command_line_nor_the_output(workdir, fake_moodle, program, recording_url, sentry):
+    # Sentry sends the source lines around an error, so the texts must not stand here in one piece.
+    output, argument, key = ('-'.join([word, 'secret']) for word in ('output', 'argument', 'key'))
+    link = link_module(f'{recording_url}?key={key}')
+    fake_moodle.add_course(101, 'Algebra', [section(11, 'Week 1', [link])])
+    command = program(f'print({output!r}); sys.exit(3)', f'--password {argument} %U')
+    config, opts = load_configured(
+        workdir,
+        fake_moodle,
+        external_file_downloaders={'127.0.0.1': command},
+        download_linked_files=True,
+    )
+    sentry.connect()
+
+    sync(config, opts)
+    logging.getLogger().error('Another error')
+
+    assert len(program.calls) == 1
+    events = json.dumps(sentry.events())
+    assert 'Another error' in events
+    for foreign_text in (output, argument, key, ' '.join(['my', 'program.py'])):
+        assert foreign_text not in events
+
+
 def test_long_output_does_not_block(tmp_path, program, output):
     code = """
 for number in range(20_000):

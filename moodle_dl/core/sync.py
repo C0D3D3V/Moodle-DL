@@ -8,6 +8,7 @@ import asyncio
 import copy
 import logging
 import sqlite3
+from collections.abc import Callable
 from dataclasses import dataclass
 
 from moodle_dl.blocking_call import wait_for_blocking_call
@@ -186,9 +187,16 @@ def report_failed_command(services: list[NotificationService], result: CommandRe
         notify_about_failed_command(services, result.failure)
 
 
-def sync(session: Session, control: RunControl, services: list[NotificationService]) -> list[Task]:
+def sync(
+    session: Session,
+    control: RunControl,
+    services: list[NotificationService],
+    on_needed_login: Callable[[LoginNeededError], None] = lambda _error: None,
+) -> list[Task]:
     """
     Blocks until its end, and must not be called inside an event loop. The caller hands an error to report_failed_run().
+    @param on_needed_login: Tells it before the command of the user runs, which can need an hour. Not for the error of
+        a scan.
     @return: The failed downloads
     @raise RunStoppedError: The user has stopped it before the download. Later, a stop ends it early without an error.
     @raise LoginNeededError: Also after a part of the files has arrived, and after the news about them were sent
@@ -198,15 +206,29 @@ def sync(session: Session, control: RunControl, services: list[NotificationServi
     needed_login, failed_downloads = asyncio.run(find_needed_login(session, failed_downloads, control))
     control.enter(RunPhase.NOTIFYING)
     changes = send_news(services, plan.database, failed_downloads)
-    command = run_post_sync_command(session, changes, control)
-    if command is not None:
-        report_failed_command(services, command)
+    try:
+        if needed_login is None:
+            tell_about_left_out_courses(services, plan.database, plan.scanned_courses)
+        else:
+            on_needed_login(needed_login)
+    except (Exception, SystemExit):
+        # The next run does not give these changes to the command again.
+        _run_command(session, control, services, changes)
+        raise
+    _run_command(session, control, services, changes)
     if needed_login is not None:
         raise needed_login
-    tell_about_left_out_courses(services, plan.database, plan.scanned_courses)
     if not changes and not any(course.files for course in plan.courses):
         if plan.scanned_courses.left_out or plan.scanned_courses.missed:
             logging.info('No changes found in the other courses of the configured Moodle-Account.')
         else:
             logging.info('No changes found for the configured Moodle-Account.')
     return failed_downloads
+
+
+def _run_command(
+    session: Session, control: RunControl, services: list[NotificationService], changes: list[Course]
+) -> None:
+    result = run_post_sync_command(session, changes, control)
+    if result is not None:
+        report_failed_command(services, result)

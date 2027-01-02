@@ -1,15 +1,19 @@
 """The command in post_sync_command: what it gets, when it runs, and that nothing it does harms the sync."""
 
+import contextlib
 import json
 import logging
 import os
 import signal
+import sqlite3
+import subprocess
 import sys
 import threading
 from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
+import sentry_sdk
 
 from moodle_dl.core import post_sync_command
 from moodle_dl.core.post_sync_command import (
@@ -21,6 +25,8 @@ from moodle_dl.core.post_sync_command import (
 from moodle_dl.core.run_control import RunControl, RunPhase
 from moodle_dl.core.session import Session
 from moodle_dl.core.sync import sync
+from moodle_dl.downloader import program_run
+from moodle_dl.downloader.program_run import ProgramRun
 from moodle_dl.failures import CommandFailureKind, LoginNeededError, PostSyncCommandError
 from moodle_dl.file_naming import FileNaming
 from moodle_dl.types import Course
@@ -63,6 +69,12 @@ class Script:
             [(change['state'], os.path.basename(change['path'])) for change in call['changes']['changes']]
             for call in self.calls
         ]
+
+
+@pytest.fixture(autouse=True)
+def patient_reader(monkeypatch):
+    "On a busy computer the last lines can need more than a second."
+    monkeypatch.setattr(program_run, '_SECONDS_FOR_LAST_OUTPUT', LIMIT_SECONDS)
 
 
 @pytest.fixture
@@ -274,7 +286,10 @@ def test_command_runs_although_a_download_failed(workdir, one_file, script):
     assert script.lists == [[('new', 'a.pdf')]]
 
 
-def test_command_runs_before_an_expired_login_ends_the_run(workdir, one_file, script):
+@pytest.mark.parametrize('ends_in_the_login', [False, True])
+def test_expired_login_is_told_before_the_command_and_ends_the_run_after_it(
+    workdir, one_file, script, ends_in_the_login
+):
     set_course(one_file, Week_1=[resource(one_file, 1, b'one', 'a.pdf'), resource(one_file, 2, b'two', 'b.pdf')])
 
     one_file.file_errors['1002/mod_resource/content/1/b.pdf'] = file_error('invalidtoken')
@@ -285,10 +300,37 @@ def test_command_runs_before_an_expired_login_ends_the_run(workdir, one_file, sc
         )
     )
 
-    with pytest.raises(LoginNeededError):
-        run_sync(workdir, one_file, script.write(), control=control)
+    config, opts = load_configured(workdir, one_file, post_sync_command=script.write())
+    calls_when_told = []
 
+    def ask_for_login(error):
+        assert isinstance(error, LoginNeededError)
+        calls_when_told.append(len(script.calls))
+        if ends_in_the_login:
+            sys.exit(1)
+
+    with pytest.raises(SystemExit if ends_in_the_login else LoginNeededError):
+        sync(Session(opts, config), control, [], ask_for_login)
+
+    assert calls_when_told == [0]
     assert script.lists == [[('new', 'a.pdf')]]
+
+
+@pytest.mark.parametrize('fails', [False, True])
+def test_left_out_courses_are_told_before_the_command(workdir, one_file, script, monkeypatch, fails):
+    calls_when_told = []
+
+    def tell(*_args):
+        calls_when_told.append(len(script.calls))
+        if fails:
+            raise sqlite3.OperationalError('disk I/O error')
+
+    monkeypatch.setattr('moodle_dl.core.sync.tell_about_left_out_courses', tell)
+
+    with pytest.raises(sqlite3.OperationalError) if fails else contextlib.nullcontext():
+        run_sync(workdir, one_file, script.write())
+
+    assert (calls_when_told, len(script.calls)) == ([0], 1)
 
 
 def test_stop_during_the_download_does_not_stop_the_command(workdir, one_file, script):
@@ -435,6 +477,89 @@ def test_ctrl_c_ends_the_command_too(workdir, fake_moodle, script, child):
         signal.signal(signal.SIGINT, handler_before)
 
     child.assert_has_ended()
+
+
+@pytest.mark.skipif(sys.platform == 'win32', reason='Windows gives a program no chance to refuse')
+def test_second_ctrl_c_ends_also_a_command_that_refuses_to_end(tmp_path):
+    started = tmp_path / 'started'
+    code = f"""
+import signal, sys, time
+signal.signal(signal.SIGTERM, signal.SIG_IGN)
+open({str(started)!r}, 'x').close()
+time.sleep({2 * LIMIT_SECONDS})
+"""
+    process_ids = []
+
+    class ImpatientProcess(subprocess.Popen):
+        "Ctrl+C comes again while the program has its second to end."
+
+        def wait(self, timeout=None):
+            if timeout == program_run._SECONDS_TO_END:
+                raise KeyboardInterrupt
+            return super().wait(timeout)
+
+    def interrupt(process_id):
+        if started.exists():
+            process_ids.append(process_id)
+            raise KeyboardInterrupt
+
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(program_run.subprocess, 'Popen', ImpatientProcess)
+        with pytest.raises(KeyboardInterrupt):
+            ProgramRun('test', program_run.PROGRAM_LOG).run([sys.executable, '-c', code], str(tmp_path), interrupt)
+
+    _, status = os.waitpid(process_ids[0], 0)
+    assert os.WTERMSIG(status) == signal.SIGKILL
+
+
+def test_secret_on_the_border_of_two_parts_of_a_line_is_censored(workdir, fake_moodle, script, caplog):
+    caplog.set_level(logging.DEBUG)
+    code = f"print('x' * 990 + {TOKEN!r} + 'y' * 1500); sys.exit(1)"
+
+    result = run_command(workdir, fake_moodle, script.write(code))
+
+    everything = caplog.text + result.failure.last_line
+    assert 'x[censored]y' in everything
+    assert TOKEN[:10] not in everything
+    assert TOKEN[-10:] not in everything
+
+
+@pytest.mark.parametrize('ending', ['ends with an error', 'is killed', 'does not start'])
+def test_sentry_gets_nothing_of_the_command(workdir, fake_moodle, script, sentry, ending):
+    sentry.connect()
+    # Sentry sends the source lines around an error, so the texts must not stand here in one piece.
+    output, argument, name = ('-'.join([word, 'secret']) for word in ('output', 'argument', 'name'))
+    code = 'os.kill(os.getpid(), 9)' if ending == 'is killed' else 'sys.exit(3)'
+    command = script.write(f'print({output!r}, flush=True); {code}', f'--password {argument}')
+    if ending == 'does not start':
+        (workdir / name).write_text('no program')
+        command = f'./{name} {argument}'
+
+    result = run_command(workdir, fake_moodle, command)
+    logging.getLogger().error('Another error')
+
+    assert result.failure is not None
+    (event,) = sentry.events()
+    assert event['logentry']['formatted'] == 'Another error'
+    for foreign_text in (output, argument, name, str(workdir), ' '.join(['my', 'backup.py'])):
+        assert foreign_text not in json.dumps(event)
+
+
+def test_sentry_gets_no_command_line_with_an_error(sentry):
+    sentry.connect()
+    command_line = ['tool', '-'.join(['argument', 'secret'])]
+
+    try:
+        try:
+            raise subprocess.TimeoutExpired(command_line, 1)
+        except subprocess.TimeoutExpired:
+            raise KeyboardInterrupt  # noqa: B904
+    except KeyboardInterrupt as error:
+        sentry_sdk.capture_exception(error)
+
+    (event,) = sentry.events()
+    assert [error['type'] for error in event['exception']['values']] == ['TimeoutExpired', 'KeyboardInterrupt']
+    assert 'argument-secret' not in json.dumps(event)
 
 
 def test_flood_of_output_neither_blocks_nor_fills_the_log(workdir, fake_moodle, script, monkeypatch, caplog):

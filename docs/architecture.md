@@ -514,8 +514,8 @@ goes on in the normal browser.
   firewall can send it for single files in every run, and all files behind them would never arrive.
 - **The command after a sync** (`core/post_sync_command.py`) runs under the lock of the run, after the notifications, and gets the changes of `send_news()`. It raises nothing but Ctrl+C:
   the caller gets a `CommandResult` and tells the channels about a failure. Its list is a temporary file as standard input, because a pipe would block if the command never
-  reads. `RunControl.start_command()` makes a stop from now on end the command. Output can hold secrets of other programs, so only the log and the window have it, as a
-  warning and not as an error, because Sentry gets errors. The option is in `_PERMISSIONS`: it can only be removed by hand, and who damages the file with that must not get the command back.
+  reads. `RunControl.start_command()` makes a stop from now on end the command. Messages that the user has to act on come before it. Arguments, paths and output can hold secrets of other
+  programs, so all about it goes into `PROGRAM_LOG`, also for external programs. `connect_sentry()` drops that, and the command lines that Sentry notes itself. The option is in `_PERMISSIONS`: it can only be removed by hand, and who damages the file with that must not get the command back.
 - **External programs** (`external_program.py`) start in a new folder, and their files move to the target folder afterwards. Comparing the target folder before and after would
   not work, because other downloads write there too. Nothing tells a program that hangs from one that works silently, so Moodle-DL reports it and the user
   ends it. A wrong entry in the option fails its links, otherwise they would be stored as downloaded.

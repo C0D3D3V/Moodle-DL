@@ -8,6 +8,7 @@ from typing import Any
 
 from moodle_dl.failures import (
     NEXT_TRIES,
+    REASONS_OF_A_FAILED_COMMAND,
     CommandFailureKind,
     DownloadFailure,
     DownloadFailureKind,
@@ -232,13 +233,6 @@ _WRONG_ENTRY_OF_THE_COMMAND = (
     ),
     N_('Correct the entry.'),
 )
-_REASONS_OF_THE_COMMAND = {
-    CommandFailureKind.NOT_FOUND: N_('The program was not found on this computer.'),
-    CommandFailureKind.NOT_STARTED: N_('This computer could not start it.'),
-    CommandFailureKind.EXIT_STATUS: N_('It ended with error {status}.'),
-    CommandFailureKind.TIME_LIMIT: N_('It was ended after one hour, because other runs have to wait for it.'),
-    CommandFailureKind.KILLED: N_('Something else on this computer ended it.'),
-}
 _WITH_TECHNICAL_TEXT = (
     RunFailureKind.CONNECTION,
     RunFailureKind.MOODLE_PROBLEM,
@@ -668,7 +662,7 @@ class MessageBuilder:
             if error.kind is CommandFailureKind.WRONG_ENTRY:
                 parts = _WRONG_ENTRY_OF_THE_COMMAND
             else:
-                reason = self._gettext(_REASONS_OF_THE_COMMAND[error.kind]).format(status=error.exit_status)
+                reason = self._gettext(REASONS_OF_A_FAILED_COMMAND[error.kind]).format(status=error.exit_status)
                 values |= {'name': error.name, 'reason': reason}
         title, text, advice = (self._gettext(part).format(**values) for part in parts)
         has_technical_text = kind in _WITH_TECHNICAL_TEXT

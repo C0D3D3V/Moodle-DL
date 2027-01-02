@@ -1,13 +1,11 @@
 """Behaviour of third party libraries that Moodle-DL relies on and that an upgrade can change."""
 
 import asyncio
-import gzip
 import json
 import logging
 import subprocess
 import sys
 from io import StringIO
-from types import SimpleNamespace
 
 import aiohttp
 import brotli
@@ -16,13 +14,11 @@ import requests
 import sentry_sdk
 import yt_dlp_ejs
 from pytest_httpserver import HTTPServer
-from werkzeug import Response
 from yarl import URL
 
 from moodle_dl.censoring import register_secret
 from moodle_dl.database import StateRecorder
 from moodle_dl.downloader.download_service import DownloadService
-from moodle_dl.main import connect_sentry
 from moodle_dl.moodle.moodle_service import MoodleService
 from moodle_dl.utils import MoodleDLCookieJar, convert_to_aiohttp_cookie_jar
 from tests.conftest import load_configured, sync
@@ -77,43 +73,9 @@ def test_cookies_of_the_cookie_file_are_sent_only_to_their_site(url, expected_na
     assert asyncio.run(sent_cookie_names()) == expected_names
 
 
-@pytest.fixture
-def sentry_events(httpserver):
-    bodies = []
-
-    def record(request):
-        body = request.get_data()
-        decompress = {'gzip': gzip.decompress, 'br': brotli.decompress}.get(
-            request.headers.get('Content-Encoding'), bytes
-        )
-        bodies.append(decompress(body))
-        return Response('{}')
-
-    httpserver.expect_request('/api/1/envelope/').respond_with_handler(record)
-
-    def received_events():
-        sentry_sdk.flush(timeout=10)
-        lines = b'\n'.join(bodies).decode().splitlines()
-        return [entry for entry in map(json.loads, lines) if 'event_id' in entry and 'platform' in entry]
-
-    yield received_events
-    sentry_sdk.get_client().close()
-    sentry_sdk.get_global_scope().set_client(None)
-
-
-def connect_to(httpserver):
-    connect_with(httpserver.url_for('/1').replace('http://', 'http://publickey@'))
-
-
-def connect_with(dsn):
-    options = {'sentry_dsn': dsn}
-    config = SimpleNamespace(get_property=options.get, get_property_or=options.get)
-    assert connect_sentry(config)
-
-
-def test_sentry_report_contains_neither_local_variables_nor_the_command_line(httpserver, sentry_events, monkeypatch):
+def test_sentry_report_contains_neither_local_variables_nor_the_command_line(sentry, monkeypatch):
     monkeypatch.setattr('sys.argv', ['moodle-dl', '--password', 'argument-value'])
-    connect_to(httpserver)
+    sentry.connect()
     # Sentry sends the source lines around an error, so the value must not stand here in one piece.
     token = 'token-' + 'value'
 
@@ -122,29 +84,28 @@ def test_sentry_report_contains_neither_local_variables_nor_the_command_line(htt
     except RuntimeError as err:
         sentry_sdk.capture_exception(err)
 
-    [event] = sentry_events()
+    [event] = sentry.events()
     assert event['exception']['values'][0]['value'] == 'sync failed'
     assert token not in json.dumps(event)
     assert 'sys.argv' not in event.get('extra', {})
 
 
-def test_logged_errors_and_the_lines_before_them_reach_sentry_without_secrets(httpserver, sentry_events):
-    connect_to(httpserver)
+def test_logged_errors_and_the_lines_before_them_reach_sentry_without_secrets(sentry):
+    sentry.connect()
     register_secret('registered-secret')
 
     logging.getLogger().warning('Request with %s', 'registered-secret')
     logging.getLogger().error('Download failed with %s', 'registered-secret')
 
-    [event] = sentry_events()
+    [event] = sentry.events()
     assert event['logentry']['formatted'] == 'Download failed with [censored]'
     assert 'Request with [censored]' in [crumb.get('message') for crumb in event['breadcrumbs']['values']]
     assert 'registered-secret' not in json.dumps(event)
 
 
-@pytest.mark.usefixtures('sentry_events')
-def test_sentry_adds_nothing_to_requests_and_to_child_processes(httpserver):
+def test_sentry_adds_nothing_to_requests_and_to_child_processes(httpserver, sentry):
     # Another host than that of the website, because requests to Sentry itself get no headers
-    connect_with('http://publickey@sentry.invalid/1')
+    sentry.connect('http://publickey@sentry.invalid/1')
     httpserver.expect_request('/').respond_with_data('')
 
     async def fetch(url):

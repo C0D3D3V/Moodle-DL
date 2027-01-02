@@ -10,11 +10,16 @@ import subprocess
 import sys
 import threading
 from collections import deque
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from typing import IO
 
+from moodle_dl.censoring import censor
 from moodle_dl.downloader.windows_job import WindowsJob
 from moodle_dl.packaged_program import environment_for_other_programs
+
+# For all about a program of the user. Sentry gets nothing of it, because arguments, paths and output can hold secrets
+# of other programs, which censor() does not know.
+PROGRAM_LOG = logging.getLogger('moodle_dl.programs_of_the_user')
 
 _ON_WINDOWS = sys.platform == 'win32'
 _POLL_SECONDS = 0.1
@@ -24,6 +29,8 @@ _SECONDS_FOR_LAST_OUTPUT = 1
 # A program that waits for a broken disk can not even be killed, and the run must not wait for it.
 _SECONDS_AFTER_KILL = 5
 _MAX_LINE_LENGTH = 1000
+# A secret that ends behind a part is complete in this rest and the next part.
+_LONGEST_SECRET = 200
 _LAST_LINES = 20
 
 _ANSI_SEQUENCE = re.compile(r'\x1b\[[0-?]*[ -/]*[@-~]')
@@ -115,8 +122,7 @@ class ProgramRun:
     def _read_output(self, process: subprocess.Popen, on_output: Callable[[], None]) -> None:
         number_of_lines = 0
         with process.stdout as output:
-            while part := output.readline(_MAX_LINE_LENGTH):
-                on_output()
+            for part in _read_censored_parts(output, on_output):
                 line = _CONTROL_CHARACTER.sub('', _ANSI_SEQUENCE.sub('', part)).strip()
                 if not line:
                     continue
@@ -127,6 +133,20 @@ class ProgramRun:
                     self._log.debug('%s: %s', self._name, line)
                 elif number_of_lines == self._max_logged_lines + 1:
                     self._log.debug('The further output of %r is not logged, because there is so much', self._name)
+
+
+def _read_censored_parts(output: IO[str], on_output: Callable[[], None]) -> Iterator[str]:
+    "Lines, and long ones in parts, because some programs never end a line."
+    rest = ''
+    while part := output.readline(_MAX_LINE_LENGTH):
+        on_output()
+        text = censor(rest + part)
+        rest = ''
+        if len(part) == _MAX_LINE_LENGTH and not part.endswith('\n'):
+            text, rest = text[:-_LONGEST_SECRET], text[-_LONGEST_SECRET:]
+        yield text
+    if rest:
+        yield rest
 
 
 def _is_running(process: subprocess.Popen) -> bool:
@@ -145,15 +165,18 @@ def _end_with_children(process: subprocess.Popen, job: WindowsJob | None) -> Non
         if job is not None:
             job.end()
     else:
-        if process.poll() is None:
-            _signal_group(process, signal.SIGTERM)
-            with contextlib.suppress(subprocess.TimeoutExpired):
-                process.wait(_SECONDS_TO_END)
-        _signal_group(process, signal.SIGKILL)
+        try:
+            if process.poll() is None:
+                _signal_group(process, signal.SIGTERM)
+                with contextlib.suppress(subprocess.TimeoutExpired):
+                    process.wait(_SECONDS_TO_END)
+        finally:
+            # Also after a second Ctrl+C
+            _signal_group(process, signal.SIGKILL)
     try:
         process.wait(_SECONDS_AFTER_KILL)
     except subprocess.TimeoutExpired:
-        logging.warning('The process %d could not be ended', process.pid)
+        PROGRAM_LOG.warning('The process %d could not be ended', process.pid)
 
 
 def _signal_group(process: subprocess.Popen, number: int) -> None:

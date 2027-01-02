@@ -689,7 +689,7 @@ OTHERS = OptionGroup(
             ' `"https://PUBLIC_KEY@SENTRY_HOST/PROJECT_ID"`.',
             more=(
                 'A report holds the error, the log lines before it and the name of your computer. The tokens and'
-                ' cookies that Moodle-DL knows are censored.'
+                ' cookies that Moodle-DL knows are censored. Arguments and output of your own programs are not in it.'
             ),
             since='1.0',
         ),

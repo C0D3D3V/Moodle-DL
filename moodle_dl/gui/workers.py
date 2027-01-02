@@ -265,10 +265,14 @@ class _RunWorker(AsyncWorker):
         "Only while the command runs. The result of the run stays."
         self.control.request_stop()
 
-    def _send_news_and_run_command(self, session: Session, plan: SyncPlan, failed_tasks: list) -> None:
-        "If the news could not be sent at all, the next run does both."
+    def _send_news(self, plan: SyncPlan, failed_tasks: list) -> list[Course]:
+        "@return: The changes for _run_command(). If the news could not be sent at all, the next run does both."
         changes: list[Course] = []
         self._use_channels(lambda services: changes.extend(send_news(services, plan.database, failed_tasks) or ()))
+        return changes
+
+    def _run_command(self, session: Session, changes: list[Course]) -> None:
+        "After all messages, because it can need an hour."
         result = run_post_sync_command(session, changes, self.control, is_left=lambda: self._was_left)
         if result is not None:
             self.command_ended.emit(result)
@@ -348,7 +352,7 @@ class FetchWorker(_RunWorker):
         try:
             if is_news_overdue(session, plan):
                 with run_lock(session):
-                    self._send_news_and_run_command(session, plan, [])
+                    self._run_command(session, self._send_news(plan, []))
         except RunLockedError:
             logging.debug('Another run has begun, and it sends the news of the earlier ones')
         except Exception as e:
@@ -419,9 +423,10 @@ class DownloadWorker(_RunWorker):
                 self.download_finished.emit(
                     [f'{task.file.content_filename}: {task.status.get_error_text()}' for task in failed_tasks]
                 )
-                self._send_news_and_run_command(session, self.plan, failed_tasks)
+                changes = self._send_news(self.plan, failed_tasks)
                 if needed_login is not None:
                     self._use_channels(lambda services: report_failed_run(services, needed_login))
+                self._run_command(session, changes)
         except RunLockedError as e:
             self.folder_is_busy.emit(e)
         except OutdatedPlanError:

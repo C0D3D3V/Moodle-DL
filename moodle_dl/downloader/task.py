@@ -37,6 +37,7 @@ from moodle_dl.downloader.existing_folders import reuse_folders_cut_longer
 from moodle_dl.downloader.external_program import ExternalProgram, ProgramResult, find_command
 from moodle_dl.downloader.extractors import add_additional_extractors
 from moodle_dl.downloader.guarded_clients import GuardedYoutubeDL, trace_config_of_guard
+from moodle_dl.downloader.program_run import PROGRAM_LOG
 from moodle_dl.downloader.skippable_wait import SkippableWait
 from moodle_dl.downloader.stored_paths import StoredPaths, is_same_folder
 from moodle_dl.error_text import describe_error_with_type, describe_traceback
@@ -663,7 +664,7 @@ class Task:
     async def download_using_external_downloader(self, dl_url: str, external_dl_cmd: str):
         logging.debug('[%d] Using an external program for %s', self.task_id, dl_url)
         program = ExternalProgram(
-            external_dl_cmd, dl_url, self.course.naming, _TaskLog(logging.getLogger(), {'task_id': self.task_id})
+            external_dl_cmd, dl_url, self.course.naming, _TaskLog(PROGRAM_LOG, {'task_id': self.task_id})
         )
         async with (
             self._free_thread(),

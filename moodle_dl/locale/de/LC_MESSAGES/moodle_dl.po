@@ -187,12 +187,12 @@ msgstr ""
 "Wenn auch dein Browser vor Moodle warnt, warte einfach. Sonst prüfe Datum und Uhrzeit des Computers, auf dem Moodle-"
 "DL läuft."
 
-#: moodle_dl/notifications/message_builder.py
+#: moodle_dl/failures.py
 #, python-brace-format
 msgid "It ended with error {status}."
 msgstr "Er endete mit dem Fehler {status}."
 
-#: moodle_dl/notifications/message_builder.py
+#: moodle_dl/failures.py
 msgid "It was ended after one hour, because other runs have to wait for it."
 msgstr "Er wurde nach einer Stunde beendet, weil andere Läufe auf ihn warten müssen."
 
@@ -503,7 +503,7 @@ msgstr "Gesendet von Moodle-DL auf deinem Computer. Moodle-DL ist ein unabhängi
 msgid "September"
 msgstr "September"
 
-#: moodle_dl/notifications/message_builder.py
+#: moodle_dl/failures.py
 msgid "Something else on this computer ended it."
 msgstr "Etwas anderes auf diesem Computer hat ihn beendet."
 
@@ -594,7 +594,7 @@ msgstr "Die Dateien, die du schon hast, bleiben, wie sie sind. Moodle-DL versuch
 msgid "The log has more details: {path}"
 msgstr "Mehr Einzelheiten stehen im Protokoll: {path}"
 
-#: moodle_dl/notifications/message_builder.py
+#: moodle_dl/failures.py
 msgid "The program was not found on this computer."
 msgstr "Das Programm wurde auf diesem Computer nicht gefunden."
 
@@ -639,7 +639,7 @@ msgstr "Das Video konnte nicht heruntergeladen werden."
 msgid "There is no space left on the disk."
 msgstr "Auf der Festplatte ist kein Platz mehr."
 
-#: moodle_dl/notifications/message_builder.py
+#: moodle_dl/failures.py
 msgid "This computer could not start it."
 msgstr "Dieser Computer konnte ihn nicht starten."
 

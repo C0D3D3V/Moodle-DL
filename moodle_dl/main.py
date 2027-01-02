@@ -4,9 +4,9 @@ import logging
 import os
 import re
 import sys
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from contextlib import contextmanager
-from typing import NoReturn
+from typing import Any, NoReturn
 
 import requests  # noqa: F401 pylint: disable=unused-import
 import sentry_sdk
@@ -40,6 +40,7 @@ from moodle_dl.core.run_lock import run_lock
 from moodle_dl.core.session import Session
 from moodle_dl.core.sync import plan_sync, report_failed_run, sync
 from moodle_dl.core.unencrypted_servers import NoServerError, read_unencrypted_server
+from moodle_dl.downloader.program_run import PROGRAM_LOG
 from moodle_dl.error_text import describe_error, describe_error_with_type, describe_traceback, shorten_addresses
 from moodle_dl.logging_setup import (
     add_log_file,
@@ -147,7 +148,11 @@ def connect_sentry(config: ConfigHelper) -> bool:
                 # By default, Sentry adds headers of its own to every request, also to Moodle and to linked websites.
                 trace_propagation_targets=[],
                 # An event also carries the URLs of earlier requests, and they contain the token.
-                before_send=lambda event, _hint: censor_nested(event, shorten_addresses),
+                before_send=lambda event, _hint: _censor_event(event),
+                # The name of the logger. Sentry itself notes the command line of each program as `subprocess`.
+                before_breadcrumb=lambda crumb, _hint: (
+                    None if crumb.get('category') in (PROGRAM_LOG.name, 'subprocess') else crumb
+                ),
             )
             return True
     except sentry_sdk.utils.BadDsn:
@@ -157,35 +162,67 @@ def connect_sentry(config: ConfigHelper) -> bool:
     return False
 
 
+def _censor_event(event: dict[str, Any]) -> dict[str, Any] | None:
+    "@return: None if Sentry must not get it"
+    if event.get('logger') == PROGRAM_LOG.name:
+        return None
+    # The errors of subprocess quote the command line, also as the context of another error.
+    for error in event.get('exception', {}).get('values', []):
+        if error.get('module') == 'subprocess':
+            error['value'] = ''
+    return censor_nested(event, shorten_addresses)
+
+
 def run_main(config: ConfigHelper, opts: MoodleDlOpts):
     sentry_connected = connect_sentry(config)
     notify_services = get_all_notify_services(config)
 
     session = Session(opts, config)
 
+    last_reported_error = None
+    error_before_the_login = None
+
+    def report(error: BaseException) -> None:
+        nonlocal last_reported_error
+        if error is last_reported_error:
+            return
+        last_reported_error = error
+        if sentry_connected:
+            sentry_sdk.capture_exception(error)
+        report_failed_run(notify_services, error)
+
+    def ask_for_login(error: LoginNeededError) -> None:
+        nonlocal error_before_the_login
+        if MoodleWizard(config, opts).log_in_again(error):
+            error_before_the_login = error
+        else:
+            report(error)
+
     try:
         try:
-            _run_once(session, notify_services)
+            _run_once(session, notify_services, ask_for_login)
         except LoginNeededError as error:
-            if not MoodleWizard(config, opts).log_in_again(error):
+            if error not in (error_before_the_login, last_reported_error):
+                ask_for_login(error)
+            if error is not error_before_the_login:
                 raise
-            _run_once(session, notify_services)
+            _run_once(session, notify_services, report)
     except SystemExit:
         # The login has said why.
         raise
     except BaseException as base_err:
-        if sentry_connected:
-            sentry_sdk.capture_exception(base_err)
-        report_failed_run(notify_services, base_err)
+        report(base_err)
         raise
 
 
-def _run_once(session: Session, notify_services: list[NotificationService]) -> None:
+def _run_once(
+    session: Session, notify_services: list[NotificationService], on_needed_login: Callable[[LoginNeededError], None]
+) -> None:
     if session.opts.log_responses:
         asyncio.run(plan_sync(session, RunControl()))
         logging.info("All JSON-responses from Moodle have been written to the responses.log file.")
     else:
-        sync(session, RunControl(), notify_services)
+        sync(session, RunControl(), notify_services, on_needed_login)
 
 
 class _UsageError(Exception):
