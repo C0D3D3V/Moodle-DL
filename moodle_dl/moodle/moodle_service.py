@@ -374,6 +374,7 @@ class MoodleService:
             remembered_answers = RememberedAnswers(
                 request_helper, version, AnswerStore(database.db_file, moodle_url.url_base, user_id)
             )
+            wanted_activities = WantedActivities(self.config, core_contents)
             mods = get_all_mods(
                 request_helper,
                 version,
@@ -386,6 +387,7 @@ class MoodleService:
                 ),
                 naming,
                 former_addresses,
+                wanted_activities,
                 self.opts.full_sync,
             )
             if self.opts.full_sync:
@@ -402,9 +404,8 @@ class MoodleService:
         ResultBuilder(moodle_url, version, get_mod_plurals(), former_addresses).add_files_to_courses(
             courses, core_contents, fetched_mods_files
         )
-        wanted_activities = WantedActivities(self.config, core_contents)
         for course in courses:
-            course.unread_parts += wanted_activities.find_parts_left_out(course.id)
+            course.unread_parts.append(wanted_activities.find_part_left_out(course.id, fetched_mods_files))
 
         await _let_a_stop_take_effect()
         logging.debug('Checking for changes...')
@@ -421,7 +422,7 @@ class MoodleService:
         changes = database.changes_of_new_version(courses)
         if not self.opts.without_downloading_files:
             changes = add_files_with_saved_error(changes, courses, database, moodle_url)
-        changes = add_pending_files(changes, courses, database, self.config, moodle_url)
+        changes = add_pending_files(changes, courses, database, self.config, wanted_activities, moodle_url)
         changes = self.add_options_to_courses(changes)
         scanned = self.scanned_courses
         reported_ids = {course.course_id for course in scanned.left_out} | set(scanned.ids_without_an_answer)
@@ -544,7 +545,7 @@ class MoodleService:
                     # Exclude files whose file extension is blacklisted
                     and (determine_ext(file.content_filename).lower() not in exclude_file_extensions)
                     # Exclude files that are in excluded sections
-                    and (MoodleService.should_download_section(file.section_id, course.excluded_sections))
+                    and not is_section_excluded(file.section_id, course.excluded_sections)
                     # Exclude files that are bigger than max_file_size
                     and (max_file_size == 0 or file.content_filesize < max_file_size)
                 ):
@@ -591,11 +592,6 @@ class MoodleService:
             return course_id in download_course_ids
 
         return course_id not in dont_download_course_ids
-
-    @staticmethod
-    def should_download_section(section_id: int, dont_download_sections_ids: list[int]) -> bool:
-        "Checks if a section is not in blacklist"
-        return not is_section_excluded(section_id, dont_download_sections_ids)
 
     @staticmethod
     def split_moodle_url(moodle_url: str) -> tuple[str, str]:

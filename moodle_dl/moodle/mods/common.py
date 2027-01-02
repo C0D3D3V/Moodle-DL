@@ -33,8 +33,6 @@ class MoodleMod(metaclass=ABCMeta):
     MOD_MIN_VERSION = None
     # Whether a Moodle can lack it, because it is a type of activity
     IS_ACTIVITY_TYPE = True
-    # Whether also a course without a wanted activity is asked for its list
-    NEEDS_LISTS_OF_ALL_COURSES = False
 
     # What a sync normally reads only after a change, and a full sync always
     READ_AFTER_CHANGE: str | None = None
@@ -52,6 +50,7 @@ class MoodleMod(metaclass=ABCMeta):
         saved_posts: SavedPosts,
         naming: FileNaming,
         former_addresses: FormerAddresses,
+        wanted_activities: WantedActivities,
         is_full_sync: bool = False,
     ):
         """
@@ -71,6 +70,7 @@ class MoodleMod(metaclass=ABCMeta):
         self.saved_posts = saved_posts
         self.naming = naming
         self.page_site = PageSite(request_helper.moodle_url, former_addresses)
+        self.wanted_activities = wanted_activities
         self.is_full_sync = is_full_sync
 
     def is_switched_on(self) -> bool:
@@ -113,13 +113,6 @@ class MoodleMod(metaclass=ABCMeta):
             logging.debug('The Moodle has no %s', self.MOD_PLURAL_NAME)
             return {}
 
-        if self.IS_ACTIVITY_TYPE and not self.NEEDS_LISTS_OF_ALL_COURSES:
-            wanted_activities = WantedActivities(self.config, core_contents)
-            courses = [course for course in courses if wanted_activities.can_have_wanted(course.id, self.MOD_NAME)]
-            if not courses:
-                # For an empty list, Moodle answers with the activities of every course of the user.
-                return {}
-
         result = await self.real_fetch_mod_entries(courses, core_contents)
         logging.info('Loaded all %s', self.MOD_PLURAL_NAME)
         return result
@@ -146,16 +139,14 @@ class MoodleMod(metaclass=ABCMeta):
             if isinstance(module, dict)
         ]
 
-    def select_wanted(
-        self, modules_of_courses: dict[int, dict[int, dict]], core_contents: dict[int, list[dict]]
-    ) -> dict[int, dict[int, dict]]:
+    def select_wanted(self, modules_of_courses: dict[int, dict[int, dict]]) -> dict[int, dict[int, dict]]:
         """
         Ask Moodle for details only of these activities.
         @param modules_of_courses: Indexed by course id, then course module id
         """
-        wanted_activities = WantedActivities(self.config, core_contents)
+        is_wanted = self.wanted_activities.is_wanted
         return {
-            course_id: {id_: module for id_, module in modules.items() if wanted_activities.is_wanted(course_id, id_)}
+            course_id: {id_: module for id_, module in modules.items() if is_wanted(course_id, id_)}
             for course_id, modules in modules_of_courses.items()
         }
 

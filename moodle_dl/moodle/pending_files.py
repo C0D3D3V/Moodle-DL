@@ -12,6 +12,7 @@ from moodle_dl.database import StateRecorder
 from moodle_dl.file_comparison import can_be_listed_only_once
 from moodle_dl.moodle.pluginfile import build_download_url, find_copied_file, parse_pluginfile_url
 from moodle_dl.moodle.saved_posts import parse_post_id
+from moodle_dl.moodle.wanted_activities import WantedActivities
 from moodle_dl.types import Course, File, MoodleURL
 
 
@@ -37,6 +38,7 @@ def add_pending_files(
     courses: list[Course],
     database: StateRecorder,
     config: ConfigHelper,
+    wanted_activities: WantedActivities,
     moodle_url: MoodleURL,
 ) -> list[Course]:
     """
@@ -63,8 +65,14 @@ def add_pending_files(
             else:
                 database.forget_pending_file(file)
             continue
-        if pending.waits or not _is_wanted(file, config):
+        if pending.waits or not _is_switched_on(file, config):
             continue
+        section_id = wanted_activities.find_wanted_section(pending.course_id, file)
+        if section_id is None:
+            continue
+        if not file.has_instance_id:
+            # MoodleService.filter_courses() looks at it, and a teacher can have moved the forum since.
+            file.section_id = section_id
         if find_copied_file(file) is not None:
             # The token must not reach the site that was configured when the file was noted.
             download_url = build_download_url(moodle_url, file.content_fileurl)
@@ -109,7 +117,7 @@ def are_of_same_activity(file: File, noted_file: File) -> bool:
     return file.activity_key == noted_file.activity_key
 
 
-def _is_wanted(file: File, config: ConfigHelper) -> bool:
+def _is_switched_on(file: File, config: ConfigHelper) -> bool:
     if file.module_modname.endswith('calendar'):
         return config.get_download_calendars()
     return config.get_download_forums()

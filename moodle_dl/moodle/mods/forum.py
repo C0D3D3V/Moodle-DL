@@ -93,8 +93,6 @@ class ForumMod(MoodleMod):
     MOD_PLURAL_NAME = 'forums'
     MOD_MIN_VERSION = 2013051400  # 2.5
     READ_AFTER_CHANGE = 'forums'
-    # A skipped discussion can have moved to a forum that the user does not want.
-    NEEDS_LISTS_OF_ALL_COURSES = True
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
@@ -156,7 +154,7 @@ class ForumMod(MoodleMod):
                 },
             )
 
-        wanted_forums = self.select_wanted(result, core_contents)
+        wanted_forums = self.select_wanted(result)
         excluded_forum_ids = {
             get_whole_number(forum, 'id')
             for course_id, forums_of_course in result.items()

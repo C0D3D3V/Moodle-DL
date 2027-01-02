@@ -115,8 +115,11 @@ COURSE_OPTIONS = Fields(
             ListOf(WholeNumber(), 'section ids'),
             'These sections of the course are not downloaded. Moodle is not asked for your submissions, lessons, quiz'
             ' attempts, workshops, database entries and forum posts in them, so teachers see no view of them either.'
-            ' What is already saved stays. A subsection is a section of its own and has to be excluded too. The window'
-            ' and the wizard show the sections with their ids.',
+            ' For an exam with the Safe Exam Browser, Moodle can still log a refused access, because it gives the list'
+            ' of quizzes only for the whole course. What is already saved stays. A subsection is a section of its own'
+            ' and has to be excluded too. An activity that is available but not shown on the course page is in no'
+            ' section, so it is still read, for example if a teacher hides the section around it. The window and the'
+            ' wizard show the sections with their ids.',
             [],
             since='2.2.1.3',
         ),

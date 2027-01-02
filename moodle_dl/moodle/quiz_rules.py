@@ -9,7 +9,7 @@ RulesOfQuiz.can_be_asked_again(). The other rules that come with Moodle log noth
 """
 
 import logging
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from typing import NamedTuple
 
 from moodle_dl.moodle.answer_fields import get_number, get_objects, get_text
@@ -91,19 +91,22 @@ def find_quizzes_that_can_log(quizzes: list[dict], rules: Mapping[int, RulesOfQu
 async def ask_for_missing_rules(
     client: RequestHelper,
     quizzes: list[dict],
+    is_wanted: Callable[[int], bool],
     known: Mapping[int, RulesOfQuiz],
     includes_changes_until: int,
     server_time: int | None,
 ) -> dict[int, RulesOfQuiz]:
     """
     One quiz after the other, and only until one is found that can log a refused access, because then the answers for
-    the others make no difference and could log more.
+    the others make no difference and could log more. The wanted quizzes come first, so that such a quiz among them
+    spares the others.
+    @param is_wanted: Gets the course module id
     @param known: By course module id
     @param server_time: Without it, nothing is asked: no open attempt can be read then, and a change would count as new
         in each run of a day.
     @return: The rules of the blocked quizzes, as far as they are known now
     """
-    blocked = blocked_quizzes(quizzes)
+    blocked = sorted(blocked_quizzes(quizzes), key=lambda quiz: not is_wanted(quiz['coursemodule']))
     rules = {quiz['coursemodule']: known[quiz['coursemodule']] for quiz in blocked if quiz['coursemodule'] in known}
     if server_time is None:
         return rules

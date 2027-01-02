@@ -3,7 +3,7 @@
 from moodle_dl.core.session import Session
 from moodle_dl.file_naming import NAMING_IN_LISTS
 from moodle_dl.moodle.moodle_service import MoodleService
-from moodle_dl.types import Course
+from moodle_dl.types import Course, is_section_excluded
 from moodle_dl.utils import PathTools as PT
 
 
@@ -51,4 +51,4 @@ def is_course_chosen(session: Session, course_id: int) -> bool:
 
 
 def is_section_chosen(section_id: int, excluded_section_ids: list[int]) -> bool:
-    return MoodleService.should_download_section(section_id, excluded_section_ids)
+    return not is_section_excluded(section_id, excluded_section_ids)

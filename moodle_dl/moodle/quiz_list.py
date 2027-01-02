@@ -65,8 +65,8 @@ class QuizList:
         self,
         visible_ids_of_courses: Mapping[int, Collection[int]],
         ask_for_all: bool,
-        courses_with_open_attempts: Collection[int] = (),
-        is_quiz_wanted: Callable[[int, int], bool] = lambda _course_id, _module_id: True,
+        courses_with_open_attempts: Collection[int],
+        is_quiz_wanted: Callable[[int, int], bool],
     ) -> dict[int, QuizzesOfCourse]:
         """
         @param visible_ids_of_courses: By course id, the course module ids of the quizzes on the course page that the
@@ -82,13 +82,15 @@ class QuizList:
         course_ids = list(visible_ids_of_courses)
         loaded = await asyncio.gather(*[self._load_note(course_id) for course_id in course_ids])
         notes = dict(zip(course_ids, loaded, strict=True))
-        wanted = {id_: partial(is_quiz_wanted, id_) for id_ in course_ids}
+        is_wanted_in_course = {id_: partial(is_quiz_wanted, id_) for id_ in course_ids}
         planned = await asyncio.gather(
             *[
-                self._plan_with_rules(id_, notes[id_], visible_ids_of_courses[id_], ask_for_all)
+                self._plan_with_rules(
+                    id_, notes[id_], visible_ids_of_courses[id_], ask_for_all, is_wanted_in_course[id_]
+                )
                 if id_ in courses_with_open_attempts
-                and _can_have_wanted_quiz(notes[id_], visible_ids_of_courses[id_], wanted[id_])
-                else self._plan(id_, notes[id_], visible_ids_of_courses[id_], ask_for_all, wanted[id_])
+                and _can_have_wanted_quiz(notes[id_], visible_ids_of_courses[id_], is_wanted_in_course[id_])
+                else self._plan(id_, notes[id_], visible_ids_of_courses[id_], ask_for_all, is_wanted_in_course[id_])
                 for id_ in course_ids
             ]
         )
@@ -99,7 +101,9 @@ class QuizList:
         listed = list(answer.quizzes)
         updated = await gather_or_cancel(
             *[
-                self._update_note(id_, notes[id_], plans[id_], answer, visible_ids_of_courses[id_], wanted[id_])
+                self._update_note(
+                    id_, notes[id_], plans[id_], answer, visible_ids_of_courses[id_], is_wanted_in_course[id_]
+                )
                 for id_ in listed
             ]
         )
@@ -126,16 +130,21 @@ class QuizList:
         note: dict | None,
         visible_ids: Collection[int],
         ask_for_all: bool,
-        is_wanted: Callable[[int], bool] = lambda _module_id: True,
+        is_wanted: Callable[[int], bool],
     ) -> _Plan:
         must_ask = ask_for_all or self.moodle_version < FIRST_VERSION_WITH_UPDATES
         return _Plan(must_ask or await self._must_ask(course_id, note, visible_ids, is_wanted), {}, can_use_rules=False)
 
     async def _plan_with_rules(
-        self, course_id: int, note: dict | None, visible_ids: Collection[int], ask_for_all: bool
+        self,
+        course_id: int,
+        note: dict | None,
+        visible_ids: Collection[int],
+        ask_for_all: bool,
+        is_wanted: Callable[[int], bool],
     ) -> _Plan:
         if note is None or self.moodle_version < FIRST_VERSION_WITH_UPDATES:
-            return await self._plan(course_id, note, visible_ids, ask_for_all)
+            return await self._plan(course_id, note, visible_ids, ask_for_all, is_wanted)
         if not note:
             return _Plan(True, {}, can_use_rules=True)
 
@@ -166,7 +175,9 @@ class QuizList:
         elif not must_ask:
             quizzes = note['quizzes']
             known = rules
-            rules = await ask_for_missing_rules(self.client, quizzes, known, noted_until, updates.server_time)
+            rules = await ask_for_missing_rules(
+                self.client, quizzes, is_wanted, known, noted_until, updates.server_time
+            )
             must_ask = not find_quizzes_that_can_log(quizzes, rules) or any(
                 found.can_open_until(updates.server_time) for found in rules.values()
             )
@@ -187,15 +198,17 @@ class QuizList:
         quizzes = answer.quizzes[course_id]
         rules = plan.rules
         if any(is_wanted(quiz['coursemodule']) for quiz in quizzes):
-            rules = await self._update_rules(quizzes, plan, answer)
+            rules = await self._update_rules(quizzes, plan, answer, is_wanted)
         await self._save_note(course_id, old_note, quizzes, visible_ids, answer.server_time, rules)
         return rules
 
-    async def _update_rules(self, quizzes: list[dict], plan: _Plan, answer: _Answer) -> Mapping[int, RulesOfQuiz]:
+    async def _update_rules(
+        self, quizzes: list[dict], plan: _Plan, answer: _Answer, is_wanted: Callable[[int], bool]
+    ) -> Mapping[int, RulesOfQuiz]:
         rules = plan.rules
         if plan.can_use_rules:
             until = includes_changes_until(answer.server_time)
-            rules = await ask_for_missing_rules(self.client, quizzes, rules, until, answer.server_time)
+            rules = await ask_for_missing_rules(self.client, quizzes, is_wanted, rules, until, answer.server_time)
         return {
             module_id: found._replace(opens_at=_get_future_opening(module_id, answer))
             for module_id, found in rules.items()
