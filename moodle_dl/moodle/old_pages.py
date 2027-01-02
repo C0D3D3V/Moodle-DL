@@ -14,7 +14,13 @@ from pathlib import Path, PurePath
 from types import MappingProxyType
 from urllib.parse import SplitResult, unquote, urlsplit
 
-from moodle_dl.moodle.offline_page import TAGS_WITH_A_WINDOW, as_browsers_read, build_frame_of_page, build_link
+from moodle_dl.moodle.offline_page import (
+    TAGS_WITH_A_WINDOW,
+    as_browsers_read,
+    build_frame_of_page,
+    build_link,
+    has_visible_sign,
+)
 from moodle_dl.moodle.unfinished_html import end_unfinished_markup
 
 # The SHA-256 of each text by its length in bytes. On Windows they were saved with \r\n. The texts themselves are in
@@ -126,7 +132,7 @@ class _EmbeddedFinder(HTMLParser):
         if parts.scheme in ('http', 'https') and parts.netloc and not _CONTROL_SIGN.search(address):
             self.links_to_websites.setdefault(address, build_link(address, title))
         elif name := _find_name_of_file(parts, self._folders):
-            self.links_to_files.setdefault(address, build_link(address, title or name))
+            self.links_to_files.setdefault(address, build_link(address, title if has_visible_sign(title) else name))
 
 
 def _build_links_to_embedded(content: bytes, folders: tuple[str, ...]) -> list[str]:

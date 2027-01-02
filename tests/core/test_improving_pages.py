@@ -115,6 +115,8 @@ def links_below(content: str, path_in_archive: str = 'Course/Week 1/Lesson.html'
         ('<object data="Script.pdf" title="1 &lt; 2">', '<a href="Script.pdf">1 &lt; 2</a>'),
         ('<embed src="../../Other course/a.pdf">', '<a href="../../Other course/a.pdf">a.pdf</a>'),
         ('<object data="a.pdf" title="A"><embed src="a.pdf"></object>', '<a href="a.pdf">A</a>'),
+        ('<iframe src="https://v.invalid/5" title=" &nbsp;">', '<a href="https://v.invalid/5">v.invalid/5</a>'),
+        ('<embed src="../a.pdf" title="&#x200b;&shy;">', '<a href="../a.pdf">a.pdf</a>'),
     ],
 )
 def test_everything_embedded_that_the_policy_stops_gets_one_link(embedded, link):

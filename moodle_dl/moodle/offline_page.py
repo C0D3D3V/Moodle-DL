@@ -5,6 +5,7 @@ that are not on the disk, and never for a script, a style, a font, a form or a f
 
 import html
 import re
+import unicodedata
 from collections import Counter
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
@@ -213,8 +214,14 @@ def build_frame_of_page(title: str, language: str | None = None) -> tuple[str, s
     )
 
 
+def has_visible_sign(text: str) -> bool:
+    "Spaces, also the ones that do not break, and control and format signs can not be seen"
+    return any(unicodedata.category(sign)[0] not in 'CZ' for sign in text)
+
+
 def build_link(address: str, name: str = '') -> str:
-    return f'<a href={_quote(address)}>{html.escape(name or _name_of_target(address))}</a>'
+    text = name if has_visible_sign(name) else _name_of_target(address)
+    return f'<a href={_quote(address)}>{html.escape(text)}</a>'
 
 
 def make_offline(

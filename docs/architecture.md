@@ -550,6 +550,7 @@ goes on in the normal browser.
   It does not stop a redirect (`<meta http-equiv="refresh">`) in such a content, and not a picture with a network path, which Windows would open.
   A picture with another name of the same Moodle (`www.`, another port) counts as one of another website, because nobody knows these names.
   Firefox applies no policy to files on the disk, so a downloaded script or page that such a content embeds still runs there.
+  The links below a cleaned page replace what it embeds, and a relative address gets none if it can leave the folder of the downloads or the content has a `<base>`: this helps, but is no barrier, because the content can hide a `<base>` from the check and can hold any link itself.
 - **Line ends:** content of Moodle is written with `newline=''`, so an archive is the same on every system.
 
 ### 1.6 Rules of the downloads
