@@ -6,7 +6,7 @@ import json
 import re
 import smtplib
 import sqlite3
-from dataclasses import fields, is_dataclass
+from dataclasses import fields, is_dataclass, replace
 from email import message_from_string
 from html.parser import HTMLParser
 from types import SimpleNamespace
@@ -24,7 +24,12 @@ from moodle_dl.failures import (
     UnencryptedMoodleError,
 )
 from moodle_dl.file_naming import FileNaming
-from moodle_dl.left_out_courses import LeftOutCourse, Reason, whole_list_is_refused
+from moodle_dl.left_out_courses import (
+    LeftOutCourse,
+    Reason,
+    list_of_public_courses_is_unreadable,
+    whole_list_is_refused,
+)
 from moodle_dl.main import get_parser
 from moodle_dl.moodle.error_answers import MoodleErrorAnswer
 from moodle_dl.moodle.login_guard import UnencryptedFileError
@@ -328,6 +333,40 @@ def test_a_notification_says_how_to_remove_one_public_course_but_not_the_whole_l
     assert f'{advice} --remove-public-course 103.' in send('xmpp', 'left_out_courses', [GONE]).text
     for courses in ([OWN], [whole_list_is_refused('')]):
         assert '--remove-public-course' not in send('xmpp', 'left_out_courses', courses).text
+
+
+UNREADABLE = LeftOutCourse(
+    104, Reason.UNREADABLE_OPTIONS, True, 'Python', unreadable_options=('overwrite_name_with', 'excluded_sections')
+)
+
+
+@all_channels
+def test_a_course_with_unreadable_options_names_them_and_the_way(send, channel):
+    text = send(channel, 'left_out_courses', [UNREADABLE]).text
+
+    assert 'Python' in text
+    assert 'excluded_sections' in text.replace('\\', '')
+    assert 'moodle-dl --config' in text
+    assert 'tells you this only once' in text
+    assert 'Moodle does not give' not in text
+
+
+def test_the_wizard_is_no_way_for_a_public_course(send):
+    public = replace(UNREADABLE, is_own=False)
+
+    text = send('xmpp', 'left_out_courses', [public]).text
+
+    assert 'It leads you to the options.' in text
+    assert '--config' not in text
+    assert '--remove-public-course' not in text
+
+
+def test_unreadable_options_stand_before_what_moodle_refuses(send):
+    text = send('xmpp', 'left_out_courses', [OWN, UNREADABLE, list_of_public_courses_is_unreadable()]).text
+
+    headings = ['can not read some options', 'which public courses you have chosen', 'Moodle does not give the content']
+    assert sorted(headings, key=text.index) == headings
+    assert 'tries again each time' in text
 
 
 def test_left_out_courses_stand_below_their_reason(send):
@@ -1063,7 +1102,7 @@ def test_problems_can_be_switched_off(send, channel):
     assert send(channel, 'error', KeyError('x'), channel_options={'send_error_msg': False}) is None
 
 
-@pytest.mark.parametrize('value', ['yes', 1, None, [True]])
+@pytest.mark.parametrize('value', ['perhaps', 7, None, [True]])
 def test_a_wrong_value_of_an_option_is_reported_and_ignored(send, caplog, value):
     sent = send('telegram', 'changes_in_moodle', many_courses(1, 50), complete_lists_in_notifications=value)
 

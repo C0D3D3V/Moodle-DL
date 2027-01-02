@@ -5,28 +5,40 @@ from PySide6.QtCore import Signal
 from moodle_dl.gui.widgets.forms import button
 from moodle_dl.gui.widgets.long_lists import join_first_names
 from moodle_dl.gui.widgets.message import Message
-from moodle_dl.left_out_courses import LeftOutCourse, Reason
+from moodle_dl.gui.widgets.unreadable_settings_texts import names_of_options_of_a_course
+from moodle_dl.left_out_courses import REASONS_IN_CONFIG, REASONS_OF_THE_WHOLE_LIST, LeftOutCourse, Reason
+
+
+def _names_of_options(course: LeftOutCourse) -> str:
+    return ', '.join(name for key, name in names_of_options_of_a_course().items() if key in course.unreadable_options)
 
 
 class LeftOutCoursesMessage(Message):
-    "After a scan: the courses that Moodle did not give to it"
+    "After a scan: the courses that are left out although the user wants them"
 
     # With the id of the course
     course_wanted = Signal(int)
     # With the id of the first public course
     public_course_wanted = Signal(object)
+    # With the id and the name of the course
+    options_wanted = Signal(object, str)
+    course_choice_wanted = Signal()
 
     def __init__(self) -> None:
         super().__init__()
         self.setObjectName('left_out_courses_message')
         self.courses: list[LeftOutCourse] = []
+        self.options_btn = button('open_options_of_left_out_course', self.tr('Open options'), 'sliders-horizontal')
+        self.options_btn.clicked.connect(self._on_open_options)
+        self.add_button(self.options_btn)
+        self.choose_btn = button('choose_left_out_courses', self.tr('Choose courses'), 'graduation-cap')
+        self.choose_btn.clicked.connect(self.course_choice_wanted)
+        self.add_button(self.choose_btn)
         self.open_btn = button('open_left_out_course', self.tr('Open in Moodle'), 'globe')
         self.open_btn.clicked.connect(lambda: self.course_wanted.emit(self._named_courses()[0].course_id))
         self.add_button(self.open_btn)
         self.show_public_btn = button('show_public_courses', self.tr('Show public courses'), 'graduation-cap')
-        self.show_public_btn.clicked.connect(
-            lambda: self.public_course_wanted.emit(self._removable_courses()[0].course_id)
-        )
+        self.show_public_btn.clicked.connect(self._on_show_public_courses)
         self.add_button(self.show_public_btn)
         self.hide_btn = button('hide_left_out_courses', self.tr('Do not show again'), 'x')
         self.add_button(self.hide_btn)
@@ -39,7 +51,10 @@ class LeftOutCoursesMessage(Message):
             return
         named = self._named_courses()
         self.open_btn.setVisible(len(named) == 1 and (named[0].is_own or named[0].reason is Reason.SERVER_FAILS))
-        self.show_public_btn.setVisible(bool(self._removable_courses()))
+        self.show_public_btn.setVisible(bool(self._removable_courses()) or self._has(Reason.LIST_UNREADABLE))
+        number_of_unreadable = len(self._courses_with_unreadable_options())
+        self.options_btn.setVisible(number_of_unreadable == 1)
+        self.choose_btn.setVisible(number_of_unreadable > 1)
         self.show_text(self._describe(), 'warning', is_announced)
 
     def describe_missed_courses(self, courses: Sequence[LeftOutCourse]) -> str:
@@ -54,8 +69,26 @@ class LeftOutCoursesMessage(Message):
             ' again.'
         ).format(names=self._names_of(courses))
 
+    def _on_open_options(self) -> None:
+        [course] = self._courses_with_unreadable_options()
+        self.options_wanted.emit(course.course_id, self._name_of(course))
+
+    def _on_show_public_courses(self) -> None:
+        if removable := self._removable_courses():
+            self.public_course_wanted.emit(removable[0].course_id)
+        else:
+            self.course_choice_wanted.emit()
+
+    def _has(self, reason: Reason) -> bool:
+        return any(course.reason is reason for course in self.courses)
+
+    def _courses_with_unreadable_options(self) -> list[LeftOutCourse]:
+        return [course for course in self.courses if course.reason is Reason.UNREADABLE_OPTIONS]
+
     def _named_courses(self) -> list[LeftOutCourse]:
-        return [course for course in self.courses if course.reason is not Reason.LIST_REFUSED]
+        "Those that Moodle did not give"
+        others = (*REASONS_IN_CONFIG, *REASONS_OF_THE_WHOLE_LIST)
+        return [course for course in self.courses if course.reason not in others]
 
     def _removable_courses(self) -> list[LeftOutCourse]:
         return [course for course in self._named_courses() if not course.is_own]
@@ -65,6 +98,15 @@ class LeftOutCoursesMessage(Message):
         own = [course for course in named if course.is_own]
         public = [course for course in named if not course.is_own]
         paragraphs = []
+        if unreadable := self._courses_with_unreadable_options():
+            paragraphs.append(self._describe_unreadable_options(unreadable))
+        if self._has(Reason.LIST_UNREADABLE):
+            paragraphs.append(
+                self.tr(
+                    'Moodle-DL can not read which public courses you have chosen, so they are left out. Your files'
+                    ' stay. Add them again under Courses.'
+                )
+            )
         if named and all(course.reason is Reason.SERVER_FAILS for course in named):
             paragraphs.append(self._describe_courses_with_a_lasting_fault(named))
         elif own and public:
@@ -73,7 +115,7 @@ class LeftOutCoursesMessage(Message):
             paragraphs.append(self._describe_own_courses(own))
         elif public:
             paragraphs.append(self._describe_public_courses(public))
-        if len(named) < len(self.courses):
+        if self._has(Reason.LIST_REFUSED):
             paragraphs.append(
                 self.tr(
                     'Moodle does not answer the question about public courses, so they are left out. Your files stay,'
@@ -81,6 +123,22 @@ class LeftOutCoursesMessage(Message):
                 )
             )
         return '\n\n'.join(paragraphs)
+
+    def _describe_unreadable_options(self, courses: list[LeftOutCourse]) -> str:
+        if len(courses) == 1:
+            return self.tr(
+                'The course "{name}" is left out, because Moodle-DL can not read these options of it: {options}.'
+                ' Probably the file with your settings (config.json) was changed by hand. Your files stay. Open the'
+                ' options, set them again and save.'
+            ).format(name=self._name_of(courses[0]), options=_names_of_options(courses[0]))
+        return self.tr(
+            '{n} courses are left out, because Moodle-DL can not read some of their options: {names}. Probably the file'
+            ' with your settings (config.json) was changed by hand. Your files stay. Open "Options" at each of them'
+            ' under Courses, set them again and save.'
+        ).format(
+            n=len(courses),
+            names=join_first_names([f'{self._name_of(course)} ({_names_of_options(course)})' for course in courses]),
+        )
 
     def _describe_courses_with_a_lasting_fault(self, courses: list[LeftOutCourse]) -> str:
         if len(courses) > 1:

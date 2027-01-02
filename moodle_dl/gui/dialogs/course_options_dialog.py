@@ -15,11 +15,28 @@ from PySide6.QtWidgets import (
 )
 
 from moodle_dl.config import ConfigHelper, exclude_unticked_sections, own_name_from
+from moodle_dl.config_reading import keys_of_options_of_course
+from moodle_dl.config_schema import COURSE_OPTIONS
 from moodle_dl.gui.theme import SPACE, SPACE_LARGE, SPACE_MEDIUM, SPACE_SMALL, set_kind
-from moodle_dl.gui.widgets.forms import ElidedCheckBox, Section, button, field, let_the_page_scroll_over, text_label
+from moodle_dl.gui.widgets.forms import (
+    ElidedCheckBox,
+    Section,
+    answer_of,
+    button,
+    field,
+    let_the_page_scroll_over,
+    set_answer,
+    text_label,
+)
 from moodle_dl.gui.widgets.message import Message
 from moodle_dl.gui.widgets.page_scroll import PageScroll, bring_into_sight
 from moodle_dl.gui.widgets.row_keys import RowKeys
+from moodle_dl.gui.widgets.unreadable_fields import (
+    describe_by_message,
+    offer_empty_answer,
+    offer_to_leave_empty,
+    withdraw_empty_answer,
+)
 from moodle_dl.gui.worker_slot import WorkerSlot
 from moodle_dl.gui.workers import FetchSectionsWorker
 from moodle_dl.shown_settings import ShownSettings
@@ -38,6 +55,10 @@ class CourseOptionsDialog(QDialog):
         self._section_keys = RowKeys(self, self.tr('The arrow keys lead to the other sections.'))
         self._section_checkboxes = {}
         self._shown_ticks: dict[int, bool] = {}
+        self._has_chosen_sections = False
+        self._leaves_out_no_section = False
+        # Nobody can read them, so the course is left out.
+        self._unreadable_keys: tuple[str, ...] = ()
 
         self.setWindowTitle(self.tr('Options for: {}').format(course_name))
         self.setMinimumSize(400, 360)
@@ -56,22 +77,37 @@ class CourseOptionsDialog(QDialog):
         scroll.content.addWidget(text_label(self.course_name, 'headline'))
         self.custom_name_input = QLineEdit()
         self.custom_name_input.setPlaceholderText(self.course_name)
-        scroll.content.addLayout(
-            field(
-                'overwrite_name_with',
-                self.tr('Own folder name'),
-                self.custom_name_input,
-                self.tr('Leave it empty to use the name from Moodle.'),
-            )
+        name_field = field(
+            'overwrite_name_with',
+            self.tr('Own folder name'),
+            self.custom_name_input,
+            self.tr('Leave it empty to use the name from Moodle.'),
         )
+        self.name_message = Message()
+        name_field.addWidget(self.name_message)
+        describe_by_message(self.custom_name_input, self.name_message)
+        offer_to_leave_empty(
+            self.name_message, 'overwrite_name_with', self.tr('Use the name from Moodle'), self.custom_name_input
+        )
+        scroll.content.addLayout(name_field)
         self.cb_create_dir = QCheckBox(self.tr('Create a folder for each section'))
         self.cb_create_dir.setObjectName('create_directory_structure')
         self.cb_create_dir.setChecked(True)
         scroll.content.addWidget(self.cb_create_dir)
+        self.create_dir_message = Message()
+        scroll.content.addWidget(self.create_dir_message)
+        describe_by_message(self.cb_create_dir, self.create_dir_message)
 
         self._add_open_attempts(scroll)
 
         section_choice = Section(self.tr('Sections'))
+        self.sections_message = Message()
+        self.sections_message.setObjectName('unreadable_excluded_sections')
+        section_choice.content.addWidget(self.sections_message)
+        answer = self.tr('Leave out no section')
+        self._no_section_btn = offer_empty_answer(
+            self.sections_message, 'excluded_sections', answer, self._leave_out_no_section
+        )
         self.sections_hint = text_label('', 'help')
         section_choice.content.addWidget(self.sections_hint)
         self.sections_status = Message()
@@ -85,6 +121,7 @@ class CourseOptionsDialog(QDialog):
         section_choice.content.addWidget(self.sections_list)
         self.load_sections_btn = button('load_sections', self.tr('Load sections'), 'refresh-cw')
         self.load_sections_btn.clicked.connect(self._on_fetch_sections)
+        describe_by_message(self.load_sections_btn, self.sections_message)
         section_choice.content.addWidget(self.load_sections_btn, 0, Qt.AlignmentFlag.AlignLeft)
         scroll.content.addWidget(section_choice)
         scroll.content.addStretch()
@@ -149,18 +186,72 @@ class CourseOptionsDialog(QDialog):
         course_opts = self.config.get_options_of_course(self.course_id)
         self.custom_name_input.setText(self.config.get_own_name_of_course(self.course_id) or '')
         self._loaded_name = self.custom_name_input.text()
-        self.cb_create_dir.setChecked(self.config.get_option_of_course(self.course_id, 'create_directory_structure'))
+        self._unreadable_keys = keys_of_options_of_course(self.config.find_unreadable_options_of_course(self.course_id))
+        set_answer(
+            self.cb_create_dir,
+            None
+            if 'create_directory_structure' in self._unreadable_keys
+            else self.config.get_option_of_course(self.course_id, 'create_directory_structure'),
+        )
         self._shown_settings = ShownSettings(self._settings(), course_opts)
+        self._show_what_is_unreadable()
         excluded = len(self.config.get_excluded_sections(self.course_id))
-        if excluded:
+        if 'excluded_sections' in self._unreadable_keys:
+            hint = ''
+        elif excluded:
             hint = self.tr('Left out now: {}. Load the sections to change that.').format(excluded)
         else:
             hint = self.tr('All sections are downloaded. Load them to leave some out.')
         self.sections_hint.setText(hint)
+        self.sections_hint.setVisible(bool(hint))
+
+    def _show_what_is_unreadable(self) -> None:
+        problems = []
+        for key, message, control, text in (
+            (
+                'overwrite_name_with',
+                self.name_message,
+                self.custom_name_input,
+                self.tr('The saved name can not be read. Write it again or press the button, then save.'),
+            ),
+            (
+                'create_directory_structure',
+                self.create_dir_message,
+                self.cb_create_dir,
+                self.tr('The saved choice can not be read. Set the tick as it was.'),
+            ),
+            (
+                'excluded_sections',
+                self.sections_message,
+                self.load_sections_btn,
+                self.tr(
+                    'The saved sections can not be read. Load them to leave some out, or press "{answer}". Then save.'
+                ).format(answer=self._no_section_btn.text()),
+            ),
+        ):
+            if key in self._unreadable_keys:
+                message.show_text(text, 'warning', is_announced=False)
+                problems.append((message, control))
+        if problems:
+            message, control = problems[0]
+            control.setFocus()
+            bring_into_sight(message, control)
+
+    def _leave_out_no_section(self) -> None:
+        for checkbox in self._section_checkboxes.values():
+            checkbox.setChecked(True)
+        self._shown_ticks = dict.fromkeys(self._section_checkboxes, True)
+        self._has_chosen_sections = self._leaves_out_no_section = True
+        self.load_sections_btn.setFocus()
+
+    def _get_excluded_sections(self) -> list[int]:
+        # The config gives the readable part of a list, also if the user wants none of it any more.
+        return [] if self._leaves_out_no_section else self.config.get_excluded_sections(self.course_id)
 
     def _settings(self) -> dict[str, bool | None]:
         return {
-            'create_directory_structure': self.cb_create_dir.isChecked(),
+            # None if nobody can read it, and the user has not set it
+            'create_directory_structure': answer_of(self.cb_create_dir),
             # None if the course follows the choice for all courses
             'download_open_quiz_attempts': self.open_attempts_choice.currentData(),
         }
@@ -182,6 +273,7 @@ class CourseOptionsDialog(QDialog):
         self.unsetCursor()
         self.sections_status.clear()
         self.sections_hint.setText(self.tr('Untick a section to leave it out.'))
+        self.sections_hint.show()
 
         # Clear existing checkboxes
         for cb in self._section_checkboxes.values():
@@ -193,7 +285,7 @@ class CourseOptionsDialog(QDialog):
         self.load_sections_btn.setText(self.tr('Load sections again'))
 
         # Load excluded sections from config
-        excluded = self.config.get_excluded_sections(self.course_id)
+        excluded = self._get_excluded_sections()
 
         for section in sections:
             section_id = section['id']
@@ -203,6 +295,7 @@ class CourseOptionsDialog(QDialog):
             cb.setObjectName(f'section_{section_id}')
             cb.setChecked(section_id not in excluded)
             cb.setAccessibleDescription(f'ID {section_id}')
+            cb.clicked.connect(self._note_choice_of_sections)
             row = QWidget()
             columns = QHBoxLayout(row)
             columns.setContentsMargins(0, 0, SPACE_SMALL, 0)
@@ -213,7 +306,11 @@ class CourseOptionsDialog(QDialog):
             self.sections_list_layout.addWidget(row)
             self._section_checkboxes[section_id] = cb
         self._shown_ticks = {section_id: cb.isChecked() for section_id, cb in self._section_checkboxes.items()}
-        self._section_keys.set_rows([[cb] for cb in self._section_checkboxes.values()], after=self.open_attempts_choice)
+        self._section_keys.set_rows([[cb] for cb in self._section_checkboxes.values()], after=self._no_section_btn)
+
+    def _note_choice_of_sections(self) -> None:
+        self._has_chosen_sections = True
+        withdraw_empty_answer(self.sections_message)
 
     def _on_sections_error(self, error_msg: str) -> None:
         self.load_sections_btn.setEnabled(True)
@@ -232,20 +329,32 @@ class CourseOptionsDialog(QDialog):
         self.accept()
 
     def _save_what_the_user_changed(self) -> None:
+        settings = self._settings()
         changes = self._shown_settings.leave_out_changes_of_others(
-            self._settings(), self.config.get_options_of_course(self.course_id)
+            settings, self.config.get_options_of_course(self.course_id)
         )
+        for key in settings:
+            if not self._shown_settings.is_changed_by_the_user(key, settings) and self._has_wrong_value(key):
+                changes.pop(key, None)
         removed_keys = []
         if changes.get('download_open_quiz_attempts', False) is None:
-            removed_keys.append('download_open_quiz_attempts')
+            if 'download_open_quiz_attempts' in self.config.get_options_of_course(self.course_id):
+                removed_keys.append('download_open_quiz_attempts')
             del changes['download_open_quiz_attempts']
         typed_name = self.custom_name_input.text()
-        if typed_name != self._loaded_name:
+        # Also if he has written something and deleted it
+        if typed_name != self._loaded_name or self.custom_name_input.isModified():
             with suppress(ValueError):  # An unusable name changes nothing.
                 changes['overwrite_name_with'] = own_name_from(typed_name, self.course_name)
-        if self._section_checkboxes:
+        has_shown_sections = self._section_checkboxes and 'excluded_sections' not in self._unreadable_keys
+        if self._has_chosen_sections or has_shown_sections:
             ticks = {section_id: cb.isChecked() for section_id, cb in self._section_checkboxes.items()}
             changes['excluded_sections'] = exclude_unticked_sections(
-                self.config.get_excluded_sections(self.course_id), ticks, self._shown_ticks
+                self._get_excluded_sections(), ticks, self._shown_ticks
             )
-        self.config.update_options_of_course(self.course_id, changes, removed_keys)
+        if changes or removed_keys:
+            self.config.update_options_of_course(self.course_id, changes, removed_keys)
+
+    def _has_wrong_value(self, key: str) -> bool:
+        options = self.config.get_options_of_course(self.course_id)
+        return key in self._unreadable_keys or bool(COURSE_OPTIONS[key].read_from(options).wrong_values)

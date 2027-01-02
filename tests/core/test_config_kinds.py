@@ -31,9 +31,9 @@ EVERY_VALUE = [None, True, 1, 0, -1, 1.0, '', 'a', '1', [], [1], ['a'], {}, {'a'
     ('kind', 'accepted', 'expected'),
     [
         (Switch(), [True], 'true or false'),
-        (WholeNumber(), [1, 0], 'a whole number from 0'),
-        (WholeNumber(1), [1], 'a whole number above 0'),
-        (Identifier(), [1, 0, -1, '1'], 'a whole number'),
+        (WholeNumber(), [1, 0, 1.0], 'a whole number from 0'),
+        (WholeNumber(1), [1, 1.0], 'a whole number above 0'),
+        (Identifier(), [1, 0, -1, 1.0, '1'], 'a whole number'),
         (Text(), ['', 'a', '1'], 'a text'),
         (Text(('a', 'b', 'c')), ['a'], '"a", "b" or "c"'),
         (OneOf((Text(('a',)), Nothing())), [None, 'a'], '"a" or null'),

@@ -142,7 +142,7 @@ def test_an_own_name_like_the_one_in_moodle_stays_until_the_user_changes_it(qtbo
 
 
 def test_an_own_name_of_a_wrong_type_does_not_keep_the_dialog_closed(qtbot, fake_moodle, workdir):
-    config, opts = load_configured(workdir, fake_moodle, options_of_courses={'101': {'overwrite_name_with': 7}})
+    config, opts = load_configured(workdir, fake_moodle, options_of_courses={'101': {'overwrite_name_with': [7]}})
 
     options_dialog = CourseOptionsDialog(config, opts, 101, 'Linear Algebra')
     qtbot.addWidget(options_dialog)
@@ -157,17 +157,14 @@ def test_the_typed_name_in_moodle_is_no_own_name(dialog, workdir):
     assert saved_options(workdir)['101'] == {**STORED_OPTIONS, 'overwrite_name_with': None}
 
 
-@pytest.mark.parametrize('wrong_type', [7, 'all', {'12': True}], ids=str)
-def test_excluded_sections_of_a_wrong_type_do_not_keep_the_dialog_closed(
-    qtbot, fake_moodle, workdir, caplog, wrong_type
-):
+@pytest.mark.parametrize('wrong_type', [7.5, 'all', {'12': True}], ids=str)
+def test_excluded_sections_of_a_wrong_type_do_not_keep_the_dialog_closed(qtbot, fake_moodle, workdir, wrong_type):
     config, opts = load_configured(workdir, fake_moodle, options_of_courses={'101': {'excluded_sections': wrong_type}})
 
     options_dialog = CourseOptionsDialog(config, opts, 101, 'Linear Algebra')
     qtbot.addWidget(options_dialog)
 
-    assert options_dialog.sections_hint.text().startswith('All sections are downloaded.')
-    assert 'excluded_sections of course 101' in caplog.text
+    assert options_dialog.sections_message.text().startswith('The saved sections can not be read.')
 
 
 def test_odd_sections_of_moodle_are_listed_once(dialog):

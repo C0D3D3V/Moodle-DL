@@ -865,12 +865,20 @@
         <translation>Leer lassen, um den Namen aus Moodle zu verwenden.</translation>
     </message>
     <message>
+        <source>Use the name from Moodle</source>
+        <translation>Namen aus Moodle verwenden</translation>
+    </message>
+    <message>
         <source>Create a folder for each section</source>
         <translation>Einen Ordner pro Abschnitt anlegen</translation>
     </message>
     <message>
         <source>Sections</source>
         <translation>Abschnitte</translation>
+    </message>
+    <message>
+        <source>Leave out no section</source>
+        <translation>Keinen Abschnitt auslassen</translation>
     </message>
     <message>
         <source>Load sections</source>
@@ -909,6 +917,10 @@
         <translation>Jeder Scan liest dann auch die Fragen und deine bisherigen Antworten. Moodle-DL lässt Versuche aus, bei denen weniger als zehn Minuten übrig sind, und alle offenen Versuche eines Kurses, der eine Prüfung mit dem Safe Exam Browser hat. Lehrende können die Zeit aber während eines Scans ändern. Ein abgegebener Versuch bleibt abgegeben, und je nach Test kann Moodle ihn auch als nie abgegeben werten.</translation>
     </message>
     <message>
+        <source>The saved name can not be read. Write it again or press the button, then save.</source>
+        <translation>Der gespeicherte Name ist nicht lesbar. Schreib ihn neu oder drücke den Knopf, dann speichere.</translation>
+    </message>
+    <message>
         <source>Save open quiz attempts</source>
         <translation>Offene Testversuche speichern</translation>
     </message>
@@ -923,6 +935,14 @@
     <message>
         <source>All sections are downloaded. Load them to leave some out.</source>
         <translation>Alle Abschnitte werden heruntergeladen. Lade sie, um welche auszulassen.</translation>
+    </message>
+    <message>
+        <source>The saved choice can not be read. Set the tick as it was.</source>
+        <translation>Die gespeicherte Wahl ist nicht lesbar. Setze den Haken wie vorher.</translation>
+    </message>
+    <message>
+        <source>The saved sections can not be read. Load them to leave some out, or press &quot;{answer}&quot;. Then save.</source>
+        <translation>Die gespeicherten Abschnitte sind nicht lesbar. Lade sie, um welche auszulassen, oder drücke &quot;{answer}&quot;. Dann speichere.</translation>
     </message>
     <message>
         <source>The sections are loading...</source>
@@ -1114,6 +1134,14 @@
         <translation>Kurse auswählen</translation>
     </message>
     <message>
+        <source>Open settings</source>
+        <translation>Einstellungen öffnen</translation>
+    </message>
+    <message>
+        <source>Open folder</source>
+        <translation>Ordner öffnen</translation>
+    </message>
+    <message>
         <source>Stop waiting</source>
         <translation>Nicht mehr warten</translation>
     </message>
@@ -1262,12 +1290,28 @@
         <translation>Moodle-DL lädt nur angekreuzte Kurse herunter.</translation>
     </message>
     <message>
+        <source>All chosen courses are left out. The message below says why.</source>
+        <translation>Alle gewählten Kurse werden ausgelassen. Die Meldung darunter sagt, warum.</translation>
+    </message>
+    <message>
+        <source>All chosen courses are left out, because Moodle-DL can not read their options.</source>
+        <translation>Alle gewählten Kurse werden ausgelassen, weil Moodle-DL ihre Optionen nicht lesen kann.</translation>
+    </message>
+    <message>
+        <source>No course was scanned</source>
+        <translation>Kein Kurs wurde gescannt</translation>
+    </message>
+    <message>
         <source>Space ticks a file that you want to skip, {} ticks all. Shift+Tab leads to the buttons for the ticked files.</source>
         <translation>Die Leertaste kreuzt eine Datei an, die du überspringen möchtest, {} alle. Umschalt+Tab führt zu den Schaltflächen für die angekreuzten Dateien.</translation>
     </message>
     <message>
         <source>You are logged in again.</source>
         <translation>Du bist wieder angemeldet.</translation>
+    </message>
+    <message>
+        <source>The folder did not open. Open it yourself: {}</source>
+        <translation>Der Ordner ließ sich nicht öffnen. Öffne ihn selbst: {}</translation>
     </message>
     <message>
         <source>Your browser did not open. Open this address yourself: {}</source>
@@ -1542,6 +1586,22 @@
     <message>
         <source>Your files do not have the new address yet. Nothing was changed, and you stay logged in.</source>
         <translation>Deine Dateien haben die neue Adresse noch nicht. Es wurde nichts geändert, und du bleibst angemeldet.</translation>
+    </message>
+    <message>
+        <source>Moodle-DL can not read your setting {name}, so nothing was downloaded. Probably the file with your settings (config.json) was changed by hand. Open the settings, set it again there and save.</source>
+        <translation>Moodle-DL kann deine Einstellung {name} nicht lesen, deshalb wurde nichts heruntergeladen. Vermutlich wurde die Datei mit deinen Einstellungen (config.json) von Hand geändert. Öffne die Einstellungen, stelle sie dort neu ein und speichere.</translation>
+    </message>
+    <message>
+        <source>Moodle-DL can not read these settings: {names}. So nothing was downloaded. Probably the file with your settings (config.json) was changed by hand. Open the settings, set them again there and save.</source>
+        <translation>Moodle-DL kann diese Einstellungen nicht lesen: {names}. Deshalb wurde nichts heruntergeladen. Vermutlich wurde die Datei mit deinen Einstellungen (config.json) von Hand geändert. Öffne die Einstellungen, stelle sie dort neu ein und speichere.</translation>
+    </message>
+    <message>
+        <source>Moodle-DL can not read the list of files that you always skip, so nothing was downloaded. Open the folder and correct &quot;always_skip_files&quot; in config.json, the file with your settings, with a text editor. There must be a list of texts, like [&quot;a&quot;, &quot;b&quot;]. If you do not know what it was, write []. Then you can skip the files again.</source>
+        <translation>Moodle-DL kann die Liste der Dateien, die du immer überspringst, nicht lesen, deshalb wurde nichts heruntergeladen. Öffne den Ordner und korrigiere &quot;always_skip_files&quot; in config.json, der Datei mit deinen Einstellungen, mit einem Texteditor. Dort muss eine Liste von Texten stehen, wie [&quot;a&quot;, &quot;b&quot;]. Weißt du nicht mehr, was es war, schreib []. Dann kannst du die Dateien neu überspringen.</translation>
+    </message>
+    <message>
+        <source>Moodle-DL can not read the options of your single courses, so nothing was downloaded. Open the folder and correct &quot;options_of_courses&quot; in config.json, the file with your settings, with a text editor. There must be an object in curly brackets. If you do not know what it was, write {}. Then all courses have the usual options, without your own folder names and with all sections.</source>
+        <translation>Moodle-DL kann die Optionen deiner einzelnen Kurse nicht lesen, deshalb wurde nichts heruntergeladen. Öffne den Ordner und korrigiere &quot;options_of_courses&quot; in config.json, der Datei mit deinen Einstellungen, mit einem Texteditor. Dort muss ein Objekt in geschweiften Klammern stehen. Weißt du nicht mehr, was es war, schreib {}. Dann haben alle Kurse die üblichen Optionen, ohne deine eigenen Ordnernamen und mit allen Abschnitten.</translation>
     </message>
 </context>
 <context>
@@ -1907,6 +1967,14 @@
 <context>
     <name>LeftOutCoursesMessage</name>
     <message>
+        <source>Open options</source>
+        <translation>Optionen öffnen</translation>
+    </message>
+    <message>
+        <source>Choose courses</source>
+        <translation>Kurse auswählen</translation>
+    </message>
+    <message>
         <source>Open in Moodle</source>
         <translation>In Moodle öffnen</translation>
     </message>
@@ -1927,8 +1995,20 @@
         <translation>Dein Moodle hatte ein Problem mit diesen Kursen: {names}. Dieser Scan hat sie ausgelassen, der nächste versucht es wieder.</translation>
     </message>
     <message>
+        <source>Moodle-DL can not read which public courses you have chosen, so they are left out. Your files stay. Add them again under Courses.</source>
+        <translation>Moodle-DL kann nicht lesen, welche öffentlichen Kurse du gewählt hast, deshalb werden sie ausgelassen. Deine Dateien bleiben. Füge sie unter Kurse neu hinzu.</translation>
+    </message>
+    <message>
         <source>Moodle does not answer the question about public courses, so they are left out. Your files stay, and each scan tries it again.</source>
         <translation>Moodle beantwortet die Frage nach öffentlichen Kursen nicht, deshalb werden sie ausgelassen. Deine Dateien bleiben, und jeder Scan versucht es wieder.</translation>
+    </message>
+    <message>
+        <source>The course &quot;{name}&quot; is left out, because Moodle-DL can not read these options of it: {options}. Probably the file with your settings (config.json) was changed by hand. Your files stay. Open the options, set them again and save.</source>
+        <translation>Der Kurs &quot;{name}&quot; wird ausgelassen, weil Moodle-DL diese Optionen nicht lesen kann: {options}. Vermutlich wurde die Datei mit deinen Einstellungen (config.json) von Hand geändert. Deine Dateien bleiben. Öffne die Optionen, stelle sie neu ein und speichere.</translation>
+    </message>
+    <message>
+        <source>{n} courses are left out, because Moodle-DL can not read some of their options: {names}. Probably the file with your settings (config.json) was changed by hand. Your files stay. Open &quot;Options&quot; at each of them under Courses, set them again and save.</source>
+        <translation>{n} Kurse werden ausgelassen, weil Moodle-DL einige ihrer Optionen nicht lesen kann: {names}. Vermutlich wurde die Datei mit deinen Einstellungen (config.json) von Hand geändert. Deine Dateien bleiben. Öffne unter Kurse bei jedem davon &quot;Optionen&quot;, stelle sie neu ein und speichere.</translation>
     </message>
     <message>
         <source>Moodle has had a problem with {n} courses for more than a day: {names}. Your files stay, and each scan tries it again. Open the courses in your browser and tell the support of your university.</source>
@@ -2966,6 +3046,10 @@
         <translation>Durch Kommas getrennt.</translation>
     </message>
     <message>
+        <source>Leave out no type</source>
+        <translation>Keinen Typ auslassen</translation>
+    </message>
+    <message>
         <source>Largest file</source>
         <translation>Größte Datei</translation>
     </message>
@@ -2986,12 +3070,20 @@
         <translation>Eine Website pro Zeile. Leer heißt alle.</translation>
     </message>
     <message>
+        <source>Allow all websites</source>
+        <translation>Alle Websites erlauben</translation>
+    </message>
+    <message>
         <source>Never download from</source>
         <translation>Nie herunterladen von</translation>
     </message>
     <message>
         <source>One website per line.</source>
         <translation>Eine Website pro Zeile.</translation>
+    </message>
+    <message>
+        <source>Leave out no website</source>
+        <translation>Keine Website auslassen</translation>
     </message>
     <message>
         <source>Connection and log</source>
@@ -3004,6 +3096,18 @@
     <message>
         <source>Do not check certificates</source>
         <translation>Zertifikate nicht prüfen</translation>
+    </message>
+    <message>
+        <source>The saved folder can not be read. Choose it again and save.</source>
+        <translation>Der gespeicherte Ordner ist nicht lesbar. Wähle ihn neu und speichere.</translation>
+    </message>
+    <message>
+        <source>The saved folder can not be read. Choose the one with the file moodle_state.db again and save. In another one, Moodle-DL does not know what it has already downloaded.</source>
+        <translation>Der gespeicherte Ordner ist nicht lesbar. Wähle wieder den mit der Datei moodle_state.db und speichere. In einem anderen weiß Moodle-DL nicht, was es schon heruntergeladen hat.</translation>
+    </message>
+    <message>
+        <source>The saved choice can not be read. Set the tick as it was and save, otherwise files get other names.</source>
+        <translation>Die gespeicherte Wahl ist nicht lesbar. Setze den Haken wie vorher und speichere, sonst heißen Dateien anders.</translation>
     </message>
     <message>
         <source>This line is not a server. Write it like files.uni.example, one per line.</source>
@@ -3040,6 +3144,18 @@
     <message>
         <source>Saving also removes the damaged list of servers without encryption.</source>
         <translation>Beim Speichern wird auch die beschädigte Liste der Server ohne Verschlüsselung entfernt.</translation>
+    </message>
+    <message>
+        <source>The saved websites can not be read. Write them again or press the button, then save.</source>
+        <translation>Die gespeicherten Websites sind nicht lesbar. Schreib sie neu oder drücke den Knopf, dann speichere.</translation>
+    </message>
+    <message>
+        <source>The saved file types can not be read. Write them again or press the button, then save.</source>
+        <translation>Die gespeicherten Dateitypen sind nicht lesbar. Schreib sie neu oder drücke den Knopf, dann speichere.</translation>
+    </message>
+    <message>
+        <source>The saved size can not be read. Enter it again, or 0 for no limit, and save.</source>
+        <translation>Die gespeicherte Größe ist nicht lesbar. Gib sie neu ein, oder 0 für ohne Grenze, und speichere.</translation>
     </message>
     <message>
         <source>The saved list is damaged, so no server is allowed. Write the servers into the field again and save. Saving the empty field removes the list.</source>
@@ -3506,6 +3622,13 @@
     <message>
         <source>{n} files are at servers without encryption: {servers}. To load them, Moodle-DL would have to send the key to your account there, and others in the same network could read it.</source>
         <translation>{n} Dateien liegen auf Servern ohne Verschlüsselung: {servers}. Um sie zu laden, müsste Moodle-DL den Schlüssel zu deinem Konto dorthin senden, und andere im selben Netz könnten ihn mitlesen.</translation>
+    </message>
+</context>
+<context>
+    <name>UnreadableField</name>
+    <message>
+        <source>Chosen: &quot;{answer}&quot;. This counts once you save.</source>
+        <translation>Gewählt: &quot;{answer}&quot;. Das gilt, sobald du speicherst.</translation>
     </message>
 </context>
 <context>

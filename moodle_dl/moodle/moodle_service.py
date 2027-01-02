@@ -10,7 +10,7 @@ from urllib.parse import unquote, urlparse, urlsplit
 from moodle_dl.answer_store import AnswerStore
 from moodle_dl.blocking_call import wait_for_blocking_call
 from moodle_dl.config import ConfigHelper
-from moodle_dl.config_schema import COURSE_OPTIONS
+from moodle_dl.config_reading import describe_unreadable, keys_of_options_of_course
 from moodle_dl.database import StateRecorder
 from moodle_dl.error_text import describe_error
 from moodle_dl.failures import ExpiredLoginError, is_fault_of_one_function
@@ -21,6 +21,7 @@ from moodle_dl.left_out_courses import (
     LeftOutCourseStore,
     PublicCourseStore,
     Reason,
+    list_of_public_courses_is_unreadable,
     whole_list_is_refused,
 )
 from moodle_dl.moodle.always_skip import find_always_skipped_files, remove_always_skipped_files
@@ -114,6 +115,12 @@ class ScannedCourses:
         return bool(self.listed_ids) and not self.chosen_ids
 
     @property
+    def have_all_unreadable_options(self) -> bool:
+        "Whether no course was scanned for this reason"
+        unreadable = {course.course_id for course in self.left_out if course.reason is Reason.UNREADABLE_OPTIONS}
+        return bool(unreadable) and unreadable >= {*self.chosen_ids}
+
+    @property
     def ids_without_an_answer(self) -> tuple[int, ...]:
         "Of which this scan could not find out anything"
         is_list_refused = any(course.reason is Reason.LIST_REFUSED for course in self.left_out)
@@ -163,25 +170,52 @@ class MoodleService:
             )
 
         listed_courses = {course.id: course for course in core_handler.fetch_courses(user_id, naming)}
-        own_courses = [course for course in listed_courses.values() if is_wanted(course.id)]
+        chosen_courses = [course for course in listed_courses.values() if is_wanted(course.id)]
         public_ids = tuple(
             course_id
             for course_id in dict.fromkeys(download_public_course_ids)
             if course_id not in listed_courses and is_wanted(course_id)
         )
-        public_courses, left_out = self._fetch_public_courses(core_handler, public_ids, naming, ids_to_ask_alone)
+        unreadable = self._find_courses_with_unreadable_options(chosen_courses, public_ids)
+        unreadable_ids = {course.course_id for course in unreadable}
+        own_courses = [course for course in chosen_courses if course.id not in unreadable_ids]
+        public_courses, left_out = self._fetch_public_courses(
+            core_handler,
+            [course_id for course_id in public_ids if course_id not in unreadable_ids],
+            naming,
+            ids_to_ask_alone,
+        )
+        if not self.config.is_choice_of_public_courses_readable():
+            unreadable.append(list_of_public_courses_is_unreadable())
         faults = public_courses.faults
         if faults and not own_courses and not public_courses.shown:
             raise next(iter(faults.values()))
 
         self.scanned_courses = ScannedCourses(
             listed_ids=tuple(listed_courses),
-            chosen_ids=(*(course.id for course in own_courses), *public_ids),
+            chosen_ids=(*(course.id for course in chosen_courses), *public_ids),
             public_ids=public_ids,
             left_out=left_out,
             missed=tuple(_describe_failed_course(course_id, error) for course_id, error in faults.items()),
-        )
+        ).with_more_left_out(unreadable)
         return own_courses + public_courses.shown
+
+    def _find_courses_with_unreadable_options(
+        self, own_courses: list[Course], public_ids: Collection[int]
+    ) -> list[LeftOutCourse]:
+        names = {course.id: course.fullname for course in own_courses}
+        return [
+            LeftOutCourse(
+                course_id,
+                Reason.UNREADABLE_OPTIONS,
+                is_own=course_id in names,
+                name=names.get(course_id, ''),
+                technical_text=describe_unreadable(wrong_values),
+                unreadable_options=keys_of_options_of_course(wrong_values),
+            )
+            for course_id in (*names, *public_ids)
+            if (wrong_values := self.config.find_unreadable_options_of_course(course_id))
+        ]
 
     def _fetch_public_courses(
         self,
@@ -344,7 +378,6 @@ class MoodleService:
         privatetoken = self.config.get_private_token_of(request_helper.token)
         moodle_url = request_helper.moodle_url
 
-        self.config.report_invalid_view_logging_options()
         view_logging_mods = self.config.get_view_logging_mods()
         are_cookies_valid = False
         if self.config.get_download_also_with_cookie() or view_logging_mods:
@@ -464,15 +497,12 @@ class MoodleService:
 
     def add_options_to_courses(self, courses: list[Course]):
         "Updates the courses with their options"
-        options_of_courses = self.config.get_options_of_courses()
         for course in courses:
-            options = options_of_courses.get(str(course.id), None)
-            if options is not None:
-                course.overwrite_name_with = options.get('overwrite_name_with', None)
-                course.create_directory_structure = options.get(
-                    'create_directory_structure', COURSE_OPTIONS.default_of('create_directory_structure')
-                )
-                course.excluded_sections = self.config.get_excluded_sections(course.id)
+            course.overwrite_name_with = self.config.get_own_name_of_course(course.id)
+            course.create_directory_structure = self.config.get_option_of_course(
+                course.id, 'create_directory_structure'
+            )
+            course.excluded_sections = self.config.get_excluded_sections(course.id)
 
         return courses
 

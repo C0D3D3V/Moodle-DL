@@ -2,6 +2,7 @@
 
 import contextlib
 import dataclasses
+import functools
 import io
 import types
 import unittest.mock
@@ -12,12 +13,14 @@ from sqlite3 import DatabaseError
 
 from PySide6.QtCore import QCoreApplication, QEvent, QPoint, QSettings, Qt
 from PySide6.QtGui import QColor, QFont, QFontDatabase, QPalette
-from PySide6.QtWidgets import QApplication, QCheckBox, QDialog, QWidget
+from PySide6.QtWidgets import QApplication, QCheckBox, QDialog, QPushButton, QWidget
 
 from gui_pictures import LARGE_FONT, PAGE_SIZES, SIZE_OF_DIALOGS, demo_site
 from gui_pictures.camera import SECONDS_FOR_A_STEP, Camera, GuideCamera, PageCamera
 from gui_pictures.components import sample_of_components
 from moodle_dl import config_file
+from moodle_dl.config_kinds import WrongValue
+from moodle_dl.config_reading import UnreadableSettingError
 from moodle_dl.config_schema import CONFIG, keys_of_permissions
 from moodle_dl.core.errors import LoggedOutError
 from moodle_dl.core.folder_choice import FolderState
@@ -423,6 +426,17 @@ class _FirstUse:
             dialog.findChild(QCheckBox, 'section_218404').setChecked(False)
 
         self.camera.take_dialog(self._find('course_options_2184').click, 'course-options', leave_out_a_section)
+        if self.camera.wants('course-options-unreadable') or self.camera.wants('course-options-unreadable-chosen'):
+            config = self.window.config
+            before = config.get_property_or('options_of_courses', {})
+            config.set_property('options_of_courses', {**before, '2184': [5]})
+            self.camera.take_dialog(self._find('course_options_2184').click, 'course-options-unreadable')
+            self.camera.take_dialog(
+                self._find('course_options_2184').click,
+                'course-options-unreadable-chosen',
+                lambda dialog: dialog.findChild(QPushButton, 'leave_empty_excluded_sections').click(),
+            )
+            config.set_property('options_of_courses', before)
 
     def _look_at_public_courses(self) -> None:
         page = self.window.config_page
@@ -503,7 +517,7 @@ class _FirstUse:
         page.deselect_all_btn.click()
         page.save_btn.click()
         self.camera.take(self.window, 'courses-none-ticked')
-        for name, course_ids in (('courses-none-listed', [2999]), ('courses-unreadable', 2184)):
+        for name, course_ids in (('courses-none-listed', [2999]), ('courses-unreadable', 'Linear Algebra')):
             config.set_property('download_course_ids', course_ids)
             page.on_show()
             self.camera.take(self.window, name)
@@ -827,11 +841,12 @@ class _FirstUse:
             config.set_property('download_course_ids', course_ids)
             self._scan_again(0)
             self.camera.take(self.window, name)
-        config.set_property('download_course_ids', 2184)
+        config.set_property('download_course_ids', 'Linear Algebra')
         self._wait_until_no_scan_runs()
         self.page.scan_btn.click()
         self._wait_for_the_end_of_the_run()
         self.camera.take(self.window, 'scan-with-unreadable-choice')
+        self._look_at_unreadable_settings()
         config.remove_property('download_course_ids')
         config.set_property('course_filter_mode', 'blacklist')
         with self.site.waiting():
@@ -843,13 +858,72 @@ class _FirstUse:
         self._look_at_left_out_courses()
         self._look_at_a_moved_folder()
 
+    def _look_at_unreadable_settings(self) -> None:
+        wrong = {
+            'download_path': 5,
+            'misc_files_path': 5,
+            'restricted_filenames': 'perhaps',
+            'exclude_file_extensions': [5.5],
+            'max_file_size': 'big',
+            'download_domains_whitelist': [5],
+            'download_domains_blacklist': [5],
+        }
+        for keys, name in (
+            (['max_file_size'], 'scan-with-unreadable-setting'),
+            (['always_skip_files'], 'scan-with-unreadable-skip-list'),
+        ):
+            self.page._on_scan_failed(
+                UnreadableSettingError(tuple(keys), tuple(WrongValue(key, CONFIG[key].kind.expected) for key in keys))
+            )
+            self.camera.take(self.window, name)
+        pictures = ('settings-unreadable', 'settings-unreadable-filters', 'settings-unreadable-chosen')
+        if any(map(self.camera.wants, pictures)):
+            config = self.window.config
+            before = config.get_properties(wrong)
+            with config.in_one_write():
+                for key, value in wrong.items():
+                    config.set_property(key, value)
+            self.window.act_settings.trigger()
+            for key, name in (
+                ('misc_files_path', 'settings-unreadable'),
+                ('max_file_size', 'settings-unreadable-filters'),
+            ):
+                show = functools.partial(self.window.settings_page.show_setting, key)
+                self.camera.take(self.window, name, scroll=show)
+            self._find('leave_empty_exclude_file_extensions').click()
+            self.camera.take(
+                self.window,
+                'settings-unreadable-chosen',
+                scroll=functools.partial(self.window.settings_page.show_setting, 'exclude_file_extensions'),
+            )
+            with config.in_one_write():
+                for key in wrong:
+                    config.remove_property(key)
+                for key, value in before.items():
+                    config.set_property(key, value)
+            self.window.settings_page.discard_changes()
+            self.window.act_download.trigger()
+            self._wait_until_no_scan_runs()
+
     def _look_at_left_out_courses(self) -> None:
         own = LeftOutCourse(2184, Reason.NO_CONTENT, True, 'Linear Algebra')
         gone = LeftOutCourse(118, Reason.NOT_SHOWN, name='History of Mathematics')
         closed = LeftOutCourse(127, Reason.NO_ACCESS, name='Introduction to Python')
         faulty = LeftOutCourse(2184, Reason.SERVER_FAILS, True, 'Linear Algebra')
+        unreadable = LeftOutCourse(
+            2184,
+            Reason.UNREADABLE_OPTIONS,
+            True,
+            'Linear Algebra',
+            unreadable_options=('overwrite_name_with', 'excluded_sections'),
+        )
         for name, courses in (
             ('own-course-left-out', [own]),
+            ('course-with-unreadable-options', [unreadable]),
+            (
+                'courses-with-unreadable-options',
+                [unreadable, dataclasses.replace(unreadable, course_id=2, name='Logic')],
+            ),
             ('course-with-a-lasting-fault', [faulty]),
             ('public-course-left-out', [gone]),
             ('courses-left-out', [own, gone, closed, LeftOutCourse(4711, Reason.NOT_SHOWN)]),

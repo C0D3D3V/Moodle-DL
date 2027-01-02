@@ -72,7 +72,7 @@ def test_a_wrong_choice_is_refused_and_changes_nothing(configured, workdir, chos
     assert (workdir / 'config.json').read_bytes() == before
 
 
-UNREADABLE = ['999', 999, {'999': True}, [999, None], [[999]], [True], ['Analysis']]
+UNREADABLE = ['Analysis', True, {'999': True}, [999, None], [[999]], [True], ['Analysis']]
 
 
 @pytest.mark.parametrize('unreadable', UNREADABLE, ids=str)
@@ -87,7 +87,7 @@ def test_an_unreadable_list_is_named_and_replaced(save, caplog, mode, key, liste
     assert caplog.text.count(f'{key} in config.json must be a list of course ids.') == 1
 
 
-@pytest.mark.parametrize('unknown_mode', [None, 'Blacklist', 7, ['whitelist']], ids=str)
+@pytest.mark.parametrize('unknown_mode', [None, 'Blacklist', 'black', 7, ['whitelist']], ids=str)
 def test_a_new_choice_replaces_an_unknown_mode_and_keeps_the_courses_that_were_left_out(save, unknown_mode):
     saved = save('blacklist', course_filter_mode=unknown_mode, dont_download_course_ids=[HIDDEN, 102])
 
@@ -95,7 +95,7 @@ def test_a_new_choice_replaces_an_unknown_mode_and_keeps_the_courses_that_were_l
 
 
 def test_an_unknown_mode_is_reported_once_and_refused_as_a_new_one(workdir, fake_moodle, caplog):
-    config, _ = load_configured(workdir, fake_moodle, course_filter_mode='Blacklist')
+    config, _ = load_configured(workdir, fake_moodle, course_filter_mode='both')
 
     assert [config.get_course_filter_mode(), config.get_course_filter_mode()] == ['blacklist', 'blacklist']
     assert caplog.text.count('course_filter_mode in config.json must be') == 1
@@ -106,7 +106,7 @@ def test_an_unknown_mode_is_reported_once_and_refused_as_a_new_one(workdir, fake
 @pytest.mark.parametrize(
     ('mode', 'key'), [('whitelist', 'download_course_ids'), ('blacklist', 'dont_download_course_ids')]
 )
-@pytest.mark.parametrize('unreadable', [202, [202, None]], ids=str)
+@pytest.mark.parametrize('unreadable', ['Analysis', [202, None]], ids=str)
 def test_a_run_with_an_unreadable_list_ends_before_any_request(workdir, fake_moodle, messenger, mode, key, unreadable):
     options = {'course_filter_mode': mode, key: unreadable}
 
@@ -115,7 +115,7 @@ def test_a_run_with_an_unreadable_list_ends_before_any_request(workdir, fake_moo
     )
 
 
-@pytest.mark.parametrize('unknown_mode', ['Whitelist', '', 7, ['whitelist']], ids=str)
+@pytest.mark.parametrize('unknown_mode', ['white list', '', 7, ['whitelist']], ids=str)
 def test_a_run_with_an_unknown_mode_ends_before_any_request(workdir, fake_moodle, messenger, unknown_mode):
     options = {'course_filter_mode': unknown_mode, 'download_course_ids': [101]}
 
@@ -155,9 +155,10 @@ def test_a_run_without_a_mode_leaves_out_the_courses_of_the_blacklist(workdir, f
     assert not (workdir / 'Analysis').exists()
 
 
-def test_ids_can_be_written_as_text(workdir, fake_moodle):
+@pytest.mark.parametrize('left_out', [['202'], '202', 202, '101, 202', [202.0]], ids=str)
+def test_a_list_whose_meaning_is_clear_counts(workdir, fake_moodle, left_out):
     add_course_with_two_files(fake_moodle, b'notes')
-    config, opts = load_configured(workdir, fake_moodle, dont_download_course_ids=['202'])
+    config, opts = load_configured(workdir, fake_moodle, dont_download_course_ids=left_out)
 
     config.check_choice_of_courses()
     sync(config, opts)
@@ -168,9 +169,9 @@ def test_ids_can_be_written_as_text(workdir, fake_moodle):
 @pytest.mark.parametrize(
     'options',
     [
-        {'download_public_course_ids': 999},
+        {'download_public_course_ids': 'Analysis'},
         {'download_public_course_ids': [None]},
-        {'download_course_ids': 999},
+        {'download_course_ids': 'Analysis'},
     ],
     ids=str,
 )

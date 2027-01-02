@@ -206,7 +206,7 @@ def test_files_stay_if_no_course_is_ticked_any_more(window, qtbot, workdir):
 
 @pytest.mark.parametrize(
     'options',
-    [{'course_filter_mode': 'whitelist', 'download_course_ids': 303}, {'course_filter_mode': 'Whitelist'}],
+    [{'course_filter_mode': 'whitelist', 'download_course_ids': 'Analysis'}, {'course_filter_mode': 'both'}],
     ids=['list', 'mode'],
 )
 def test_a_scan_with_an_unreadable_choice_leads_to_the_courses(window, qtbot, fake_moodle, options):
@@ -223,7 +223,7 @@ def test_a_scan_with_an_unreadable_choice_leads_to_the_courses(window, qtbot, fa
 
 
 def test_a_save_without_loaded_courses_does_not_call_an_unreadable_choice_saved(window, qtbot, workdir, fake_moodle):
-    configure(window, {'course_filter_mode': 'whitelist', 'download_course_ids': 303})
+    configure(window, {'course_filter_mode': 'whitelist', 'download_course_ids': 'Analysis'})
     fake_moodle.ws['core_enrol_get_users_courses'] = []
     window.act_config.trigger()
     page = window.config_page
@@ -232,7 +232,7 @@ def test_a_save_without_loaded_courses_does_not_call_an_unreadable_choice_saved(
     page.opt_books.click()
     page.save_btn.click()
 
-    assert (saved(workdir)['download_course_ids'], saved(workdir)['download_books']) == (303, True)
+    assert (saved(workdir)['download_course_ids'], saved(workdir)['download_books']) == ('Analysis', True)
     assert page.save_bar.message.text() == OPTIONS_SAVED
 
 
@@ -252,7 +252,7 @@ def test_the_question_does_not_promise_a_scan_of_all_courses_if_the_choice_is_un
     [
         (whitelist(), 'Kein Kurs ist angekreuzt'),
         (whitelist(NOT_LISTED), 'Kein Kurs ist angekreuzt'),
-        ({'course_filter_mode': 'whitelist', 'download_course_ids': 303}, 'Der Scan hat nicht geklappt'),
+        ({'course_filter_mode': 'whitelist', 'download_course_ids': 'Analysis'}, 'Der Scan hat nicht geklappt'),
     ],
     ids=['none', 'not listed', 'unreadable'],
 )

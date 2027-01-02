@@ -20,6 +20,10 @@ msgstr ""
 msgid "Activity: {name}"
 msgstr "Aktivität: {name}"
 
+#: moodle_dl/notifications/message_builder.py
+msgid "Add them again in Moodle-DL under Courses."
+msgstr "Füge sie in Moodle-DL unter Kurse neu hinzu."
+
 #: moodle_dl/moodle/event_pages.py
 #, python-brace-format
 msgid "All day: {date}"
@@ -330,8 +334,22 @@ msgstr ""
 "mitlesen. Das Programm bietet das nach einem Download an, auf der Kommandozeile geht es mit {command}."
 
 #: moodle_dl/notifications/message_builder.py
+msgid "Moodle-DL can not read a setting"
+msgstr "Moodle-DL kann eine Einstellung nicht lesen"
+
+#: moodle_dl/notifications/message_builder.py
+msgid "Moodle-DL can not read in config.json which public courses you have chosen."
+msgstr "Moodle-DL kann in config.json nicht lesen, welche öffentlichen Kurse du gewählt hast."
+
+#: moodle_dl/notifications/message_builder.py
 msgid "Moodle-DL can not read its database"
 msgstr "Moodle-DL kann seine Datenbank nicht lesen"
+
+#: moodle_dl/notifications/message_builder.py
+msgid "Moodle-DL can not read some options of this course in config.json."
+msgid_plural "Moodle-DL can not read some options of these courses in config.json."
+msgstr[0] "Moodle-DL kann einige Optionen dieses Kurses in config.json nicht lesen."
+msgstr[1] "Moodle-DL kann einige Optionen dieser Kurse in config.json nicht lesen."
 
 #: moodle_dl/notifications/message_builder.py
 msgid "Moodle-DL can not read your choice of courses"
@@ -456,6 +474,16 @@ msgid "Open Moodle-DL and log in, or run {command}."
 msgstr "Öffne Moodle-DL und melde dich an, oder führe {command} aus."
 
 #: moodle_dl/notifications/message_builder.py
+msgid "Open Moodle-DL and scan. It leads you to the options."
+msgstr "Öffne Moodle-DL und scanne. Es führt dich zu den Optionen."
+
+#: moodle_dl/notifications/message_builder.py
+msgid "Open Moodle-DL and scan. It names the setting and leads you there. Or correct config.json, the text below says where."
+msgstr ""
+"Öffne Moodle-DL und scanne. Es nennt die Einstellung und führt dich hin. Oder korrigiere config.json, der Text unten "
+"sagt, wo."
+
+#: moodle_dl/notifications/message_builder.py
 #, python-brace-format
 msgid "Open Moodle-DL, choose \"Log in again\" and check the address, or run {command}."
 msgstr "Öffne Moodle-DL, wähle \"Neu anmelden\" und prüfe die Adresse, oder führe {command} aus."
@@ -473,6 +501,11 @@ msgstr "Kurs auf Moodle öffnen"
 #: moodle_dl/notifications/message_builder.py
 msgid "Open the post on Moodle"
 msgstr "Beitrag auf Moodle öffnen"
+
+#: moodle_dl/notifications/message_builder.py
+#, python-brace-format
+msgid "Or run {command}."
+msgstr "Oder führe {command} aus."
 
 #: moodle_dl/notifications/message_builder.py
 msgid "Others in the same network could read your login. Nothing was sent, so Moodle-DL finds no new files."
@@ -732,6 +765,10 @@ msgstr ""
 #, python-brace-format
 msgid "Your files are saved, but the command {name} did not work. {reason}"
 msgstr "Deine Dateien sind gespeichert, aber der Befehl {name} hat nicht funktioniert. {reason}"
+
+#: moodle_dl/notifications/message_builder.py
+msgid "Your files stay. Moodle-DL tells you this only once."
+msgstr "Deine Dateien bleiben. Moodle-DL sagt dir das nur einmal."
 
 #: moodle_dl/notifications/message_builder.py
 msgid "Your files stay. Moodle-DL tries again each time, and tells you only once."

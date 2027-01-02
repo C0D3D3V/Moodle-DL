@@ -142,6 +142,7 @@ source_modules = [
     "moodle_dl.config_file",
     "moodle_dl.config_kinds",
     "moodle_dl.config_migrations",
+    "moodle_dl.config_reading",
     "moodle_dl.config_schema",
     "moodle_dl.core",
     "moodle_dl.database",
@@ -195,6 +196,7 @@ layers = [
     config_file :
     config_kinds :
     config_migrations :
+    config_reading :
     config_schema :
     database :
     database_copy :

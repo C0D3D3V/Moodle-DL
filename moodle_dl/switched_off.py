@@ -18,8 +18,6 @@ OPEN_ATTEMPTS = 'download_open_quiz_attempts'
 ALL_LESSON_PAGES = 'download_all_lesson_pages'
 COMMAND = 'post_sync_command'
 
-# For these, every value that is not empty counts as true.
-_LOOSELY_READ_OPTIONS = ('download_submissions', 'download_lessons')
 _NAME_OF_A_COPY = re.compile(r'config\.json\.broken[0-9]{0,9}')
 _LONGEST_SERVER = 300
 _LONGEST_ID = 18
@@ -265,10 +263,10 @@ def _is_course_id(value: str) -> bool:
 
 
 def _is_on(settings: Mapping[str, Any], key: str) -> bool:
-    value = settings.get(key)
-    if key == COMMAND:
-        return isinstance(value, str) and bool(value.strip())
-    return bool(value) if key in _LOOSELY_READ_OPTIONS else value is True
+    if key not in CONFIG:
+        return False
+    value = CONFIG[key].read_from(settings).value
+    return bool(value.strip()) if key == COMMAND and isinstance(value, str) else value is True
 
 
 def _options_of(settings: Mapping[str, Any], course_id: int) -> dict[str, Any]:

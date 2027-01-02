@@ -13,7 +13,8 @@ moodle_dl/
   types.py, utils.py      L0  data classes (File, Course, MoodleURL, MoodleDlOpts, TaskStatus...), path and SSL helpers
   config.py               L0  ConfigHelper: the values of config.json behind getters, and saving them
   config_schema.py        L0  every option of config.json: key, kind, default, text for the reference, former names
-  config_kinds.py         L0  the kinds of values (switch, list, object...): what they accept, and as JSON Schema
+  config_kinds.py         L0  the kinds of values (switch, list, object...): what they accept, what a wrong value clearly means, and as JSON Schema
+  config_reading.py       L0  what a value that nobody can read means for a run: its default, a course left out, or the end
   config_file.py          L0  reads config.json, lets only one program save at a time, keeps copies of damaged files
   shown_settings.py       L0  what a page showed, so that it saves only what the user changed in it
   private_file.py         L0  writes config.json and its copies: private, and replaced in one step if possible
@@ -35,7 +36,7 @@ moodle_dl/
   names_of_activities.py  L1  which activities have a folder, and which paths contain a former name of an activity
   file_naming.py          L0  how names on Moodle become names of files and folders
   answer_store.py         L1  AnswerStore: table remembered_answers in moodle_state.db, outside the schema version
-  left_out_courses.py     L1  courses that Moodle does not give to a run, and the table left_out_courses with what the user knows of them. The table public_courses
+  left_out_courses.py     L1  courses that a run leaves out although the user wants them, and the table left_out_courses with what the user knows of them. The table public_courses
                               tells a public course that the user has removed from an own one that has vanished
   moved_database.py       L1  gives all entries of moodle_state.db the new address of the Moodle, after a copy
   switched_off.py         L0  the note in config.json about what is off since a damaged file was replaced
@@ -407,8 +408,11 @@ goes on in the normal browser.
 - `Course` holds the files and the per course options (`overwrite_name_with`,
   `create_directory_structure`, excluded sections).
 - The config is a JSON object. `config_schema.py` names every option with its kind and default, and the reference for users, the JSON
-  schema, the run options and the required keys of the channels come from there. Keys that it does not know stay in the file. Most getters still
-  give a wrong value as it is. A sync never writes `config.json`, so a flag of one run is never saved. The GUI saves the language of the system at its
+  schema, the run options and the required keys of the channels come from there. Keys that it does not know stay in the file. A wrong value
+  whose meaning is clear is used (`config_kinds.py`). Otherwise its default counts, except if the option has `must_be_readable` in the schema, because it leaves something
+  out or says where files go: then `plan_sync()` ends before the first request, or the course is left out (`config_reading.py`). An option with `needs_permission` is only on with
+  a real `true`. `load()` names wrong values and unknown keys in the log, never the value, and changes nothing. A page saves no wrong value that the user left alone.
+  The getters for the options of a course come in two kinds: `get_options_of_course()` gives what is in the file, `get_option_of_course()` what it means. A sync never writes `config.json`, so a flag of one run is never saved. The GUI saves the language of the system at its
   start, because cron does not know it. A paused channel lies in `paused_notifications` and has no flag, so no sender has to check one,
   and an older version sends nothing there either.
 - The choice of courses and of sections is saved only for what Moodle offered. An id that was not offered, for example of a hidden
@@ -420,7 +424,6 @@ goes on in the normal browser.
 
 | Debt | Effect | Ticket |
 |---|---|---|
-| Most getters of the config give a wrong value as it is | wrong types fail late and unclearly | T-002 |
 | `content_type` strings instead of typed content kinds | no granular options, unreliable moves | T-010, T-011 |
 | Mods carry no metadata | nothing to build coverage docs, options or GUI from | T-004, T-010 |
 

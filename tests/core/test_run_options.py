@@ -56,10 +56,10 @@ def test_quiet_beats_saved_verbose(resolve):
 @pytest.mark.parametrize(
     ('name', 'value'),
     [
-        ('max_parallel_downloads', '8'),
+        ('max_parallel_downloads', 'many'),
         ('max_parallel_downloads', 0),
         ('max_parallel_downloads', True),
-        ('verbose', 'yes'),
+        ('verbose', 'very'),
         ('skip_cert_verify', 1),
     ],
 )
@@ -68,6 +68,14 @@ def test_invalid_saved_value_is_reported_and_the_default_used(resolve, caplog, n
         opts = resolve({name: value})
 
     assert getattr(opts, name) == RUN_OPTION_DEFAULTS[name]
+    assert name in caplog.text
+
+
+@pytest.mark.parametrize(('name', 'value', 'meaning'), [('max_parallel_downloads', '8', 8), ('verbose', 'yes', True)])
+def test_a_saved_value_whose_meaning_is_clear_counts(resolve, caplog, name, value, meaning):
+    opts = resolve({name: value})
+
+    assert getattr(opts, name) == meaning
     assert name in caplog.text
 
 

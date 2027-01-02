@@ -16,17 +16,6 @@ class DiscordService(RemoteNotificationService):
     # Of the description of an embed. All embeds of a message together have at most 6000, so each message has one.
     MAX_LENGTH = 4096
 
-    def _check_channel_config(self, channel_config: dict) -> dict:
-        channel_config = super()._check_channel_config(channel_config)
-        if not channel_config:
-            return {}
-
-        webhook_urls = channel_config['webhook_urls']
-        valid_urls = [url for url in webhook_urls if isinstance(url, str)] if isinstance(webhook_urls, list) else []
-        if valid_urls != webhook_urls:
-            logging.error('webhook_urls of discord in config.json must be a list of URLs. Other values are ignored.')
-        return {**channel_config, 'webhook_urls': valid_urls} if valid_urls else {}
-
     def write(self, message: Message) -> list[dict]:
         formatter = DiscordFormatter()
         color = _COLOR_OF_PROBLEM if message.kind == MessageKind.PROBLEM else _COLOR_OF_NEWS

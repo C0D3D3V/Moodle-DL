@@ -2,6 +2,7 @@ import contextlib
 import json
 import logging
 import os
+import re
 import sys
 import threading
 from collections.abc import Callable, Collection, Iterable, Iterator, Mapping
@@ -12,6 +13,17 @@ from typing import Any
 
 from moodle_dl.censoring import register_secret, register_webhook
 from moodle_dl.config_file import ConfigFile, DamagedConfigError, FoundConfig, UnreadableConfigError
+from moodle_dl.config_kinds import Reading, WrongValue
+from moodle_dl.config_reading import (
+    check_folders,
+    check_settings_of_a_run,
+    describe_unknown_keys,
+    describe_wrong_values,
+    find_unreadable_options_of_course,
+    is_unreadable,
+    read_options_of_course,
+    read_or_raise,
+)
 from moodle_dl.config_schema import CONFIG, COURSE_OPTIONS, describe_former_keys, view_logging_option
 from moodle_dl.file_naming import NAMING_IN_LISTS, FileNaming
 from moodle_dl.language import (
@@ -164,6 +176,7 @@ class ConfigHelper:
                 self._report_once(problem)
             for note in describe_former_keys(found.settings):
                 self._report_once(note, logging.WARNING)
+            self._report_what_is_wrong(found.settings)
             self._register_secrets(found.settings)
             has_changed = self._has_taken_over_changes or are_settings_different(found.settings, self._whole_config)
             self._use(found.settings)
@@ -190,7 +203,7 @@ class ConfigHelper:
             return None
         domain, path = saved.get('moodle_domain'), saved.get('moodle_path')
         is_address = isinstance(domain, str) and isinstance(path, str)
-        site = MoodleURL(saved.get('use_http') is True, domain, path) if is_address else None
+        site = MoodleURL(CONFIG['use_http'].read_from(saved).value, domain, path) if is_address else None
         return site, saved.get('token'), saved.get('userid')
 
     @contextlib.contextmanager
@@ -339,8 +352,18 @@ class ConfigHelper:
             return default
 
     def get_option(self, key: str) -> Any:
-        "@return: The value as it is in the file, also a wrong one. The default of the schema if the key is missing"
-        return self.get_property_or(key, CONFIG.default_of(key))
+        """
+        @return: What the value in the file means. The default of the schema if the key is missing or nobody can read
+            it. No run uses this default for an option that must be readable, see check_settings_of_a_run().
+        """
+        return self._read(key).value
+
+    def is_unreadable(self, key: str) -> bool:
+        "Whether the key has a value and nobody knows what it means"
+        return is_unreadable(self._whole_config, key)
+
+    def _read(self, key: str) -> Reading:
+        return CONFIG[key].read_from(self._whole_config)
 
     def get_properties(self, keys: Iterable[str]) -> dict[str, Any]:
         "Without those that are missing"
@@ -352,14 +375,29 @@ class ConfigHelper:
         "@param values: By their key in config.json, as the page would save them. For save_settings_of_a_page()"
         return ShownSettings(values, self.get_properties(values))
 
-    def save_settings_of_a_page(self, values: dict[str, Any], shown: ShownSettings) -> None:
+    def save_settings_of_a_page(
+        self, values: dict[str, Any], shown: ShownSettings, keeps_wrong_values: bool = True
+    ) -> None:
         """
         What the user left alone and another program has changed stays as it is in the file, so the page has to show it
         afterwards.
+        @param keeps_wrong_values: False if the user has answered a question, and his answer counts also if it is what
+            was shown
         """
         with self.in_one_write():
-            for key, value in shown.leave_out_changes_of_others(values, self.get_properties(values)).items():
+            to_write = shown.leave_out_changes_of_others(values, self.get_properties(values))
+            if keeps_wrong_values:
+                to_write = self.leave_out_untouched_wrong_values(to_write, shown)
+            for key, value in to_write.items():
                 self.set_property(key, value)
+
+    def leave_out_untouched_wrong_values(self, values: dict[str, Any], shown: ShownSettings) -> dict[str, Any]:
+        "A page shows something else for them, and nobody has said that this is right."
+        return {
+            key: value
+            for key, value in values.items()
+            if shown.is_changed_by_the_user(key, values) or not self._read(key).wrong_values
+        }
 
     def set_property(self, key: str, value: any):
         # sets a property in the JSON object
@@ -379,7 +417,7 @@ class ConfigHelper:
                 continue
             register_secret(str(settings.get('token') or ''))
             webhook_urls = settings.get('webhook_urls')
-            for url in webhook_urls if isinstance(webhook_urls, list) else []:
+            for url in webhook_urls if isinstance(webhook_urls, list) else [webhook_urls]:
                 register_webhook(str(url or ''))
 
     def get_switched_off(self) -> SwitchedOff | None:
@@ -430,15 +468,14 @@ class ConfigHelper:
         return self.get_option('download_quizzes')
 
     def get_download_open_quiz_attempts(self) -> bool:
-        # Moodle can change such an attempt, so only true may switch it on.
-        return self.get_option('download_open_quiz_attempts') is True
+        return self.get_option('download_open_quiz_attempts')
 
     def get_download_lessons(self) -> bool:
         return self.get_option('download_lessons')
 
     def get_download_all_lesson_pages(self) -> bool:
         # return whether pages of started lessons are read that the user has not reached yet, which logs a view of them
-        return self.get_option('download_all_lesson_pages') is True
+        return self.get_option('download_all_lesson_pages')
 
     def get_download_workshops(self) -> bool:
         return self.get_option('download_workshops')
@@ -468,14 +505,10 @@ class ConfigHelper:
 
     def get_course_filter_mode(self) -> str:
         # return the course filter mode ("whitelist" or "blacklist")
-        mode = self.get_property_or('course_filter_mode')
-        default = CONFIG.default_of('course_filter_mode')
-        if mode is None:
-            return default
-        if not CONFIG['course_filter_mode'].kind.accepts(mode):
-            self._report_once(f'course_filter_mode in config.json {_ALLOWED_MODES}. "{default}" is used.')
-            return default
-        return mode
+        reading = self._read('course_filter_mode')
+        if not reading.is_readable:
+            self._report_once(f'course_filter_mode in config.json {_ALLOWED_MODES}. "{reading.value}" is used.')
+        return reading.value
 
     def get_download_course_ids(self) -> list[int]:
         # return a stored list of course ids hat should be downloaded
@@ -618,7 +651,7 @@ class ConfigHelper:
         )
 
     def _is_saved_mode_known(self) -> bool:
-        return self.get_property_or('course_filter_mode') in (None, *_LIST_OF_MODE)
+        return not self.is_unreadable('course_filter_mode')
 
     def _key_of_saved_choice(self) -> str:
         return _LIST_OF_MODE[self.get_course_filter_mode()]
@@ -631,26 +664,24 @@ class ConfigHelper:
 
     def _read_course_ids(self, key: str) -> list[int] | None:
         "@return: None if one entry or the whole value can not be read"
-        values = self.get_property_or(key) or []
-        if not CONFIG[key].kind.accepts(values):
-            return None
-        return [int(value) for value in values]
+        reading = self._read(key)
+        return list(reading.value) if reading.is_readable else None
 
     def get_token(self) -> str:
         "@raise LoggedOutError: It is a ValueError too."
-        token = self.get_property_or('token')
+        token = self.get_option('token')
         if not token:
             raise LoggedOutError
         return token
 
     def get_privatetoken(self) -> str:
         # return a stored privatetoken
-        return self.get_property_or('privatetoken', None)
+        return self.get_option('privatetoken')
 
     def get_private_token_of(self, token: str) -> str | None:
         "@return: None if somebody has logged in again since this token was read"
-        login = self.get_properties(('token', 'privatetoken'))
-        return login.get('privatetoken') if login.get('token') == token else None
+        with self._lock:
+            return self.get_privatetoken() if self.get_property_or('token') == token else None
 
     def get_login(self) -> tuple[MoodleURL, str]:
         """
@@ -667,18 +698,19 @@ class ConfigHelper:
         return MoodleURL(use_http, moodle_domain, moodle_path)
 
     def get_moodle_domain(self) -> str:
-        # return a stored moodle_domain
-        try:
-            return self.get_property('moodle_domain')
-        except ValueError:
-            raise ValueError('Not yet configured!') from None
+        return self._get_part_of_address('moodle_domain')
 
     def get_moodle_path(self) -> str:
-        # return a stored moodle_path
-        try:
-            return self.get_property('moodle_path')
-        except ValueError:
-            raise ValueError('Not yet configured!') from None
+        return self._get_part_of_address('moodle_path')
+
+    def _get_part_of_address(self, key: str) -> str:
+        reading = self._read(key)
+        if not reading.is_readable:
+            expected = CONFIG[key].kind.expected
+            raise ValueError(f'{key} in config.json must be {expected}. Correct it, or log in again.')
+        if reading.value is None:
+            raise ValueError('Not yet configured!')
+        return reading.value
 
     def get_own_choice_of_open_quiz_attempts(self, course_id: int) -> bool | None:
         # return what the user chose for this course, None if it follows the choice for all courses
@@ -688,13 +720,12 @@ class ConfigHelper:
     def should_download_open_quiz_attempts_of(self, course_id: int) -> bool:
         own_choice = self.get_own_choice_of_open_quiz_attempts(course_id)
         is_wanted = self.get_download_open_quiz_attempts() if own_choice is None else own_choice
-        return self.get_download_quizzes() is True and is_wanted
+        return self.get_download_quizzes() and is_wanted
 
     def get_options_of_courses(self) -> dict:
-        # return a copy of the options of all courses, by the id of the course
-        options_of_courses = self.get_option('options_of_courses')
+        # return a copy of the options of all courses as they are in the file, by the id of the course
+        options_of_courses = self.get_property_or('options_of_courses')
         if not isinstance(options_of_courses, dict):
-            self._report_once('options_of_courses in config.json must be an object. It is ignored.')
             return {}
         return {
             course_id: dict(options) if isinstance(options, dict) else options
@@ -702,13 +733,18 @@ class ConfigHelper:
         }
 
     def get_options_of_course(self, course_id: int) -> dict:
-        # return a copy of the options of one course, empty if the course has none
-        options = self.get_options_of_courses().get(str(course_id))
+        # return a copy of the options of one course as they are in the file, empty if the course has none
+        courses = self.get_property_or('options_of_courses')
+        options = courses.get(str(course_id)) if isinstance(courses, dict) else None
         return dict(options) if isinstance(options, dict) else {}
 
     def get_option_of_course(self, course_id: int, key: str) -> Any:
-        "@return: Like get_option(), for a key of options_of_courses"
-        return self.get_options_of_course(course_id).get(key, COURSE_OPTIONS.default_of(key))
+        "@return: Like get_option(), for a key of options_of_courses. See find_unreadable_options_of_course()"
+        return read_options_of_course(self._whole_config, course_id).value.get(key, COURSE_OPTIONS.default_of(key))
+
+    def find_unreadable_options_of_course(self, course_id: int) -> tuple[WrongValue, ...]:
+        "@return: If there is one, nobody knows what to leave out of this course or where its files go."
+        return find_unreadable_options_of_course(self._whole_config, course_id)
 
     def update_options_of_course(self, course_id: int, changes: dict, removed_keys: Collection[str] = ()):
         # keeps the options of the course that are in neither of them, and the options of all other courses
@@ -735,16 +771,12 @@ class ConfigHelper:
         )
 
     def get_own_name_of_course(self, course_id: int) -> str | None:
-        own_name = self.get_options_of_course(course_id).get('overwrite_name_with')
-        return own_name if isinstance(own_name, str) and own_name.strip() else None
+        own_name = self.get_option_of_course(course_id, 'overwrite_name_with')
+        return own_name if own_name and own_name.strip() else None
 
     def get_excluded_sections(self, course_id: int) -> list[int]:
         # return the ids of the sections of a course that should not be downloaded
-        excluded_sections = self.get_options_of_course(course_id).get('excluded_sections') or []
-        if not isinstance(excluded_sections, list):
-            logging.error('excluded_sections of course %s in config.json must be a list. It is ignored.', course_id)
-            return []
-        return excluded_sections
+        return self.get_option_of_course(course_id, 'excluded_sections')
 
     def switched_off_parts_of_a_full_sync(self) -> set[str]:
         # return which of 'forums' and 'calendars' a full sync does not read again
@@ -787,7 +819,7 @@ class ConfigHelper:
 
     def _read_unencrypted_servers(self) -> tuple[list[str], bool]:
         "@return: The readable entries, and whether anything else is there"
-        saved = self.get_option('send_token_unencrypted_to')
+        saved = self.get_property_or('send_token_unencrypted_to', [])
         is_damaged = not isinstance(saved, list)
         servers = []
         for entry in [saved] if is_damaged else saved:
@@ -838,28 +870,24 @@ class ConfigHelper:
 
     def get_external_file_downloaders(self) -> Any:
         # A wrong value is reported for each link it concerns, so that no link counts as downloaded.
-        return self.get_option('external_file_downloaders')
+        return self.get_property_or('external_file_downloaders', {})
 
     def get_post_sync_command(self) -> Any:
         "@return: None if there is none. A wrong value is told after the download."
-        command = self.get_option('post_sync_command')
+        command = self.get_property_or('post_sync_command')
         return None if isinstance(command, str) and not command.strip() else command
 
     def get_exclude_file_extensions(self) -> list[str]:
         # return a list of lower case file extensions without a dot that should not be downloaded
         exclude_file_extensions = self.get_option('exclude_file_extensions')
-        if not isinstance(exclude_file_extensions, list):
-            exclude_file_extensions = [exclude_file_extensions]
-        extensions = [str(extension).strip().lstrip('.').lower() for extension in exclude_file_extensions]
+        if isinstance(exclude_file_extensions, str):
+            exclude_file_extensions = re.split(r'[,;\s]+', exclude_file_extensions)
+        extensions = [extension.strip().lstrip('.').lower() for extension in exclude_file_extensions]
         return [extension for extension in extensions if extension]
 
     def get_always_skip_files(self) -> list[str]:
         # return the keys (see always_skip_key) of the files that should never be downloaded
-        always_skip_files = self.get_option('always_skip_files')
-        if not CONFIG['always_skip_files'].kind.accepts(always_skip_files):
-            logging.error('always_skip_files in config.json must be a list of strings. It is ignored.')
-            return []
-        return always_skip_files
+        return self.get_option('always_skip_files')
 
     def get_notification_config(self, channel: str) -> dict:
         # return a copy of the settings of a notification channel, empty if the channel is not configured
@@ -938,25 +966,23 @@ class ConfigHelper:
             self._reported_problems.add(problem)
             logging.log(level, problem)
 
-    def _is_switched_on(self, key: str) -> bool:
-        # return whether an option that is off by default is true, and report every other value than true and false
-        value = self.get_option(key)
-        kind = CONFIG[key].kind
-        if not kind.accepts(value):
-            self._report_once(f'{key} in config.json must be {kind.expected}. It is ignored.')
-        return value is True
+    def _report_what_is_wrong(self, settings: Mapping[str, Any]) -> None:
+        for level, text in describe_wrong_values(settings):
+            self._report_once(text, level)
+        for text in describe_unknown_keys(settings):
+            self._report_once(text, logging.WARNING)
 
     def has_complete_lists_in_notifications(self) -> bool:
         # return whether a notification names every file, in as many messages as it takes
-        return self._is_switched_on('complete_lists_in_notifications')
+        return self.get_option('complete_lists_in_notifications')
 
     def has_complete_texts_in_notifications(self) -> bool:
         # return whether the texts of posts, descriptions and pages are always sent, and never cut
-        return self._is_switched_on('complete_texts_in_notifications')
+        return self.get_option('complete_texts_in_notifications')
 
     def get_language_choice(self) -> str:
         # return the language the user chose, or SYSTEM_LANGUAGE
-        choice = self.get_option('language')
+        choice = self.get_property_or('language', SYSTEM_LANGUAGE)
         if choice == SYSTEM_LANGUAGE:
             return SYSTEM_LANGUAGE
         language = find_supported_language([str(choice)])
@@ -990,15 +1016,9 @@ class ConfigHelper:
     def get_download_also_with_cookie(self) -> bool:
         return self.get_option('download_also_with_cookie')
 
-    def report_invalid_view_logging_options(self):
-        for option in map(view_logging_option, VIEW_LOGGING_MODS):
-            kind = CONFIG[option].kind
-            if not kind.accepts(self.get_option(option)):
-                logging.error('%s in config.json must be %s. It is ignored.', option, kind.expected)
-
     def get_view_logging_mods(self) -> list[str]:
         # return the activity types the user allowed to be downloaded although that logs a view
-        return [mod for mod in VIEW_LOGGING_MODS if self.get_option(view_logging_option(mod)) is True]
+        return [mod for mod in VIEW_LOGGING_MODS if self.get_option(view_logging_option(mod))]
 
     def get_write_links(self) -> dict:
         # returns what kind of shortcuts should be created
@@ -1049,11 +1069,34 @@ class ConfigHelper:
 
     def get_download_path(self) -> str:
         # return path of download location
-        return self.get_property_or('download_path', self.opts.path)
+        return self._get_folder('download_path')
 
     def get_misc_files_path(self) -> str:
         # return path of misc files
-        return self.get_property_or('misc_files_path', self.opts.path)
+        return self._get_folder('misc_files_path')
+
+    def _get_folder(self, key: str) -> str:
+        "@raise UnreadableSettingError: No file may go into another folder instead."
+        folder = read_or_raise(self._whole_config, key)
+        return self.opts.path if folder is None else folder
+
+    def get_folders_for_a_message(self) -> tuple[str, str]:
+        "@return: Those for the downloads and for the database, the one of config.json in place of an unreadable one"
+        folders = [self.get_option(key) for key in ('download_path', 'misc_files_path')]
+        downloads, database = (self.opts.path if folder is None else folder for folder in folders)
+        return downloads, database
+
+    def check_folders(self) -> None:
+        "@raise UnreadableSettingError: Nothing may be changed in any folder."
+        check_folders(self._whole_config)
+
+    def check_settings_of_a_run(self) -> None:
+        """
+        @raise UnreadableChoiceError: With what the user can do
+        @raise UnreadableSettingError: Nobody knows what has to be left out, or where the files go.
+        """
+        self.check_choice_of_courses()
+        check_settings_of_a_run(self._whole_config)
 
     # ---------------------------- SETTERS ------------------------------------
 

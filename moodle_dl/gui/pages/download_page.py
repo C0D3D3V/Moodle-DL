@@ -1,14 +1,17 @@
 import logging
 import sqlite3
+from collections.abc import Collection
 from dataclasses import replace
 from enum import Enum, auto
+from pathlib import Path
 
-from PySide6.QtCore import QElapsedTimer, Qt, QTimer, Signal
+from PySide6.QtCore import QElapsedTimer, Qt, QTimer, QUrl, Signal
 from PySide6.QtGui import QAction, QCursor, QKeySequence, QShortcut
 from PySide6.QtWidgets import QApplication, QHBoxLayout, QMenu, QPushButton, QStackedWidget, QVBoxLayout, QWidget
 
 from moodle_dl.bundled_tools import is_ffmpeg_missing
 from moodle_dl.config import ConfigHelper
+from moodle_dl.config_reading import UnreadableSettingError
 from moodle_dl.core.errors import LoggedOutError, LoginNeededError
 from moodle_dl.core.left_out_courses import close_the_hint, find_courses_for_the_hint
 from moodle_dl.core.moved_folder import Move
@@ -53,6 +56,7 @@ from moodle_dl.gui.widgets.run_panel import RunPanel
 from moodle_dl.gui.widgets.skip_bar import SkipBar
 from moodle_dl.gui.widgets.switched_off_message import SwitchedOffMessage
 from moodle_dl.gui.widgets.unencrypted_message import UnencryptedMessage
+from moodle_dl.gui.widgets.unreadable_settings_texts import names_of_settings
 from moodle_dl.gui.widgets.update_message import UpdateMessage
 from moodle_dl.gui.worker_slot import WorkerSlot
 from moodle_dl.gui.workers import DownloadWorker, FetchWorker, LeftOutCoursesWorker, ReportWorker, WaitWorker
@@ -93,6 +97,10 @@ class DownloadPage(QWidget):
     course_choice_wanted = Signal()
     # With the id of a public course
     public_course_wanted = Signal(object)
+    # With the id and the name of the course
+    course_options_wanted = Signal(object, str)
+    # With the key in config.json
+    setting_wanted = Signal(str)
 
     def __init__(self, config: ConfigHelper, opts, updates: Updates) -> None:
         super().__init__()
@@ -133,6 +141,8 @@ class DownloadPage(QWidget):
         self._plan = None
         # Of the last scan, without those that the user does not want to be told about again
         self._left_out_courses: list[LeftOutCourse] = []
+        # The first field of the page Settings because of which the last scan has ended
+        self._setting_to_correct = ''
         # Not sent again before a scan has worked, because the user sits in front of the window.
         self._reported_failure: RunFailureKind | None = None
         # Not among the workers of the runs: nobody waits for a report.
@@ -182,6 +192,10 @@ class DownloadPage(QWidget):
         self.open_moodle_btn.clicked.connect(self._on_open_moodle)
         self.choose_courses_btn = button('choose_courses', self.tr('Choose courses'), 'graduation-cap', 'primary')
         self.choose_courses_btn.clicked.connect(self.course_choice_wanted)
+        self.open_settings_btn = button('open_settings', self.tr('Open settings'), 'settings', 'primary')
+        self.open_settings_btn.clicked.connect(lambda: self.setting_wanted.emit(self._setting_to_correct))
+        self.open_folder_btn = button('open_folder', self.tr('Open folder'), 'folder')
+        self.open_folder_btn.clicked.connect(self._on_open_folder)
         self.stop_waiting_btn = button('stop_waiting', self.tr('Stop waiting'), 'x')
         self.stop_waiting_btn.clicked.connect(self._on_stop_waiting)
         self.go_on_btn = go_on_anyway_button()
@@ -196,6 +210,8 @@ class DownloadPage(QWidget):
             self.start_btn,
             self.open_moodle_btn,
             self.choose_courses_btn,
+            self.open_folder_btn,
+            self.open_settings_btn,
         )
         for run_button in self._run_buttons:
             self.panel.add_button(run_button)
@@ -217,6 +233,8 @@ class DownloadPage(QWidget):
         self.left_out_courses_message = LeftOutCoursesMessage()
         self.left_out_courses_message.course_wanted.connect(self._open_course)
         self.left_out_courses_message.public_course_wanted.connect(self.public_course_wanted)
+        self.left_out_courses_message.options_wanted.connect(self.course_options_wanted)
+        self.left_out_courses_message.course_choice_wanted.connect(self.course_choice_wanted)
         self.left_out_courses_message.hide_btn.clicked.connect(self._stop_showing_left_out_courses)
         layout.addWidget(self.left_out_courses_message)
         self.command_message = CommandMessage()
@@ -449,9 +467,19 @@ class DownloadPage(QWidget):
             next_steps = [self.open_moodle_btn]
         elif kind is RunFailureKind.CHOICE_OF_COURSES:
             next_steps = [self.choose_courses_btn]
+        elif isinstance(error, UnreadableSettingError):
+            next_steps = self._find_ways_to_correct(error.keys)
         self._offer_scan(is_first=False, is_next_step=not next_steps)
         self._show_buttons(self.scan_btn, *next_steps)
         self._report_state(details)
+
+    def _find_ways_to_correct(self, keys: Collection[str]) -> list[QPushButton]:
+        fields = [key for key in names_of_settings() if key in keys]
+        self._setting_to_correct = fields[0] if fields else ''
+        set_kind(self.open_folder_btn, '' if fields else 'primary')
+        set_icon(self.open_folder_btn, 'folder', 'ink' if fields else 'on_accent')
+        needs_an_editor = len(fields) < len(keys)
+        return [*([self.open_folder_btn] if needs_an_editor else []), *([self.open_settings_btn] if fields else [])]
 
     def _show_scan_without_login(self) -> None:
         self.panel.show_state(
@@ -491,6 +519,8 @@ class DownloadPage(QWidget):
         is_no_course_chosen = has_found_nothing and self._plan.scanned_courses.are_all_left_out
         if is_no_course_chosen:
             self._show_that_no_course_is_chosen()
+        elif has_found_nothing and self._plan.scanned_courses.have_all_unreadable_options:
+            self._show_that_no_course_was_scanned()
         elif has_found_nothing:
             self.panel.show_state(
                 'circle-check',
@@ -599,6 +629,16 @@ class DownloadPage(QWidget):
             'accent',
             self.tr('Nothing to download'),
             self.tr('Moodle-DL downloads only ticked courses.'),
+        )
+
+    def _show_that_no_course_was_scanned(self) -> None:
+        if self._left_out_courses:
+            details = self.tr('All chosen courses are left out. The message below says why.')
+        else:
+            details = self.tr('All chosen courses are left out, because Moodle-DL can not read their options.')
+        self.panel.show_state('circle-alert', 'warning', self.tr('No course was scanned'), details)
+        self.empty_state.show_reason(
+            'circle-alert', 'accent', self.tr('Your files on this computer are not changed'), ''
         )
 
     def _show_list(self, has_files: bool) -> None:
@@ -863,6 +903,16 @@ class DownloadPage(QWidget):
 
     def _on_open_moodle(self) -> None:
         self._open_in_the_browser(self.config.get_moodle_URL().url_for_links)
+
+    def _on_open_folder(self) -> None:
+        folder = str(Path(self.config.config_path).absolute().parent)
+        if open_link(QUrl.fromLocalFile(folder).toString()):
+            self.browser_message.clear()
+        else:
+            self.browser_message.show_text(
+                self.tr('The folder did not open. Open it yourself: {}').format(folder), 'error'
+            )
+            bring_into_sight(self.browser_message)
 
     def _open_course(self, course_id: int) -> None:
         self._open_in_the_browser(f'{self.config.get_moodle_URL().url_for_links}course/view.php?id={course_id}')

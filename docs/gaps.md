@@ -59,7 +59,7 @@ estimates. `T-...` are local plan tickets, `#n` GitHub issues.
 ## G1. One core for all front ends
 - **Works:** the command line and the GUI use the same functions of `moodle_dl.core` for logins, courses, syncs, stored
   files and skipping, and no setting is global.
-- **Missing:** wrong values in the config are not checked when it is read, and mods carry no metadata.
+- **Missing:** mods carry no metadata.
 - **Evidence:** [architecture.md](architecture.md) section 1.4. Every option stands in one schema (`moodle_dl/config_schema.py`), from
   which the reference in the user docs is made.
 - **Impact:** a wrong type in `config.json` fails late and unclearly, and the GUI still describes every option by hand.

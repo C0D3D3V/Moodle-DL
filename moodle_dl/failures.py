@@ -18,6 +18,7 @@ import aiohttp
 from requests.exceptions import RequestException
 
 from moodle_dl.config import UnreadableChoiceError
+from moodle_dl.config_reading import UnreadableSettingError
 from moodle_dl.downloader.errors import (
     MissingCookiesError,
     OpenedOnlyOnceError,
@@ -200,6 +201,8 @@ class RunFailureKind(Enum):
     DATABASE = auto()
     # config.json does not say which courses the user wants.
     CHOICE_OF_COURSES = auto()
+    # See UnreadableSettingError
+    SETTING = auto()
     # The files are there, and only the command of the user after the download has failed.
     COMMAND = auto()
     UNEXPECTED = auto()
@@ -371,6 +374,8 @@ def classify_failed_run(error: BaseException) -> RunFailureKind:
         return kinds.COMMAND
     if isinstance(error, UnreadableChoiceError):
         return kinds.CHOICE_OF_COURSES
+    if isinstance(error, UnreadableSettingError):
+        return kinds.SETTING
     if isinstance(error, NoWebServiceError):
         return kinds.APP_ACCESS
     if isinstance(error, BadStatusError):

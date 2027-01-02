@@ -1,5 +1,10 @@
 from typing import Any
 
+_FLAT_TELEGRAM_KEYS = ('telegram_token', 'telegram_chatid', 'telegram_send_error_reports')
+_FLAT_DISCORD_KEY = 'discord_webhook_urls'
+# Those that could not be moved stay in the file, and the log already says why.
+FLAT_KEYS = (*_FLAT_TELEGRAM_KEYS, _FLAT_DISCORD_KEY)
+
 
 def move_flat_notification_keys(config: dict[str, Any]) -> list[str]:
     """
@@ -12,8 +17,7 @@ def move_flat_notification_keys(config: dict[str, Any]) -> list[str]:
 
 
 def _move_flat_telegram_keys(config: dict[str, Any]) -> str | None:
-    flat_keys = ('telegram_token', 'telegram_chatid', 'telegram_send_error_reports')
-    if not any(key in config for key in flat_keys):
+    if not any(key in config for key in _FLAT_TELEGRAM_KEYS):
         return None
 
     token = config.get('telegram_token')
@@ -31,22 +35,22 @@ def _move_flat_telegram_keys(config: dict[str, Any]) -> str | None:
                 'chat_id': chat_id,
                 'send_error_msg': bool(config.get('telegram_send_error_reports', False)),
             },
-            flat_keys,
+            _FLAT_TELEGRAM_KEYS,
         )
-    for key in flat_keys:
+    for key in _FLAT_TELEGRAM_KEYS:
         config.pop(key, None)
     return problem
 
 
 def _move_flat_discord_key(config: dict[str, Any]) -> str | None:
-    webhook_urls = config.get('discord_webhook_urls')
+    webhook_urls = config.get(_FLAT_DISCORD_KEY)
     if not isinstance(webhook_urls, list):
         return None
 
     problem = None
     if webhook_urls:
-        problem = _set_unless_configured(config, 'discord', {'webhook_urls': webhook_urls}, ('discord_webhook_urls',))
-    del config['discord_webhook_urls']
+        problem = _set_unless_configured(config, 'discord', {'webhook_urls': webhook_urls}, (_FLAT_DISCORD_KEY,))
+    del config[_FLAT_DISCORD_KEY]
     return problem
 
 

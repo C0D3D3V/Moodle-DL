@@ -315,9 +315,9 @@ def test_saving_keeps_the_choice_for_a_course_that_moodle_does_not_list(
 @pytest.mark.parametrize(
     ('mode', 'key', 'saved_value', 'new_key', 'new_ids'),
     [
-        ('whitelist', 'download_course_ids', 303, 'download_course_ids', [304]),
-        ('blacklist', 'dont_download_course_ids', 303, 'dont_download_course_ids', [303]),
-        ('Whitelist', 'download_course_ids', [303], 'dont_download_course_ids', [303]),
+        ('whitelist', 'download_course_ids', 'Analysis', 'download_course_ids', [304]),
+        ('blacklist', 'dont_download_course_ids', 'Analysis', 'dont_download_course_ids', [303]),
+        ('both', 'download_course_ids', [303], 'dont_download_course_ids', [303]),
     ],
 )
 def test_an_unreadable_choice_of_courses_is_replaced_only_by_a_new_choice(
@@ -566,10 +566,10 @@ def test_closed_dialogs_do_not_stay_in_memory(window_with_courses, qtbot, monkey
     qtbot.waitUntil(lambda: window_with_courses.findChildren(QDialog) == [], timeout=WAIT_MS)
 
 
-def test_odd_courses_of_moodle_are_listed_once(window_with_courses, qtbot):
+def test_odd_courses_of_moodle_are_listed_once(window_with_courses, monkeypatch):
     page = window_with_courses.config_page
     opened = []
-    page._open_course_options = lambda *course: opened.append(course)
+    monkeypatch.setattr(page, 'open_options_of_course', lambda *course: opened.append(course))
 
     page._on_courses_fetched(
         [{'id': 2**70, 'fullname': 7}, {'id': 3, 'fullname': 'A'}, {'id': 3, 'fullname': 'A'}], ChosenPublicCourses()

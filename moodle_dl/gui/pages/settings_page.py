@@ -6,7 +6,7 @@ from typing import Any
 
 from PySide6.QtCore import Signal
 from PySide6.QtGui import QKeySequence, QShortcut, QTextCursor
-from PySide6.QtWidgets import QCheckBox, QComboBox, QFileDialog, QLineEdit, QSpinBox, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QCheckBox, QComboBox, QFileDialog, QLineEdit, QSpinBox, QTextEdit, QVBoxLayout, QWidget
 
 from moodle_dl.config import ConfigHelper
 from moodle_dl.core.moved_folder import save_places
@@ -23,11 +23,13 @@ from moodle_dl.gui.widgets.forms import (
     LabelWithInfo,
     Section,
     add_sections,
+    answer_of,
     button,
     field,
     let_the_page_scroll_over,
     lines_field,
     option,
+    set_answer,
     text_label,
 )
 from moodle_dl.gui.widgets.info import close_explanations
@@ -36,6 +38,7 @@ from moodle_dl.gui.widgets.message import Message
 from moodle_dl.gui.widgets.page_scroll import PageScroll
 from moodle_dl.gui.widgets.save_bar import SAVE_KEY, SaveBar
 from moodle_dl.gui.widgets.switched_off_message import SwitchedOffMessage
+from moodle_dl.gui.widgets.unreadable_fields import describe_by_message, offer_to_leave_empty
 from moodle_dl.gui.widgets.updates_section import UpdatesSection
 from moodle_dl.logging_setup import set_log_verbosity
 from moodle_dl.run_options import (
@@ -53,6 +56,9 @@ _SCHEME = r'\A([a-z][a-z0-9+.\-]*://)?'
 _BEFORE_THE_LAST_AT = re.compile(rf'{_SCHEME}.*@', re.IGNORECASE)
 _KEY_OF_UNENCRYPTED_SERVERS = 'send_token_unencrypted_to'
 _BYTES_OF_A_MB = 1024 * 1024
+_FOLDERS = ('download_path', 'misc_files_path')
+# What the field shows as empty
+_NO_SIZE = -1
 
 
 def _entries_in(parts: Iterable[str]) -> list[str]:
@@ -83,6 +89,8 @@ class SettingsPage(QWidget):
         self.config = config
         self.opts = opts
         self._updates = updates
+        # Below each field whose saved value nobody can read. By the key in config.json
+        self._messages_about_unreadable: dict[str, Message] = {}
         # When the page was loaded or saved last
         self._shown_settings = ShownSettings({}, {})
 
@@ -154,35 +162,41 @@ class SettingsPage(QWidget):
         self.browse_dl_btn = button('browse_download_path', self.tr('Browse...'))
         self.browse_dl_btn.setAccessibleName(self.tr('Choose the download folder'))
         self.browse_dl_btn.clicked.connect(self._browse_download_path)
-        section.content.addLayout(
-            field(
-                'download_path',
-                self.tr('Downloads'),
-                self.download_path_input,
-                self.tr('Your course files are saved here.'),
-                self.browse_dl_btn,
-            )
+        downloads = field(
+            'download_path',
+            self.tr('Downloads'),
+            self.download_path_input,
+            self.tr('Your course files are saved here.'),
+            self.browse_dl_btn,
         )
+        section.content.addLayout(self._with_message(downloads, self.browse_dl_btn, 'download_path'))
         self.misc_path_input = QLineEdit()
         self.misc_path_input.setReadOnly(True)
         self.browse_misc_btn = button('browse_misc_files_path', self.tr('Browse...'))
         self.browse_misc_btn.setAccessibleName(self.tr('Choose the database folder'))
         self.browse_misc_btn.clicked.connect(self._browse_misc_path)
-        section.content.addLayout(
-            field(
-                'misc_files_path',
-                self.tr('Database and cookies'),
-                self.misc_path_input,
-                self.tr('Moodle-DL remembers here what it has downloaded.'),
-                self.browse_misc_btn,
-            )
+        database = field(
+            'misc_files_path',
+            self.tr('Database and cookies'),
+            self.misc_path_input,
+            self.tr('Moodle-DL remembers here what it has downloaded.'),
+            self.browse_misc_btn,
         )
+        section.content.addLayout(self._with_message(database, self.browse_misc_btn, 'misc_files_path'))
         self.cb_restricted_filenames = QCheckBox(self.tr('Only simple characters in file names'))
         self.cb_restricted_filenames.setObjectName('restricted_filenames')
-        section.content.addLayout(
-            option(self.cb_restricted_filenames, self.tr('Letters like umlauts are replaced by plain ones.'))
-        )
+        restricted = option(self.cb_restricted_filenames, self.tr('Letters like umlauts are replaced by plain ones.'))
+        section.content.addLayout(self._with_message(restricted, self.cb_restricted_filenames, 'restricted_filenames'))
         return section
+
+    def _with_message(self, layout: QVBoxLayout, focused: QWidget, key: str) -> QVBoxLayout:
+        "@param focused: What the user needs to set the value again"
+        message = Message()
+        message.setObjectName(f'unreadable_{key}')
+        describe_by_message(focused, message)
+        layout.addWidget(message)
+        self._messages_about_unreadable[key] = message
+        return layout
 
     def _build_folder_of_moodle_dl(self) -> QVBoxLayout:
         layout = LabelWithInfo(
@@ -244,19 +258,31 @@ class SettingsPage(QWidget):
         section.content.addWidget(
             Columns(
                 [
-                    field(
+                    self._field_with_message(
                         'exclude_file_extensions',
                         self.tr('Leave out these file types'),
                         self.exclude_extensions_input,
                         self.tr('Separated by commas.'),
+                        self.tr('Leave out no type'),
                     ),
-                    field(
+                    self._field_with_message(
                         'max_file_size', self.tr('Largest file'), self.spin_max_file_size, self.tr('0 means no limit.')
                     ),
                 ]
             )
         )
         return section
+
+    def _field_with_message(
+        self, key: str, label: str, widget: QWidget, help_text: str, empty_answer: str = ''
+    ) -> QVBoxLayout:
+        "@param empty_answer: What an empty field means, if that is an answer"
+        layout = self._with_message(field(key, label, widget, help_text), widget, key)
+        if empty_answer:
+            answer_btn = offer_to_leave_empty(self._messages_about_unreadable[key], key, empty_answer, widget)
+            # The text of an empty field does not change, so "Settings saved." would stay.
+            answer_btn.clicked.connect(lambda: self.save_bar.message.clear())
+        return layout
 
     def _build_websites(self) -> Section:
         section = Section(self.tr('Websites'), 'globe')
@@ -265,17 +291,19 @@ class SettingsPage(QWidget):
         section.content.addWidget(
             Columns(
                 [
-                    field(
+                    self._field_with_message(
                         'download_domains_whitelist',
                         self.tr('Download only from'),
                         self.domain_whitelist_input,
                         self.tr('One website per line. Empty means all.'),
+                        self.tr('Allow all websites'),
                     ),
-                    field(
+                    self._field_with_message(
                         'download_domains_blacklist',
                         self.tr('Never download from'),
                         self.domain_blacklist_input,
                         self.tr('One website per line.'),
+                        self.tr('Leave out no website'),
                     ),
                 ]
             )
@@ -356,9 +384,9 @@ class SettingsPage(QWidget):
         "Shows what is saved."
         self.updates_section.show_saved_look()
         places_and_size = self._saved_places_and_size()
-        self.download_path_input.setText(places_and_size['download_path'])
-        self.misc_path_input.setText(places_and_size['misc_files_path'])
-        self.spin_max_file_size.setValue(places_and_size['max_file_size'])
+        self.download_path_input.setText(places_and_size['download_path'] or '')
+        self.misc_path_input.setText(places_and_size['misc_files_path'] or '')
+        self._show_max_file_size(places_and_size['max_file_size'])
 
         lang_index = self.lang_combo.findData(self.config.get_language_choice())
         self.lang_combo.setCurrentIndex(lang_index if lang_index >= 0 else 0)
@@ -376,52 +404,147 @@ class SettingsPage(QWidget):
         self._show_flags_of_this_session()
         self.command_settings.show_command(self.config)
 
-        self.cb_restricted_filenames.setChecked(self.config.get_restricted_filenames())
+        set_answer(
+            self.cb_restricted_filenames,
+            None if self.config.is_unreadable('restricted_filenames') else self.config.get_restricted_filenames(),
+        )
 
-        # Load download filters
-        exclude_ext = self.config.get_option('exclude_file_extensions')
+        # Load download filters. Of a list that nobody can read, a part would look like the whole one.
+        exclude_ext = self._saved_list('exclude_file_extensions')
         if isinstance(exclude_ext, list):
             exclude_ext = ', '.join(exclude_ext)
         self.exclude_extensions_input.setText(exclude_ext)
 
         # Load domain filtering
-        whitelist = self.config.get_download_domains_whitelist()
-        self.domain_whitelist_input.setPlainText('\n'.join(whitelist) if whitelist else '')
-        blacklist = self.config.get_download_domains_blacklist()
-        self.domain_blacklist_input.setPlainText('\n'.join(blacklist) if blacklist else '')
+        for key, lines in self._lists_of_websites().items():
+            lines.setPlainText('\n'.join(self._saved_list(key)))
+            lines.document().setModified(False)
+        self._show_what_is_unreadable()
         self._show_unencrypted_servers()
         self._note_what_is_shown()
+
+    def _saved_list(self, key: str) -> list[str] | str:
+        return [] if self.config.is_unreadable(key) else self.config.get_option(key)
+
+    def _lists_of_websites(self) -> dict[str, QTextEdit]:
+        return {
+            'download_domains_whitelist': self.domain_whitelist_input,
+            'download_domains_blacklist': self.domain_blacklist_input,
+        }
+
+    def _show_max_file_size(self, size: int | None) -> None:
+        "@param size: In MB. None shows an empty field, because 0 is an answer."
+        self.spin_max_file_size.setSpecialValueText('' if size is not None else ' ')
+        self.spin_max_file_size.setMinimum(0 if size is not None else _NO_SIZE)
+        self.spin_max_file_size.setValue(_NO_SIZE if size is None else size)
+
+    def _show_what_is_unreadable(self) -> None:
+        websites = self.tr('The saved websites can not be read. Write them again or press the button, then save.')
+        texts = {
+            'download_path': self.tr('The saved folder can not be read. Choose it again and save.'),
+            'misc_files_path': self.tr(
+                'The saved folder can not be read. Choose the one with the file moodle_state.db again and save. In'
+                ' another one, Moodle-DL does not know what it has already downloaded.'
+            ),
+            'restricted_filenames': self.tr(
+                'The saved choice can not be read. Set the tick as it was and save, otherwise files get other names.'
+            ),
+            'exclude_file_extensions': self.tr(
+                'The saved file types can not be read. Write them again or press the button, then save.'
+            ),
+            'max_file_size': self.tr('The saved size can not be read. Enter it again, or 0 for no limit, and save.'),
+            'download_domains_whitelist': websites,
+            'download_domains_blacklist': websites,
+        }
+        for key, message in self._messages_about_unreadable.items():
+            if self.config.is_unreadable(key):
+                message.show_text(texts[key], 'warning', is_announced=False)
+            else:
+                message.clear()
+
+    def show_setting(self, key: str) -> None:
+        "@param key: Of a field that can have a message about an unreadable value"
+        controls = {
+            'download_path': self.browse_dl_btn,
+            'misc_files_path': self.browse_misc_btn,
+            'restricted_filenames': self.cb_restricted_filenames,
+            'exclude_file_extensions': self.exclude_extensions_input,
+            'max_file_size': self.spin_max_file_size,
+            **self._lists_of_websites(),
+        }
+        controls[key].setFocus()
+        self._scroll.follow(controls[key], until=self._messages_about_unreadable[key])
+
+    def show_permissions_changed_elsewhere(self) -> None:
+        "What the user has changed here and not saved yet stays."
+        shown = self._shown_settings
+        if not shown.values:
+            return
+        on_the_page = self._settings()
+        checks = {
+            'allow_insecure_ssl': self.cb_allow_insecure,
+            'use_all_ciphers': self.cb_all_ciphers,
+            'skip_cert_verify': self.cb_skip_cert,
+        }
+        now = {key: self.config.get_option(key) for key in checks}
+        for key, checkbox in checks.items():
+            if not shown.is_changed_by_the_user(key, on_the_page):
+                checkbox.setChecked(now[key])
+        now[_KEY_OF_UNENCRYPTED_SERVERS] = self.config.get_servers_allowed_without_encryption()
+        if not shown.is_changed_by_the_user(_KEY_OF_UNENCRYPTED_SERVERS, on_the_page):
+            self._show_unencrypted_servers()
+        saved = {key: value for key, value in shown.saved.items() if key not in now}
+        self._shown_settings = ShownSettings({**shown.values, **now}, {**saved, **self.config.get_properties(now)})
 
     def _note_what_is_shown(self) -> None:
         self._shown_settings = self.config.note_what_a_page_shows(self._settings())
 
     def _saved_places_and_size(self) -> dict[str, Any]:
         "As the page shows them. config.json can have another form, which only a change by the user replaces."
-        size = self.config.get_max_file_size()
-        return {
+        download_path, misc_files_path = self.config.get_folders_for_a_message()
+        values = {
             # Without --path, the folder is only a dot.
-            'download_path': PathTools.absolute_path(self.config.get_download_path()),
-            'misc_files_path': PathTools.absolute_path(self.config.get_misc_files_path()),
+            'download_path': PathTools.absolute_path(download_path),
+            'misc_files_path': PathTools.absolute_path(misc_files_path),
             # Rounded up, because 0 means unlimited.
-            'max_file_size': math.ceil(size / _BYTES_OF_A_MB) if isinstance(size, (int, float)) else 0,
+            'max_file_size': math.ceil(self.config.get_max_file_size() / _BYTES_OF_A_MB),
         }
+        return {key: None if self.config.is_unreadable(key) else value for key, value in values.items()}
 
     def _settings(self) -> dict[str, Any]:
-        "By their keys in config.json. The folders and the largest file size are as in _saved_places_and_size()."
+        """
+        By their keys in config.json. The folders and the largest file size are as in _saved_places_and_size().
+        @return: None for each field that is empty because nobody can read its value, until the user sets it
+        """
+        size = self.spin_max_file_size.value()
         return {
-            'download_path': self.download_path_input.text().strip(),
-            'misc_files_path': self.misc_path_input.text().strip(),
-            'max_file_size': self.spin_max_file_size.value(),
+            'download_path': self._folder_in(self.download_path_input, 'download_path'),
+            'misc_files_path': self._folder_in(self.misc_path_input, 'misc_files_path'),
+            'max_file_size': None if size == _NO_SIZE else size,
             'language': self.lang_combo.currentData(),
             **self._run_options(),
-            'restricted_filenames': self.cb_restricted_filenames.isChecked(),
-            'exclude_file_extensions': _entries_in(self.exclude_extensions_input.text().split(',')),
-            'download_domains_whitelist': _entries_in(self.domain_whitelist_input.toPlainText().splitlines()),
-            'download_domains_blacklist': _entries_in(self.domain_blacklist_input.toPlainText().splitlines()),
+            'restricted_filenames': answer_of(self.cb_restricted_filenames),
+            'exclude_file_extensions': self._list_in(
+                'exclude_file_extensions',
+                self.exclude_extensions_input.text().split(','),
+                self.exclude_extensions_input.isModified(),
+            ),
+            **{
+                key: self._list_in(key, lines.toPlainText().splitlines(), lines.document().isModified())
+                for key, lines in self._lists_of_websites().items()
+            },
             _KEY_OF_UNENCRYPTED_SERVERS: [
                 line for line in self.unencrypted_servers_input.toPlainText().splitlines() if line.strip()
             ],
         }
+
+    def _folder_in(self, line: QLineEdit, key: str) -> str | None:
+        return line.text().strip() or (None if self.config.is_unreadable(key) else '')
+
+    def _list_in(self, key: str, texts: list[str], is_modified: bool) -> list[str] | None:
+        "An empty list is an answer too, if the user has written and deleted something."
+        entries = _entries_in(texts)
+        return None if not entries and not is_modified and self.config.is_unreadable(key) else entries
 
     def _shows_what_is_saved(self) -> bool:
         "After a save. Another program can have changed what the user left alone."
@@ -538,7 +661,8 @@ class SettingsPage(QWidget):
         self._updates.set_weekly_look(self.updates_section.weekly_look.isChecked())
         use_changed_run_options(self.opts, self.config, changed_run_options)
         set_log_verbosity(self.opts)
-        if self._shows_what_is_saved():
+        has_unreadable_fields = any(not message.isHidden() for message in self._messages_about_unreadable.values())
+        if self._shows_what_is_saved() and not has_unreadable_fields:
             self._show_unencrypted_servers()
             self._note_what_is_shown()
         else:
@@ -574,20 +698,26 @@ class SettingsPage(QWidget):
         if settings[key] and self._shown_settings.is_changed_by_the_user(key, settings):
             return settings[key]
         # A scan can have corrected it after the page was opened.
-        return str(self.config.get_property_or(key, ''))
+        return self.config.get_option(key) or ''
 
     def _save_all(self) -> set[str]:
         "@return: The names of the run options that changed"
         settings = self._settings()
+        # Nobody has chosen another folder, so what is in the file stays there.
+        kept_folders = self.config.get_properties(
+            key for key in _FOLDERS if settings[key] is None and self.config.is_unreadable(key)
+        )
         save_places(
             self.config,
             Path(self.opts.path),
             misc_files_path=self._path_to_save('misc_files_path', settings),
             download_path=self._path_to_save('download_path', settings),
         )
+        for key, value in kept_folders.items():
+            self.config.set_property(key, value)
         if self._shown_settings.is_changed_by_the_user('max_file_size', settings):
             self.config.set_property('max_file_size', settings['max_file_size'] * _BYTES_OF_A_MB)
-        for key in ('download_path', 'misc_files_path', 'max_file_size'):
+        for key in (*_FOLDERS, 'max_file_size'):
             del settings[key]
 
         to_write = self._shown_settings.leave_out_changes_of_others(settings, self.config.get_properties(settings))
@@ -595,6 +725,7 @@ class SettingsPage(QWidget):
             self.config.set_servers_allowed_without_encryption(
                 to_write.pop(_KEY_OF_UNENCRYPTED_SERVERS), self._shown_settings.values[_KEY_OF_UNENCRYPTED_SERVERS]
             )
+        to_write = self.config.leave_out_untouched_wrong_values(to_write, self._shown_settings)
         run_options = {name: to_write.pop(name) for name in RUN_OPTION_DEFAULTS if name in to_write}
         for key, value in to_write.items():
             self.config.set_property(key, value)

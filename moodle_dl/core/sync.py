@@ -63,9 +63,10 @@ async def plan_sync(session: Session, control: RunControl, keep_always_skipped: 
     @raise RunStoppedError: The user has stopped it
     @raise LoginNeededError: The Moodle does not know the saved login any more, or it leads to another server
     @raise UnreadableChoiceError: Moodle was not asked for anything.
+    @raise UnreadableSettingError: The same
     """
     with control.scan():
-        session.config.check_choice_of_courses()
+        session.config.check_settings_of_a_run()
         logging.debug('Checking for changes for the configured Moodle-Account....')
         follow_moved_moodle(session)
         database = session.open_database()
@@ -113,7 +114,9 @@ async def download(session: Session, plan: SyncPlan, control: RunControl) -> lis
     `without_downloading_files` in the options of the session, all files only become known.
     @return: The failed downloads, without the files that the user skipped or stopped
     @raise OutdatedPlanError: Nothing was changed, and a new plan is needed
+    @raise UnreadableSettingError: Somebody has damaged a setting since the scan, and nothing was changed
     """
+    session.config.check_settings_of_a_run()
     if plan.database.get_state_of_current_files() != plan.known_state:
         raise OutdatedPlanError
     logging.debug('Start downloading changed files...')
@@ -241,7 +244,9 @@ def sync(
     if needed_login is not None:
         raise needed_login
     if not changes and not any(course.files for course in plan.courses):
-        if plan.scanned_courses.left_out or plan.scanned_courses.missed:
+        if plan.scanned_courses.have_all_unreadable_options:
+            logging.info('No course was scanned.')
+        elif plan.scanned_courses.left_out or plan.scanned_courses.missed:
             logging.info('No changes found in the other courses of the configured Moodle-Account.')
         else:
             logging.info('No changes found for the configured Moodle-Account.')
