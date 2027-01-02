@@ -185,10 +185,14 @@ def test_network_drive_with_an_umlaut_has_a_text_if_windows_should_open_it(addre
         'smb://nas/share/..',
         'smb://nas/share/start.sh',
         'smb://nas/share/Installer.app/',
+        'smb://nas/share/Installer.app/ /',
+        'file://nas/share/setup.exe/%20',
+        'file://nas/share/setup.exe/\u3000',
     ],
 )
 def test_other_addresses_of_files_have_no_shortcut(address):
-    assert extensions_for(address, dict.fromkeys(LINK_TYPES, True)) == ['txt']
+    for link_type in LINK_TYPES:
+        assert extensions_for(address, {link_type: True}) == ['txt']
     assert build_text_of_address(address) == f'{address}\n'.replace('\nURL', '%0AURL')
 
 

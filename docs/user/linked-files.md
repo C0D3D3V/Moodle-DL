@@ -17,10 +17,13 @@ succeeds.
 
 ## Links without a shortcut
 
-Links to web pages, FTP servers, mail addresses and phone numbers get a shortcut. So does a link to a network drive (`\\server\share`), if it has a plain address and
-leads to a folder or to a usual document, picture, sound or video. The address of any other link, for example `#chapter` or a program on a network drive, is saved
-in a text file with the name of the link (`.txt`). If you save shortcuts for Windows (`.url`), this includes network drives with an umlaut or
-another special letter in the address.
+Links to web pages, FTP servers, mail addresses and phone numbers get a shortcut. A link to a network drive (`\\server\share`) gets one if both are true:
+
+- It leads to a folder or to a usual document, picture, sound or video.
+- Its address has no user name, and after `smb:` or `file:` none of the signs `?`, `#`, `:` and `%`. Only `%20` for a space is fine.
+
+For any other link, for example `#chapter` or a program on a network drive, only a text file (`.txt`) with the address is saved. If you save shortcuts for Windows
+(`.url`), this is also so for a network drive with an umlaut or another special letter in the address.
 
 ## Whitelist and Blacklist
 

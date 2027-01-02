@@ -106,7 +106,11 @@ def _find_on_network(link_type: str, address: str) -> str | None:
     found = _NETWORK_DRIVE.fullmatch(address.replace('\\', '/').replace('%20', ' '))
     if found is None or _THIS_COMPUTER.fullmatch(found['host']):
         return None
-    _name, dot, ending = found['path'].rstrip('/').rpartition('/')[2].rpartition('.')
+    last_name = found['path'].rstrip('/').rpartition('/')[2]
+    if not last_name.strip():
+        # Windows can leave it out and open what stands before it.
+        return None
+    _name, dot, ending = last_name.rpartition('.')
     if dot and ending.lower() not in _ENDINGS_TO_OPEN_ON_NETWORK:
         return None
     place = f'//{found["host"]}/{found["path"]}'
