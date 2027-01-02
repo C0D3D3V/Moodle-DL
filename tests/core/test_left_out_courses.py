@@ -13,7 +13,7 @@ from werkzeug import Response
 from moodle_dl.core.run_control import RunControl
 from moodle_dl.core.session import Session
 from moodle_dl.core.sync import sync as run_sync
-from moodle_dl.database import StateRecorder
+from moodle_dl.database_schema import CURRENT_VERSION, bring_up_to_date
 from moodle_dl.downloader.download_service import DownloadService
 from moodle_dl.failures import ExpiredLoginError
 from moodle_dl.left_out_courses import LeftOutCourseStore, Reason
@@ -524,7 +524,7 @@ def test_a_run_without_a_left_out_course_does_not_touch_the_database(run, workdi
         version = connection.execute('PRAGMA user_version').fetchone()
 
     assert 'left_out_courses' not in tables
-    assert version == (StateRecorder._CURRENT_VERSION,)
+    assert version == (CURRENT_VERSION,)
 
 
 def test_the_new_table_needs_no_new_version_of_the_database(run, site, workdir):
@@ -533,8 +533,10 @@ def test_the_new_table_needs_no_new_version_of_the_database(run, site, workdir):
     run()
 
     with closing(sqlite3.connect(workdir / 'moodle_state.db')) as connection, connection:
-        assert StateRecorder._is_complete(connection.cursor())
-        assert connection.execute('PRAGMA user_version').fetchone() == (StateRecorder._CURRENT_VERSION,)
+        assert connection.execute('PRAGMA user_version').fetchone() == (CURRENT_VERSION,)
+    content = (workdir / 'moodle_state.db').read_bytes()
+    bring_up_to_date(str(workdir / 'moodle_state.db'))
+    assert (workdir / 'moodle_state.db').read_bytes() == content
 
 
 def test_a_table_that_can_not_be_used_only_repeats_the_message(run, site, workdir):

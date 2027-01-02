@@ -26,14 +26,15 @@ moodle_dl/
   bundled_tools.py        L0  finds ffmpeg, ffprobe and a JavaScript runtime and gives their places to yt-dlp
   http_connections.py     L0  HttpConnections: the connections of one run, which stay open between its asynchronous requests
   blocking_call.py        L0  waits for a blocking request to Moodle, and leaves it alone if the scan is stopped
-  database.py             L1  StateRecorder: SQLite moodle_state.db (schema version 6)
+  database.py             L1  StateRecorder: reads and writes the entries of moodle_state.db (SQLite)
+  database_schema.py      L0  the tables of moodle_state.db and the steps from an older version to the current one
   file_comparison.py      L1  which files of a course are the same, changed, moved or new
   file_naming.py          L0  how names on Moodle become names of files and folders
   answer_store.py         L1  AnswerStore: table remembered_answers in moodle_state.db, outside the schema version
   left_out_courses.py     L1  courses that Moodle does not give to a run, and the table left_out_courses with what the user knows of them. The table public_courses
                               tells a public course that the user has removed from an own one that has vanished
   moved_database.py       L1  gives all entries of moodle_state.db the new address of the Moodle, after a copy
-  sqlite_transaction.py   L0  commit, roll back and close, for all three
+  sqlite_transaction.py   L0  commit, roll back and close, for all that use moodle_state.db
   moodle/                 L1  Moodle web service client and content discovery
     request_helper.py         REST calls (sync requests and async aiohttp), retries, error parsing
     core_handler.py           site info, enrolled courses, course contents
@@ -363,6 +364,16 @@ goes on in the normal browser.
   a listed file, compare `File.activity_key`, because the number alone can mean two activities. Correcting them would need a translation of
   the database, the notes and the skip entries for a rare case. So texts and pages of these activities are saved once more under the right
   id, and an old entry that nothing matches is not reported as deleted, because Moodle most likely still has the file.
+- The version of the database is the number of `STEPS` in `database_schema.py`. A new version needs one function and its entry there. All steps and
+  the indexes are one transaction, so an end in the middle changes nothing. If all is there, opening writes nothing.
+- What a new step may do stands at `STEPS`. An older Moodle-DL goes on with a newer database as
+  long as it finds all tables and columns that it knows. If one is missing, it writes nothing and says that a newer Moodle-DL made the database.
+- A step looks before it acts, because releases up to 2.3.13 could end in the middle of an update and leave half of it behind. Since version 4
+  the columns of `files` count, if the number in the database does not fit them. If the number is too low, as in a copy made with `.dump`, the steps
+  from version 4 on run again. Before, if the columns do not fit the number, or if `files`
+  and `old_files` both have entries, the database stays as it is, and the message says why.
+- Tables that are created on first use (`pending_files`, `saved_error_answers`, `remembered_answers`, `left_out_courses`, `public_courses`, `former_addresses`)
+  have no part in the version, and older releases ignore them.
 - `Course` holds the files and the per course options (`overwrite_name_with`,
   `create_directory_structure`, excluded sections).
 - The config is a free form JSON object; defaults live in the getters of `ConfigHelper` and in
