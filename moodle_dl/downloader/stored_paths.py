@@ -1,5 +1,6 @@
 """Finds the file that an earlier sync saved, before it is moved or renamed."""
 
+import functools
 import logging
 import os
 from dataclasses import dataclass
@@ -18,19 +19,18 @@ def _identify_folder(absolute_path: str) -> tuple[int, int] | str:
     return find_file_id(absolute_path) or os.path.normcase(absolute_path)
 
 
-def complete_interrupted_moves(database: StateRecorder, download_path: str) -> None:
-    "A run can be killed after a file has its new place and before its entry has the new path."
-    moves = database.get_planned_moves()
-    stored_paths = StoredPaths(database, download_path)
-    for move in moves:
+def complete_interrupted_moves(database: StateRecorder) -> None:
+    """
+    A run can be killed after a file has its new place and before its entry has the new path. A note whose file is at
+    neither path stays, because the drive can be missing.
+    """
+    stored_paths = StoredPaths(database)
+    for move in database.get_planned_moves():
         if os.path.exists(move.old_path):
             database.forget_planned_move(move)
-        elif any(stored_paths.is_out_of_reach(path, move.file_id) for path in (move.old_path, move.new_path)):
-            continue
         elif os.path.isfile(move.new_path) and not stored_paths.is_stored(move.new_path):
+            # The path was free when the move was noted.
             database.complete_planned_move(move)
-        else:
-            database.forget_planned_move(move)
 
 
 def _stat_if_there(path: str) -> os.stat_result | None:
@@ -62,17 +62,24 @@ class StoredPaths:
     # FAT stores times in steps of two seconds.
     MAX_TIME_DIFFERENCE_SECONDS = 2
 
-    def __init__(self, database: StateRecorder, download_path: str):
+    def __init__(self, database: StateRecorder):
         self._database = database
-        self._download_path = download_path
         self._entries_at: dict[tuple, list[File]] | None = None
-        # By the folder of the course. None if no entry has its file there.
-        self._oldest_ids_on_disk: dict[str, int | None] = {}
         self._claimed_places: set[tuple] = set()
         self._ids_of_folders: dict[str, tuple[int, int] | str] = {}
 
     def claim_previous_place(self, file: File, new_path: str | None) -> PreviousPlace:
         """
+        What happens to the file depends on what is new on Moodle and on whether the old file is at its path:
+
+        | New on Moodle        | It is there            | It is gone             | It is out of reach      |
+        |----------------------|------------------------|------------------------|-------------------------|
+        | name of the activity | moves                  | waits quietly          | waits quietly           |
+        | section              | moves                  | is downloaded          | waits with a failure    |
+        | name and content     | gets `_old`, new comes | new version comes      | waits with a failure    |
+        | content              | gets `_old`, new comes | new version comes      | new version comes       |
+
+        It is gone for sure if its folder is there. Otherwise is_out_of_reach() decides.
         @param new_path: Where the file would be saved now, None if its name is not known before the download
         @return: Where the old version of the file is. No other file of this run gets the same place at its new path.
         """
@@ -82,11 +89,11 @@ class StoredPaths:
         path = old_file.saved_to
         if file.replaces_error_answer:
             return self._claim_place_of_error_answer(old_file)
+        if file.is_move_to_new_name:
+            return self._claim_for_new_name(old_file)
         others = self._other_entries_at(path, old_file)
-        if (others or file.has_renamed_activity) and self._has_file_of(old_file):
+        if others and self._has_file_of(old_file):
             return PreviousPlace(path, path)
-        if file.has_renamed_activity and file.moved:
-            return PreviousPlace(has_to_wait=True)
         is_at_old_path = os.path.isfile(path)
 
         if file.moved and new_path is not None:
@@ -101,7 +108,7 @@ class StoredPaths:
                 return PreviousPlace('' if others else path)
 
         gets_another_place = file.moved or file.has_renamed_activity
-        if gets_another_place and path and not is_at_old_path and self.is_out_of_reach(path, old_file.file_id):
+        if gets_another_place and path and not is_at_old_path and self.is_out_of_reach(path):
             return PreviousPlace(has_to_wait=True)
 
         if others:
@@ -112,14 +119,18 @@ class StoredPaths:
             return PreviousPlace(current_path=path if is_at_old_path and is_same_content else '', is_shared=True)
         return PreviousPlace(path, path if is_at_old_path else '')
 
-    def is_out_of_reach(self, path: str, file_id: int) -> bool:
+    def _claim_for_new_name(self, old_file: File) -> PreviousPlace:
+        if self._has_file_of(old_file):
+            return PreviousPlace(old_file.saved_to, old_file.saved_to)
+        return PreviousPlace(has_to_wait=True)
+
+    def is_out_of_reach(self, path: str) -> bool:
         """
         @param path: Where no file is
-        @return: Whether the one of the entry can still exist. Without its drive, there is an error, a link that leads
-            nowhere, or a folder that is empty or has only files that arrived since then.
+        @return: Whether something tells that the file can still exist: an error on the way to it, a link that leads
+            nowhere, or an archive of which no file is there. If the folder of the file is there, the file is gone.
         """
-        path = PT.absolute_path(path)
-        place = path
+        path = place = PT.absolute_path(path)
         try:
             # Unlike exists(), stat() tells a missing file from one that can not be read.
             while not _stat_if_there(place):
@@ -127,35 +138,15 @@ class StoredPaths:
                 if os.path.lexists(place) or os.path.dirname(place) == place:
                     return True
                 place = os.path.dirname(place)
-            if os.path.islink(place) and os.path.isdir(place) and not os.listdir(place):
-                return True
         except (OSError, ValueError):
             return True
-        course_folder = self._find_folder_of_course(path)
-        if place in (path, os.path.dirname(path)) and place != course_folder:
-            return False
-        oldest_id = self._find_oldest_id_on_disk(course_folder)
-        return oldest_id is None or oldest_id > file_id
+        return place not in (path, os.path.dirname(path)) and self._is_archive_away
 
-    def _find_folder_of_course(self, path: str) -> str:
-        "@return: The download folder, if the path is not in it"
-        download_path = PT.absolute_path(self._download_path)
-        if not path.startswith(os.path.join(download_path, '')):
-            return download_path
-        return os.path.join(download_path, os.path.relpath(path, download_path).split(os.sep)[0])
-
-    def _find_oldest_id_on_disk(self, folder: str) -> int | None:
-        if folder not in self._oldest_ids_on_disk:
-            entries = [
-                entry
-                for entry in self._database.get_current_entries()
-                if PT.absolute_path(entry.saved_to).startswith(os.path.join(folder, ''))
-            ]
-            entries.sort(key=lambda entry: entry.file_id)
-            self._oldest_ids_on_disk[folder] = next(
-                (entry.file_id for entry in entries if os.path.isfile(entry.saved_to)), None
-            )
-        return self._oldest_ids_on_disk[folder]
+    @functools.cached_property
+    def _is_archive_away(self) -> bool:
+        # An entry without a time was stored without a download.
+        paths = [entry.saved_to for entry in self._database.get_current_entries() if entry.time_stamp > 0]
+        return bool(paths) and not any(map(os.path.isfile, paths))
 
     def leave_out_waiting_moves(self, changes: list[Course]) -> list[Course]:
         """
@@ -166,15 +157,18 @@ class StoredPaths:
             waiting = {
                 id(file): file.old_file.saved_to
                 for file in course.files
-                if file.moved and file.has_renamed_activity and not self._has_file_of(file.old_file)
+                if file.is_move_to_new_name and not self._has_file_of(file.old_file)
             }
             course.files = [file for file in course.files if id(file) not in waiting]
             if waiting:
                 logging.info(
                     '%d files of renamed activities in %r are not at their path. They move as soon as they are back.'
-                    ' The first one is %r',
+                    ' %s The first one is %r',
                     len(waiting),
                     course.fullname,
+                    'No saved file is at its path. Is the drive with your files connected?'
+                    if self._is_archive_away
+                    else 'If you deleted them, nothing is to do.',
                     next(iter(waiting.values())),
                 )
         return [course for course in changes if course.files]

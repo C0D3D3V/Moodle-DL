@@ -47,7 +47,7 @@ class DownloadService:
             dl_options.cookies_text = keep_cookies_encrypted(dl_options.cookies_text, dl_options.moodle_url)
         thread_pool = ThreadPoolExecutor(max_workers=self.opts.max_parallel_yt_dlp)
         thread_slots = asyncio.Semaphore(self.opts.max_parallel_yt_dlp)
-        stored_paths = StoredPaths(self.database, dl_options.download_path)
+        stored_paths = StoredPaths(self.database)
         all_tasks = []
         for course in self.courses:
             for course_file in course.files:

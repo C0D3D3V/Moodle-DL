@@ -151,7 +151,7 @@ class File:
         # The row of a file that Moodle lists only once and that did not arrive yet
         self.pending_id = None
 
-        # The path of old_file contains a former name of the activity. A move with a new name never leads to a download.
+        # The path of old_file contains a former name of the activity.
         self.has_renamed_activity = False
         # For a deleted intro: Moodle lists it at another place.
         self.is_saved_again = False
@@ -216,6 +216,11 @@ class File:
             file_hash=row['hash'],
             old_file_id=row['old_file_id'],
         )
+
+    @property
+    def is_move_to_new_name(self) -> bool:
+        "Only the name of the activity is new, so nothing is downloaded, also if the old file is gone."
+        return bool(self.moved and self.has_renamed_activity)
 
     @property
     def section_path(self) -> tuple[str, ...]:

@@ -1002,12 +1002,15 @@ class StateRecorder:
     def get_planned_moves(self) -> list[PlannedMove]:
         "The moves that no run has finished"
         with self._transaction() as cursor:
-            cursor.execute('SELECT -move_id, old_path, new_path FROM moves_with_outdated_links WHERE move_id < 0;')
+            cursor.execute(
+                """SELECT file_id, old_path, new_path FROM moves_with_outdated_links
+                JOIN files ON file_id = -move_id AND saved_to = old_path WHERE move_id < 0;"""
+            )
             return [PlannedMove(*row) for row in cursor.fetchall()]
 
     def complete_planned_move(self, move: PlannedMove):
+        "The note stays until the entry gets the new name too, because the message about it needs the old path."
         with self._transaction() as cursor:
-            self._forget_planned_move(cursor, move.file_id)
             cursor.execute(
                 'UPDATE files SET saved_to = ? WHERE file_id = ? AND saved_to = ?;',
                 (move.new_path, move.file_id, move.old_path),
@@ -1021,6 +1024,15 @@ class StateRecorder:
     @staticmethod
     def _forget_planned_move(cursor: sqlite3.Cursor, file_id: int):
         cursor.execute('DELETE FROM moves_with_outdated_links WHERE move_id = ?;', (-file_id,))
+
+    def _take_old_path_of_planned_move(self, cursor: sqlite3.Cursor, file: File) -> str | None:
+        file_id = file.old_file.file_id
+        row = cursor.execute(
+            'SELECT old_path FROM moves_with_outdated_links WHERE move_id = ? AND new_path = ?;',
+            (-file_id, file.saved_to),
+        ).fetchone()
+        self._forget_planned_move(cursor, file_id)
+        return None if row is None else row[0]
 
     def get_moves_with_outdated_links(self) -> list[StoredMove]:
         "The moves that the links of at least one saved document do not know yet, oldest first."
@@ -1172,7 +1184,7 @@ class StateRecorder:
             data_new.update(file.getMap())
 
             if file.old_file is not None:
-                self._forget_planned_move(cursor, file.old_file.file_id)
+                old_path = self._take_old_path_of_planned_move(cursor, file) or file.old_file.saved_to
                 # insert a new file, but it is already notified because the same file already exists as moved
                 data_new.update(
                     {'old_file_id': file.old_file.file_id, 'modified': 0, 'moved': 0, 'deleted': 0, 'notified': 1}
@@ -1182,11 +1194,12 @@ class StateRecorder:
                 data_old = {'course_id': course_id, 'course_fullname': course_fullname}
                 data_old.update(file.old_file.getMap())
                 # Without a new path, nothing changed for the user.
-                data_old['notified'] = 1 if file.saved_to == file.old_file.saved_to else 0
+                data_old['notified'] = 1 if file.saved_to == old_path else 0
+                data_old['saved_to'] = old_path
 
                 cursor.execute(
                     """UPDATE files
-                SET notified = :notified, moved = 1
+                SET notified = :notified, moved = 1, saved_to = :saved_to
                 WHERE file_id = :file_id;
                 """,
                     data_old,
@@ -1228,6 +1241,7 @@ class StateRecorder:
                     {'old_file_id': file.old_file.file_id, 'modified': 0, 'moved': 0, 'deleted': 0, 'notified': 1}
                 )
                 cursor.execute(File.INSERT, data_new)
+                self._forget_planned_move(cursor, file.old_file.file_id)
 
                 data_old = {'course_id': course_id, 'course_fullname': course_fullname}
                 data_old.update(file.old_file.getMap())

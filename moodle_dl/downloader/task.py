@@ -1115,7 +1115,9 @@ class Task:
             logging.debug('[%d] Starting Task: %s', self.task_id, self)
             if self._previous.has_to_wait:
                 raise FileNotFoundError(
-                    f'{self.file.old_file.saved_to} can not be found now, so it did not move. Is its drive connected?'
+                    f'{self.file.old_file.saved_to} can not be found now, so the file waits. Is its drive connected?'
+                    ' If you have deleted your files, get them back with "Download again" under "Missing files" or'
+                    ' with --manage-database.'
                 )
 
             PT.make_dirs(self.destination)

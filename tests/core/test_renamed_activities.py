@@ -9,7 +9,7 @@ import pytest
 from moodle_dl.database import StateRecorder
 from moodle_dl.downloader.task import Task
 from moodle_dl.notifications.news import State, collect_news
-from tests.conftest import changed_files, load_configured, run_cli, sync
+from tests.conftest import changed_files, load_configured, sync
 from tests.core.test_ims_packages import PAGES, links_in, package, pages_behind_links, set_intro
 from tests.core.test_moved_files import (
     MODIFIED,
@@ -20,7 +20,7 @@ from tests.core.test_moved_files import (
     url_activity,
 )
 from tests.core.test_remembered_answers import set_lesson
-from tests.fake_forum import KILL, PDF, Forum
+from tests.fake_forum import PDF, Forum
 from tests.fake_moodle import section
 from tests.fake_quiz import add_quiz, answered_question, attempt
 
@@ -378,6 +378,19 @@ def test_empty_name_moves_nothing(configured, fake_moodle, course, workdir):
 
     assert_next_syncs_do_nothing(*configured, fake_moodle)
     assert files_on_disk(workdir) == before
+
+
+def test_first_name_of_a_quiz_does_not_split_its_files(configured, fake_moodle, course, workdir):
+    course.add(602, course.quiz, name='')
+    sync(*configured)
+    before = files_on_disk(workdir)
+
+    course.rename(602, 'Renamed')
+    _, failed = sync(*configured)
+
+    assert failed == []
+    assert files_on_disk(workdir) == before
+    assert_next_syncs_do_nothing(*configured, fake_moodle)
 
 
 def test_flat_course_moves_only_what_is_named_after_the_activity(workdir, fake_moodle, course):
@@ -749,27 +762,6 @@ def test_archive_with_an_intro_for_each_name_keeps_one(configured, fake_moodle, 
     assert 'Week 1/Questions/Forum intro.md' in on_disk
     assert sum(path.startswith('Week 1/Answers/2') for path in on_disk) == 9
     assert not any('_01' in path for path in on_disk)
-    assert_next_syncs_do_nothing(*configured, fake_moodle)
-    assert_entries_fit_the_disk(configured, workdir)
-
-
-@pytest.mark.parametrize('kind', ['assign', 'page', 'quiz'])
-def test_killed_run_is_completed(configured, fake_moodle, course, workdir, kind):
-    course.add(602, getattr(course, kind))
-    sync(*configured)
-    before = files_on_disk(workdir)
-    downloads = len(fake_moodle.downloads)
-    course.rename(602, 'Renamed')
-
-    # Each run ends between the move of a file and the change of the database.
-    for _ in range(2):
-        killed = run_cli('--path', str(workdir), prepare=f'{KILL}\nStateRecorder.move_file = kill')
-        assert killed.returncode != 0
-    _, failed = sync(*configured)
-
-    assert failed == []
-    assert set(files_on_disk(workdir)) == {path.replace('Essay', 'Renamed') for path in before}
-    assert len(fake_moodle.downloads) == downloads
     assert_next_syncs_do_nothing(*configured, fake_moodle)
     assert_entries_fit_the_disk(configured, workdir)
 

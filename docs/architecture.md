@@ -139,7 +139,7 @@ and after that `gui/start_error.py` shows it.
 
 1. `main.py` parses options into `MoodleDlOpts`, loads `config.json` (`Session.load_config()`), takes the
    lock of the run in the misc files folder and calls `sync()` in `core/sync.py`, which does the steps 2 to 4.
-2. `plan_sync()` follows a move of the Moodle, opens the database, connects and calls `MoodleService.fetch_state()`:
+2. `plan_sync()` follows a move of the Moodle, opens the database, connects and calls `find_changes()`, which calls `MoodleService.fetch_state()` and leaves out moves whose file is missing:
    - `core_webservice_get_site_info` -> user id and Moodle version (or taken from the config);
    - optionally `tool_mobile_get_autologin_key` -> session cookie;
    - `core_enrol_get_users_courses` (+ `core_course_get_courses_by_field` for public courses), course
@@ -392,10 +392,12 @@ goes on in the normal browser.
   time. If several entries name one path, the file belongs to the one that took the path last, because a download and a move only
   take a free path. If entries can share a file, or one was stored without a download, nothing tells whose file is there, so it is neither moved nor renamed.
 - **Moves on disk** (`stored_paths.py`): before a file moves, its old and new path are noted in `moves_with_outdated_links`, under the negative id of the entry. The transaction
-  that stores the new path deletes the note. The next scan completes what a killed run left (`complete_interrupted_moves()`), so nothing is guessed from names.
-  A file that moved to another section and is gone is downloaded again, but only if `is_out_of_reach()` finds no doubt: an error, a dead link, an empty folder,
-  or a folder of the course that has only newer files can mean that a drive is not connected. Then the move fails, and the entry keeps its path. The same holds for the new version of a renamed page,
-  because Moodle counts the new name as a change.
+  that stores the new path and the new name deletes the note. `find_changes()` in `core/sync.py` completes what a killed run left before the scan (`complete_interrupted_moves()`), so nothing is
+  guessed from names. If the file is at neither path, the note stays.
+  A file that is gone is downloaded again after a move to another section, and a new version always arrives. Only if something tells that the archive can not be reached (`is_out_of_reach()`),
+  the file fails and its entry keeps its path: an error on the way to it, a link that leads nowhere, or not one file of the whole archive at its path. This is asked once, before the
+  download starts. The docstring of `claim_previous_place()` has a table of all cases. A file that arrives in the empty place of a missing drive ends the doubt, so the next run downloads
+  the others there too. If only one course is on a drive that is missing, its files are downloaded again at once.
 - **A new name of an activity** (`names_of_activities.py`) is no new path: the comparison finds the entry without the name. Then `is_path_outdated()` asks whether the path
   contains it, as the folder of the activity or as the name of its text or page. If so, the file moves or its new version arrives in the new folder, together with the `_old` copy.
   Names are compared after `FileNaming`, so a space more moves nothing.

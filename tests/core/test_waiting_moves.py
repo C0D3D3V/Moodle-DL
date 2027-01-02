@@ -12,21 +12,28 @@ from pathlib import Path
 
 import pytest
 
+from moodle_dl.core.archive import forget_files, load_missing_files
+from moodle_dl.core.session import Session
 from moodle_dl.database import StateRecorder
+from moodle_dl.notifications.news import State, collect_news
 from tests.conftest import changed_files, load_configured, run_cli, sync
 from tests.core.test_moved_files import (
+    MODIFIED,
     assert_next_syncs_do_nothing,
     fetch_changes,
     files_on_disk,
     pending_notifications,
+    resource,
 )
 from tests.core.test_renamed_activities import (
     OPTIONS,
     Course,
     assert_entries_fit_the_disk,
     assert_rename_moves_all,
+    moodle_file,
 )
-from tests.fake_forum import KILL
+from tests.fake_forum import KILL, Forum
+from tests.fake_moodle import section
 
 needs_rights = pytest.mark.skipif(
     os.name == 'nt' or getattr(os, 'geteuid', lambda: 0)() == 0, reason='Only the rights of other systems, not for root'
@@ -84,25 +91,39 @@ def leave_link_to_empty_folder(folder):
     folder.symlink_to(target, target_is_directory=True)
 
 
-OUT_OF_REACH = [
+# Only the missing files tell it, so the first file that arrives there ends the doubt.
+EMPTY_PLACES = [
     pytest.param(lambda root: without_folder(root, leave_nothing), id='no folder of the course'),
     pytest.param(lambda root: without_folder(root, Path.mkdir), id='empty mount point'),
-    pytest.param(lambda root: without_folder(root, leave_dead_link), id='dead link', marks=needs_links),
-    pytest.param(
-        lambda root: without_folder(root / 'Week 1', leave_dead_link), id='dead link inside', marks=needs_links
-    ),
     pytest.param(
         lambda root: without_folder(root / 'Week 1', leave_link_to_empty_folder),
         id='link to an empty mount point',
         marks=needs_links,
     ),
+]
+UNREADABLE_PLACES = [
+    pytest.param(lambda root: without_folder(root, leave_dead_link), id='dead link', marks=needs_links),
+    pytest.param(
+        lambda root: without_folder(root / 'Week 1', leave_dead_link), id='dead link inside', marks=needs_links
+    ),
     pytest.param(lambda root: without_rights(root / 'Week 1' / 'Essay'), id='no rights', marks=needs_rights),
     pytest.param(lambda root: without_rights(root), id='no rights for the course', marks=needs_rights),
 ]
+OUT_OF_REACH = EMPTY_PLACES + UNREADABLE_PLACES
 
 
-@pytest.mark.parametrize('out_of_reach', OUT_OF_REACH)
-@pytest.mark.parametrize(('name', 'week'), [('Renamed', 'Week 1'), ('Essay', 'Week 2'), ('Renamed', 'Week 2')])
+@pytest.mark.parametrize(
+    ('name', 'week', 'out_of_reach'),
+    [
+        pytest.param(name, week, *place.values, id=f'{name}-{week}-{place.id}', marks=place.marks)
+        for name, week, places in (
+            ('Renamed', 'Week 1', OUT_OF_REACH),
+            ('Renamed', 'Week 2', OUT_OF_REACH),
+            ('Essay', 'Week 2', UNREADABLE_PLACES),
+        )
+        for place in places
+    ],
+)
 def test_files_that_can_not_be_reached_move_when_they_are_back(
     configured, fake_moodle, course, workdir, caplog, out_of_reach, name, week
 ):
@@ -129,6 +150,170 @@ def test_files_that_can_not_be_reached_move_when_they_are_back(
     }
     assert len(fake_moodle.downloads) == downloads
     assert_next_syncs_do_nothing(*configured, fake_moodle)
+
+
+@pytest.mark.parametrize('out_of_reach', EMPTY_PLACES)
+def test_files_of_another_section_wait_only_until_something_arrives_in_the_empty_place(
+    configured, fake_moodle, course, workdir, out_of_reach
+):
+    course.add(502, course.folder)
+    sync(*configured)
+    before = files_on_disk(workdir)
+
+    def files_in_week_2():
+        return {path for path in files_on_disk(workdir) if path.startswith('Week 2/')}
+
+    with out_of_reach(workdir / 'Linear Algebra'):
+        course.rename(502, 'Essay', 'Week 2')
+        _, failed = sync(*configured)
+        assert sorted(task.file.content_filename for task in failed) == ['a.pdf', 'b.pdf']
+        assert all('Is its drive connected?' in str(task.status.error) for task in failed)
+        # The intro is a new text in the other section.
+        assert files_in_week_2() == {'Week 2/Essay/Folder intro.md'}
+
+        _, failed = sync(*configured)
+        assert failed == []
+        in_the_empty_place = {path.replace('Week 1', 'Week 2') for path in before}
+        assert files_in_week_2() == in_the_empty_place
+
+    on_disk = files_on_disk(workdir)
+    assert before.items() <= on_disk.items()
+    assert_next_syncs_do_nothing(*configured, fake_moodle)
+    session = Session(configured[1], configured[0])
+    missing = changed_files(load_missing_files(session))
+    assert {Path(file.saved_to) for file in missing} == {
+        workdir / 'Linear Algebra' / path for path in in_the_empty_place - set(on_disk)
+    }
+
+    forget_files(session, missing)
+    sync(*configured)
+
+    assert set(files_on_disk(workdir)) == set(before) | in_the_empty_place
+    assert_entries_fit_the_disk(configured, workdir)
+    assert_next_syncs_do_nothing(*configured, fake_moodle)
+
+
+@pytest.fixture
+def renamed_notes(configured, course, workdir):
+    "The folder of Essay is deleted, and the files of another activity have moved since it was saved."
+    course.add(503, course.page, 'Notes')
+    sync(*configured)
+
+    def add_essay(module_id, build):
+        course.add(module_id, build)
+        sync(*configured)
+        shutil.rmtree(workdir / 'Linear Algebra' / 'Week 1' / 'Essay')
+        course.page_time += 5
+        course.rename(503, 'Notes 2')
+        sync(*configured)
+
+    return add_essay
+
+
+def test_deleted_folder_is_downloaded_once_in_another_section(configured, fake_moodle, course, workdir, renamed_notes):
+    renamed_notes(502, course.folder)
+
+    course.rename(502, 'Essay', 'Week 2')
+    _, failed = sync(*configured)
+
+    assert failed == []
+    assert {'Week 2/Essay/a.pdf', 'Week 2/Essay/week1/b.pdf'} <= set(files_on_disk(workdir))
+    assert_next_syncs_do_nothing(*configured, fake_moodle)
+
+
+def test_new_attachment_of_a_deleted_and_renamed_assignment_arrives(
+    configured, fake_moodle, course, workdir, renamed_notes
+):
+    renamed_notes(501, course.assign)
+
+    course.rename(501, 'Renamed')
+    course.assignments[501]['introattachments'] = [
+        moodle_file(fake_moodle, '501/mod_assign/introattachment/sheet.pdf', b'new version', timemodified=MODIFIED + 50)
+    ]
+    _, failed = sync(*configured)
+
+    assert failed == []
+    assert files_on_disk(workdir)['Week 1/Renamed/sheet.pdf'] == b'new version'
+    assert_next_syncs_do_nothing(*configured, fake_moodle)
+
+
+def test_new_edition_of_a_deleted_and_renamed_book_arrives(configured, fake_moodle, course, workdir, renamed_notes):
+    renamed_notes(504, course.book)
+
+    course.revision += 1
+    course.rename(504, 'Renamed')
+    _, failed = sync(*configured)
+
+    assert failed == []
+    assert b'edition 2' in files_on_disk(workdir)['Week 1/Renamed/7/index.html']
+    assert_next_syncs_do_nothing(*configured, fake_moodle)
+
+
+def test_deleted_course_is_downloaded_once_in_another_section(configured, fake_moodle, course, workdir):
+    def add_other_course():
+        slides = resource(fake_moodle, 901)
+        fake_moodle.add_course(202, 'Analysis', [section(21, 'Week 1', [slides])])
+
+    course.add(502, course.folder)
+    add_other_course()
+    sync(*configured)
+    shutil.rmtree(workdir / 'Linear Algebra')
+
+    course.rename(502, 'Essay', 'Week 2')
+    add_other_course()
+    _, failed = sync(*configured)
+
+    assert failed == []
+    assert sum(path.startswith('Week 2/Essay/') for path in files_on_disk(workdir)) == 3
+    assert_next_syncs_do_nothing(*configured, fake_moodle)
+
+
+def test_archive_that_the_student_deleted_comes_back_with_download_again(configured, fake_moodle, course, workdir):
+    course.add(501, course.assign)
+    sync(*configured)
+    shutil.rmtree(workdir / 'Linear Algebra')
+    course.rename(501, 'Renamed')
+    course.assignments[501]['introattachments'] = [
+        moodle_file(fake_moodle, '501/mod_assign/introattachment/sheet.pdf', b'new version', timemodified=MODIFIED + 50)
+    ]
+    for _ in range(2):
+        _, [failed] = sync(*configured)
+        assert '"Missing files"' in str(failed.status.error)
+
+    session = Session(configured[1], configured[0])
+    forget_files(session, changed_files(load_missing_files(session)))
+    _, failed = sync(*configured)
+
+    assert failed == []
+    assert sum(path.startswith('Week 1/Renamed/') for path in files_on_disk(workdir)) == 6
+    assert_next_syncs_do_nothing(*configured, fake_moodle)
+
+
+def test_archive_without_any_download_is_not_taken_for_a_missing_drive(configured, fake_moodle, course, workdir):
+    course.add(502, course.folder)
+    assert run_cli('--path', str(workdir), '--without-downloading-files').returncode == 0
+    assert files_on_disk(workdir) == {}
+
+    course.rename(502, 'Essay', 'Week 2')
+    _, failed = sync(*configured)
+
+    assert failed == []
+    assert 'Week 2/Essay/a.pdf' in files_on_disk(workdir)
+
+
+@pytest.mark.parametrize(('is_drive_away', 'text'), [(True, 'Is the drive'), (False, 'If you')])
+def test_log_tells_a_missing_drive_from_a_deleted_file(configured, course, workdir, caplog, is_drive_away, text):
+    course.add(501, course.assign)
+    sync(*configured)
+    gone = workdir / 'Linear Algebra' / ('' if is_drive_away else 'Week 1/Essay/sheet.pdf')
+    gone.rename(workdir / 'away')
+    caplog.set_level(logging.INFO)
+
+    course.rename(501, 'Renamed')
+    sync(*configured)
+
+    [message] = [record.getMessage() for record in caplog.records if 'as soon as they are back' in record.getMessage()]
+    assert text in message
 
 
 @pytest.mark.parametrize('out_of_reach', OUT_OF_REACH)
@@ -259,6 +444,65 @@ def test_killed_move_is_known_to_the_next_run(configured, fake_moodle, course, w
     assert len(fake_moodle.downloads) == downloads
     assert_next_syncs_do_nothing(*configured, fake_moodle)
     assert_entries_fit_the_disk(configured, workdir)
+
+
+def test_killed_move_is_completed_without_the_old_folder(configured, fake_moodle, course, workdir):
+    course.add(501, course.assign)
+    sync(*configured)
+    pending_notifications(*configured)
+    course.rename(501, 'Renamed')
+    kill_in_last_move = f"""{KILL}
+move_file, numbers = StateRecorder.move_file, iter(range(1, 7))
+StateRecorder.move_file = lambda *args: kill() if next(numbers) == 6 else move_file(*args)"""
+    assert run_cli('--path', str(workdir), prepare=kill_in_last_move).returncode != 0
+    essay = workdir / 'Linear Algebra' / 'Week 1' / 'Essay'
+    assert not any(path.is_file() for path in essay.rglob('*'))
+    shutil.rmtree(essay)
+
+    _, failed = sync(*configured)
+
+    assert failed == []
+    assert_entries_fit_the_disk(configured, workdir)
+    assert len(paths_of_entries(configured)) == 6
+    [news] = collect_news(StateRecorder(*configured).changes_to_notify(), configured[0])
+    assert [(change.state, change.old_place) for change in news.changes] == [(State.MOVED, 'Essay')] * 6
+    assert_next_syncs_do_nothing(*configured, fake_moodle)
+    course.rename(501, 'Third')
+    sync(*configured)
+    assert all(path.startswith('Week 1/Third/') for path in files_on_disk(workdir))
+    assert StateRecorder(*configured).get_planned_moves() == []
+
+
+def test_killed_move_of_a_single_text_gives_its_message(configured, course, workdir):
+    course.add(508, course.choice)
+    sync(*configured)
+    pending_notifications(*configured)
+    course.rename(508, 'Renamed')
+    kill_in_move(workdir)
+
+    sync(*configured)
+
+    [news] = collect_news(StateRecorder(*configured).changes_to_notify(), configured[0])
+    assert [(change.state, change.old_name) for change in news.changes] == [(State.RENAMED, 'Essay')]
+
+
+def test_noted_move_of_a_forum_file_waits_quietly(configured, fake_moodle, workdir):
+    Forum(fake_moodle, 2)
+    sync(*configured)
+    database = StateRecorder(*configured)
+    [attachment] = [file for file in changed_files(database.get_stored_files()) if file.content_filename == '1.pdf']
+    noted = replace_id(attachment)
+    noted.moved, noted.old_file = True, attachment
+    database.store_pending_files([(101, noted)])
+    Path(attachment.saved_to).unlink()
+    forum_name = {'name': 'Answers'}
+    fake_moodle.ws['mod_forum_get_forums_by_courses'][0].update(forum_name)
+    fake_moodle.course_contents[101][0]['modules'][0].update(forum_name)
+
+    _, failed = sync(*configured)
+
+    assert failed == []
+    assert sum(path.startswith('Week 1/Answers/') for path in files_on_disk(workdir)) == 2 * 3 - 1
 
 
 def test_killed_move_to_a_numbered_name_is_known_to_the_next_run(configured, fake_moodle, course, workdir):

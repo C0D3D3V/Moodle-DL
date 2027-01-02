@@ -12,7 +12,7 @@ import pytest
 from moodle_dl.database import StateRecorder
 from moodle_dl.file_naming import FileNaming
 from tests.conftest import changed_files, load_configured, sync
-from tests.core.test_moved_files import MODIFIED, assert_next_syncs_do_nothing
+from tests.core.test_moved_files import MODIFIED, assert_next_syncs_do_nothing, resource
 from tests.fake_moodle import section
 from tests.fake_quiz import REVIEW, add_quiz, answered_question, attempt
 
@@ -21,6 +21,9 @@ WEEKS = ('Week 1', 'Week 2')
 ACTIVITIES = {'assign': (501, 502, 503), 'page': (504, 505, 506), 'folder': (507, 508), 'imscp': (509,), 'quiz': (602,)}
 OPTIONS = {'download_descriptions': True, 'download_submissions': True, 'download_quizzes': True}
 STEPS = 7
+STEPS_OF_A_RUN = (
+    'rename', 'rename', 'swap', 'move', 'change', 'edit', 'shorten', 'delete', 'delete folder', 'add'
+)  # fmt: skip
 MARK = re.compile(rb'MARK-\d+')
 REFUSAL = {'exception': 'moodle_exception', 'errorcode': 'nopermission', 'message': 'x'}
 
@@ -36,6 +39,8 @@ class History:
         self.random = random.Random(seed)
         self.site = site
         self.root = workdir / 'Linear Algebra'
+        # Nothing happens in it, so one file of the archive is always there if the drive is.
+        self.other_root = workdir / 'Analysis'
         self.configured = configured
         self.numbers = itertools.count(1)
         self.activities = {
@@ -53,8 +58,11 @@ class History:
         }
         self.own_files = {}
         self.deleted = set()
-        # Of files that changed or went to another section. After a stop, they can arrive once more.
-        self.downloaded_marks = set()
+        # Their old copy stays in the old section.
+        self.marks_of_moved_texts = set()
+        # Of files that changed or went to another section. They can arrive once more, but only after a stop.
+        self.marks_of_downloads = set()
+        self.marks_with_copies = set()
         self.publish()
 
     def new_mark(self):
@@ -108,6 +116,7 @@ class History:
             'Linear Algebra',
             [section(11 + place, week, modules) for place, (week, modules) in enumerate(sections.items())],
         )
+        self.site.add_course(202, 'Analysis', [section(21, WEEKS[0], [resource(self.site, 901)])])
 
     def find_marks(self):
         found = {}
@@ -126,8 +135,10 @@ class History:
     def change_something(self):
         one, other = self.random.sample(list(self.activities.values()), 2)
         files = sorted(path for path in self.root.rglob('*') if path.is_file() and path not in self.own_files)
+        if not files:
+            return
         file = self.random.choice(files)
-        match self.random.choice(('rename', 'rename', 'swap', 'move', 'change', 'edit', 'shorten', 'delete', 'add')):
+        match self.random.choice(STEPS_OF_A_RUN):
             case 'rename':
                 self.rename(one, self.random.choice(NAMES))
             case 'swap':
@@ -136,11 +147,12 @@ class History:
                 self.rename(other, name)
             case 'move':
                 one['week'] = self.random.choice(WEEKS)
-                self.downloaded_marks.update((one['file'], one['text']))
+                self.marks_of_moved_texts.add(one['text'])
+                self.marks_of_downloads.add(one['file'])
             case 'change':
                 one.update({'text': self.new_mark(), 'file': self.new_mark()})
                 one.update({'time': one['time'] + 1, 'file_time': one['file_time'] + 1})
-                self.downloaded_marks.update((one['file'], one['text']))
+                self.marks_of_downloads.update((one['file'], one['text']))
             case 'edit':
                 file.write_bytes(file.read_bytes() + b' and my notes')
             case 'shorten':
@@ -148,6 +160,8 @@ class History:
             case 'delete':
                 self.deleted.update(mark.decode() for mark in MARK.findall(file.read_bytes()))
                 file.unlink()
+            case 'delete folder':
+                self.delete_folder(self.random.choice([file.parent, file.parents[1], self.root]))
             case 'add':
                 folder = self.root / self.random.choice(WEEKS) / FileNaming(False).to_valid_name(one['name'], False)
                 path = folder / self.random.choice(('sheet.pdf', 'Assignment intro.md', 'mine.txt'))
@@ -157,11 +171,20 @@ class History:
                     path.write_bytes(self.new_mark().encode())
                     self.own_files[path] = path.read_bytes()
 
+    def delete_folder(self, folder):
+        if not any(path.is_relative_to(folder) for path in self.own_files):
+            for path in folder.rglob('*'):
+                if path.is_file():
+                    self.deleted.update(mark.decode() for mark in MARK.findall(path.read_bytes()))
+            shutil.rmtree(folder)
+            self.root.mkdir(exist_ok=True)
+
     def find_paths_of_entries(self):
         return {Path(entry.saved_to) for entry in changed_files(StateRecorder(*self.configured).get_stored_files())}
 
     def stop_at_a_file(self, monkeypatch):
         "The process ends after the file has its new place and before the database knows it."
+        self.marks_with_copies |= self.marks_of_downloads
         entries = changed_files(StateRecorder(*self.configured).get_stored_files())
         entry = self.random.choice(sorted(entries, key=lambda entry: (entry.module_id, entry.content_filename)))
         save_file = StateRecorder.save_file
@@ -181,15 +204,18 @@ class History:
     def rename_without_the_drive(self):
         self.rename(self.random.choice(list(self.activities.values())), self.random.choice(NAMES))
         self.publish()
-        away = self.root.with_name('away')
-        self.root.rename(away)
-        if self.random.random() < 0.5:
-            self.root.mkdir()
+        folders = {folder: folder.with_name(f'{folder.name} away') for folder in (self.root, self.other_root)}
+        has_mount_point = self.random.random() < 0.5
+        for folder, away in folders.items():
+            folder.rename(away)
+            if has_mount_point:
+                folder.mkdir()
         _, failed = sync(*self.configured)
         # A new version of a page, or a file that would be downloaded again if it were surely gone
         assert all('can not be found now' in str(task.status.error) for task in failed)
-        shutil.rmtree(self.root, ignore_errors=True)
-        away.rename(self.root)
+        for folder, away in folders.items():
+            shutil.rmtree(folder, ignore_errors=True)
+            away.rename(folder)
 
     def check_files(self, marks_before):
         found = self.find_marks()
@@ -201,11 +227,14 @@ class History:
             activity['text'] for activity in self.activities.values() if activity['modname'] != 'page'
         }
         for mark in marks_of_files:
-            assert len(found.get(mark, [])) <= 1 or mark in self.downloaded_marks, 'in two places'
+            assert len(found.get(mark, [])) <= 1 or mark in self.marks_with_copies | self.marks_of_moved_texts, (
+                'in two places'
+            )
             assert mark in found or mark in self.deleted, 'missing'
 
     def check_places(self):
         entries = StateRecorder(*self.configured).get_current_entries()
+        entries = [entry for entry in entries if Path(entry.saved_to).is_relative_to(self.root)]
         # The path of a deleted file is free, so a later entry can have the file there.
         entry_at = {entry.saved_to: entry for entry in sorted(entries, key=lambda entry: entry.file_id)}
         found = self.find_marks()

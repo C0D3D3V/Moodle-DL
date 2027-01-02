@@ -29,7 +29,7 @@ def note_files_listed_only_once(files: Iterable[tuple[int, File]], database: Sta
         # Moodle lists the intro of a forum in each run.
         and not (file.is_optional_description or file.replaces_error_answer)
         # Its entry stays as it is until the file has moved.
-        and not (file.moved and file.has_renamed_activity)
+        and not file.is_move_to_new_name
     ]
     if noted_files:
         database.store_pending_files(noted_files)

@@ -48,7 +48,7 @@ class FakeDownloadService:
 
     def _save_files(self, course: Course) -> None:
         for file in course.files:
-            if file.moved and file.has_renamed_activity:
+            if file.is_move_to_new_name:
                 # With its old name in the database, the next sync that moves files finds it.
                 continue
 

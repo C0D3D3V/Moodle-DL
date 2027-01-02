@@ -35,8 +35,12 @@ files to the folder with the new name, and nothing is downloaded again. Files th
 You get one message for each file, for example "moved, was in Essay".
 
 - Files that you have changed move with your changes. If a file of yours already has the name in the new folder, it stays, and the one of Moodle-DL gets a number, like `sheet_01.pdf`.
-- Files that you have deleted do not come back. If you put one back at its old place, the next run moves it.
+- Files that you have deleted do not come back, unless they changed on Moodle. A page counts as changed when it gets a new name. If you put a file back at its old place, the next run moves it.
 - If the drive with your files is not connected, nothing is lost. The files move in the first run that finds them again.
+- If none of your files can be found, a file that moved to another section or changed together with the name fails with the question whether the drive is connected. Connect it and start again. If the drive is
+  missing for several runs, or if only one course is on it, files can arrive a second time in the empty place. Your old files stay on the drive. Files that are not in their folder when the drive is back are
+  listed under [Missing files](gui.md#missing-files), and **Download again** brings them back.
+- If you deleted all your files on purpose, open [Missing files](gui.md#missing-files), tick what you want back and press **Download again**.
 - This also moves what you have switched off in the settings by now. Only the files of sections that you left out stay where they are.
 - If you gave the folder the new name yourself, Moodle-DL does not know your files there. Give it the old name back, and the next run moves them.
 - Your own files, older `_old` copies and the old folder stay where they are. You can move or delete them yourself.

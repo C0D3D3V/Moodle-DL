@@ -52,7 +52,7 @@ def is_path_outdated(course: Course, file: File, entry: File) -> bool:
     @param entry: Of the same file in the archive
     @return: Whether the path of the entry contains a former name of the activity
     """
-    if file.module_name == entry.module_name:
+    if file.module_name == entry.module_name or not (_has_name(course, file) and _has_name(course, entry)):
         return False
     role = find_role(entry)
     if role is not None and role == find_role(file):
@@ -63,6 +63,11 @@ def is_path_outdated(course: Course, file: File, entry: File) -> bool:
         and has_own_folder(file)
         and is_other_name(course.naming, file.module_name, entry.module_name, is_file=False)
     )
+
+
+def _has_name(course: Course, file: File) -> bool:
+    "Without a name, an activity has no folder. So a first name moves nothing, and its files stay together."
+    return isinstance(file.module_name, str) and course.naming.to_valid_name(file.module_name, is_file=False) != ''
 
 
 def has_other_name(course: Course, file: File, entry: File) -> bool:

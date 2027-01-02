@@ -9,7 +9,6 @@ from moodle_dl.types import File
 
 MODIFIED = 1_700_000_000
 SLIDES = b'slides'
-DOWNLOADS = '/downloads'
 
 
 class FakeDatabase:
@@ -67,7 +66,7 @@ def test_untouched_file_at_the_old_path_wins_over_one_at_the_new_path(old_path, 
     write(new_path)
     old_file = entry(1, old_path)
 
-    place = StoredPaths(FakeDatabase(old_file), DOWNLOADS).claim_previous_place(moved(old_file), str(new_path))
+    place = StoredPaths(FakeDatabase(old_file)).claim_previous_place(moved(old_file), str(new_path))
 
     assert place == PreviousPlace(str(old_path), str(old_path))
 
@@ -80,7 +79,7 @@ def test_file_that_can_be_incomplete_is_not_used_if_the_moved_one_can_be_at_the_
     write(new_path, b'slides with notes', MODIFIED + 200)
     old_file = entry(1, old_path)
 
-    place = StoredPaths(FakeDatabase(old_file), DOWNLOADS).claim_previous_place(moved(old_file), str(new_path))
+    place = StoredPaths(FakeDatabase(old_file)).claim_previous_place(moved(old_file), str(new_path))
 
     assert place.current_path == (str(old_path) if is_used else '')
 
@@ -94,7 +93,7 @@ def test_shortened_file_is_used_if_no_other_file_can_be_the_moved_one(old_path, 
         write(new_path, b'another file', MODIFIED + 200)
         entries.append(entry(2, new_path, 'https://e/b'))
 
-    place = StoredPaths(FakeDatabase(*entries), DOWNLOADS).claim_previous_place(moved(old_file), str(new_path))
+    place = StoredPaths(FakeDatabase(*entries)).claim_previous_place(moved(old_file), str(new_path))
 
     assert place.current_path == str(old_path)
 
@@ -106,7 +105,7 @@ def test_size_of_a_wrong_type_raises_nothing(old_path, new_path):
     file = moved(old_file)
     file.content_filesize = 'many'
 
-    place = StoredPaths(FakeDatabase(old_file), DOWNLOADS).claim_previous_place(file, str(new_path))
+    place = StoredPaths(FakeDatabase(old_file)).claim_previous_place(file, str(new_path))
 
     assert place.current_path == str(old_path)
 
@@ -115,7 +114,7 @@ def test_file_that_two_entries_of_one_address_share_stays(old_path):
     write(old_path)
     first, second = entry(1, old_path, modname='url'), entry(2, old_path, modname='url')
 
-    place = StoredPaths(FakeDatabase(first, second), DOWNLOADS).claim_previous_place(moved(first), None)
+    place = StoredPaths(FakeDatabase(first, second)).claim_previous_place(moved(first), None)
 
     assert place == PreviousPlace(current_path=str(old_path), is_shared=True)
 
@@ -124,7 +123,7 @@ def test_file_that_entries_of_different_addresses_share_is_not_used(old_path):
     write(old_path)
     first, second = entry(1, old_path), entry(2, old_path, 'https://e/b')
 
-    place = StoredPaths(FakeDatabase(first, second), DOWNLOADS).claim_previous_place(moved(first), None)
+    place = StoredPaths(FakeDatabase(first, second)).claim_previous_place(moved(first), None)
 
     assert place == PreviousPlace(is_shared=True)
 
@@ -135,7 +134,7 @@ def test_only_a_deleted_entry_that_is_older_leaves_the_file(old_path, deleted_id
     old_file = entry(2, old_path)
     database = FakeDatabase(old_file, entry(deleted_id, old_path, 'https://e/b', deleted=1))
 
-    place = StoredPaths(database, DOWNLOADS).claim_previous_place(moved(old_file), None)
+    place = StoredPaths(database).claim_previous_place(moved(old_file), None)
 
     assert place.is_shared == is_shared
 
@@ -143,7 +142,7 @@ def test_only_a_deleted_entry_that_is_older_leaves_the_file(old_path, deleted_id
 def test_two_files_of_one_run_do_not_get_the_same_file(tmp_path, new_path):
     write(new_path)
     first, second = entry(1, tmp_path / 'Week 1' / 'slides.pdf'), entry(2, tmp_path / 'Week 3' / 'slides.pdf')
-    stored_paths = StoredPaths(FakeDatabase(first, second), str(tmp_path.parent))
+    stored_paths = StoredPaths(FakeDatabase(first, second))
 
     places = [stored_paths.claim_previous_place(moved(file), str(new_path)).current_path for file in (first, second)]
 
@@ -154,11 +153,11 @@ def test_file_on_a_drive_that_is_not_there_is_out_of_reach(tmp_path, monkeypatch
     def is_missing(path, **_):
         raise FileNotFoundError(path)
 
-    stored_paths = StoredPaths(FakeDatabase(), str(tmp_path))
+    stored_paths = StoredPaths(FakeDatabase())
     monkeypatch.setattr(os, 'stat', is_missing)
     monkeypatch.setattr(os.path, 'lexists', lambda _path: False)
 
-    assert stored_paths.is_out_of_reach(str(tmp_path / 'Course' / 'slides.pdf'), 1)
+    assert stored_paths.is_out_of_reach(str(tmp_path / 'Course' / 'slides.pdf'))
 
 
 def test_other_spelling_of_a_folder_is_the_same_path(tmp_path, old_path):
@@ -169,7 +168,7 @@ def test_other_spelling_of_a_folder_is_the_same_path(tmp_path, old_path):
         other_spelling.symlink_to(old_path.parent, target_is_directory=True)
     first, second = entry(1, old_path), entry(2, other_spelling / 'slides.pdf', 'https://e/b')
 
-    place = StoredPaths(FakeDatabase(first, second), DOWNLOADS).claim_previous_place(moved(first), None)
+    place = StoredPaths(FakeDatabase(first, second)).claim_previous_place(moved(first), None)
 
     assert place.is_shared
 

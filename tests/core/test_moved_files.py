@@ -9,6 +9,7 @@ from pathlib import Path
 
 import pytest
 
+from moodle_dl.core.sync import find_changes
 from moodle_dl.database import StateRecorder, StoredMove
 from moodle_dl.downloader import local_links
 from moodle_dl.downloader.download_service import DownloadService
@@ -87,7 +88,7 @@ def pending_notifications(config, opts):
 
 
 def fetch_changes(config, opts):
-    return asyncio.run(MoodleService(config, opts).fetch_state(StateRecorder(config, opts)))
+    return asyncio.run(find_changes(MoodleService(config, opts), StateRecorder(config, opts)))
 
 
 def assert_next_syncs_do_nothing(config, opts, site):
