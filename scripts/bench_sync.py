@@ -20,6 +20,7 @@ import json
 import logging
 import multiprocessing
 import pstats
+import socket
 import subprocess
 import sys
 import tempfile
@@ -270,7 +271,7 @@ class RequestCounter:
     line: Line | None = None
     site: FakeMoodle = None
     requests: Counter = field(default_factory=Counter)
-    connections: set[tuple[str, int]] = field(default_factory=set)
+    connections: set[socket.socket] = field(default_factory=set)
     lock: threading.Lock = field(default_factory=threading.Lock)
 
     def take_stats(self) -> dict:
@@ -290,7 +291,8 @@ class RequestCounter:
         request = Request(environ)
         if request.path == STATS_PATH:
             return Response(json.dumps(self.take_stats()), content_type='application/json')(environ, start_response)
-        connection = (environ.get('REMOTE_ADDR', ''), environ.get('REMOTE_PORT', 0))
+        # Not the port of the client: a new connection can get the one of a closed connection.
+        connection = environ['werkzeug.socket']
         with self.lock:
             is_new_connection = connection not in self.connections
             self.connections.add(connection)
