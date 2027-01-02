@@ -235,7 +235,12 @@ def test_a_logout_and_a_login_replace_a_damaged_file_without_old_permissions(
 ):
     "The window advises to log out and in again. Nobody can read which permissions are withdrawn in the damaged file."
     attempts = {'original_name': 'One', 'download_open_quiz_attempts': True}
-    edit(path, **PERMISSIONS, options_of_courses={'1': attempts, '2': {'download_open_quiz_attempts': False}})
+    edit(
+        path,
+        download_quizzes=True,
+        **PERMISSIONS,
+        options_of_courses={'1': attempts, '2': {'download_open_quiz_attempts': False}},
+    )
     program = open_program()
     if moment == 'before':
         damage_and_scan(program, path)
@@ -257,8 +262,9 @@ def test_a_logout_and_a_login_replace_a_damaged_file_without_old_permissions(
     assert saved['options_of_courses'] == {'1': {'original_name': 'One'}, '2': {'download_open_quiz_attempts': False}}
     assert saved['telegram'] == SAVED['telegram']
     assert 'skip_cert_verify' in caplog.text
-    assert 'download_open_quiz_attempts of the course 1' in caplog.text
-    assert 'of the course 2' not in caplog.text
+    # It was on for all courses, so the log names no single one.
+    assert 'download_open_quiz_attempts;' in caplog.text
+    assert 'of the course' not in caplog.text
 
 
 @pytest.mark.parametrize('change', LOGIN_CHANGES.values(), ids=LOGIN_CHANGES)
