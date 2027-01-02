@@ -620,9 +620,10 @@ class PathTools:
         return cls.get_unused_file_path(cls.make_path(destination, f'{filename}_old.{file_extension}'))
 
     @classmethod
-    def get_unused_file_path(cls, file_path: str) -> str:
+    def get_unused_file_path(cls, file_path: str, is_reserved: Callable[[str], bool] = lambda _path: False) -> str:
+        "@param is_reserved: Whether the file must not take a path although nothing is there"
         return cls._first_unused_path(
-            cls.get_path_as_saved(file_path), lambda number: cls.get_numbered_path(file_path, number)
+            cls.get_path_as_saved(file_path), lambda number: cls.get_numbered_path(file_path, number), is_reserved
         )
 
     @classmethod
@@ -632,11 +633,13 @@ class PathTools:
         return cls._first_unused_path(path, lambda number: f'{stem}_{number:02d}{extension}')
 
     @staticmethod
-    def _first_unused_path(path: str, get_numbered_path: Callable[[int], str]) -> str:
+    def _first_unused_path(
+        path: str, get_numbered_path: Callable[[int], str], is_reserved: Callable[[str], bool] = lambda _path: False
+    ) -> str:
         unused_path = path
         number = 0
         # A link whose target is missing also uses its path.
-        while os.path.lexists(unused_path):
+        while os.path.lexists(unused_path) or is_reserved(unused_path):
             number += 1
             unused_path = get_numbered_path(number)
         return unused_path

@@ -75,8 +75,8 @@ def set_modules(site, *modules):
     site.add_course(101, 'Linear Algebra', [section(11, 'Week 1', list(modules))])
 
 
-def set_intro(site, intro, introfiles=()):
-    entry = {'id': 7, 'course': 101, 'coursemodule': 501, 'name': 'Golf', 'intro': intro}
+def set_intro(site, intro, introfiles=(), module_id=501):
+    entry = {'id': 7, 'course': 101, 'coursemodule': module_id, 'name': 'Golf', 'intro': intro}
     site.ws[LIST_OF_PACKAGES] = lambda _form: {'imscps': [{**entry, 'introfiles': [dict(file) for file in introfiles]}]}
 
 
@@ -363,16 +363,15 @@ def test_page_names_the_package(configured, fake_moodle, workdir, name, folder, 
     assert changed_files(second_changes) == []
 
 
-def test_renamed_package_keeps_its_table_of_contents(configured, fake_moodle, workdir):
+def test_new_name_alone_does_not_write_the_table_of_contents_again(configured, fake_moodle, workdir):
     set_modules(fake_moodle, package(fake_moodle, name='Golf'))
     sync(*configured)
     saved = saved_files(workdir)
     set_modules(fake_moodle, package(fake_moodle, name='Tennis'))
 
-    changes, _ = sync(*configured)
+    sync(*configured)
 
-    assert changed_files(changes) == []
-    assert saved_files(workdir) == saved
+    assert saved_files(workdir) == {path.replace('Golf/', 'Tennis/'): content for path, content in saved.items()}
 
 
 def test_file_with_a_number_sign_in_its_name_gets_a_link(configured, fake_moodle, contents_page):

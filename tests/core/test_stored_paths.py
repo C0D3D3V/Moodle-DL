@@ -18,6 +18,9 @@ class FakeDatabase:
     def get_current_entries(self):
         return self.entries
 
+    def get_planned_moves(self):
+        return []
+
 
 def entry(file_id, saved_to, url='https://e/a', modname='resource', **fields):
     values = {'time_stamp': 1, 'content_filesize': len(SLIDES), 'content_timemodified': MODIFIED, **fields}
@@ -147,6 +150,17 @@ def test_two_files_of_one_run_do_not_get_the_same_file(tmp_path, new_path):
     places = [stored_paths.claim_previous_place(moved(file), str(new_path)).current_path for file in (first, second)]
 
     assert places == [str(new_path), '']
+
+
+def test_file_on_a_drive_that_is_not_there_is_out_of_reach(tmp_path, monkeypatch):
+    def is_missing(path, **_):
+        raise FileNotFoundError(path)
+
+    stored_paths = StoredPaths(FakeDatabase())
+    monkeypatch.setattr(os, 'stat', is_missing)
+    monkeypatch.setattr(os.path, 'lexists', lambda _path: False)
+
+    assert stored_paths.is_out_of_reach(str(tmp_path / 'Course' / 'slides.pdf'))
 
 
 def test_other_spelling_of_a_folder_is_the_same_path(tmp_path, old_path):
