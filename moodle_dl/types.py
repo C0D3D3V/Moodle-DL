@@ -160,6 +160,13 @@ class File:
         # The row of a file that Moodle lists only once and that did not arrive yet
         self.pending_id = None
 
+        # The path of old_file contains a former name of the activity.
+        self.has_renamed_activity = False
+        # For a deleted intro: Moodle lists it at another place.
+        self.is_saved_again = False
+        # A copy of an entry, because Moodle did not list the file
+        self.is_only_in_archive = False
+
         # To manage the corresponding moved or changed files
         self.old_file = None
         self.new_file = None
@@ -218,6 +225,15 @@ class File:
             file_hash=row['hash'],
             old_file_id=row['old_file_id'],
         )
+
+    @property
+    def gets_another_place(self) -> bool:
+        return bool(self.moved or self.has_renamed_activity)
+
+    @property
+    def is_move_to_new_name(self) -> bool:
+        "Only the name of the activity is new, so nothing is downloaded, also if the old file is gone."
+        return bool(self.moved and self.has_renamed_activity)
 
     @property
     def section_path(self) -> tuple[str, ...]:
@@ -367,6 +383,8 @@ class Course:
         else:
             self.files = []
         self.unread_parts: list[UnreadPart] = []
+        # By course module id, what Moodle lists now, also activities without a file
+        self.names_of_activities: dict[int, str] = {}
 
         self.overwrite_name_with = None
         self.create_directory_structure = True
@@ -528,6 +546,7 @@ class DlEvent(Enum):
     PARTLY_FINISHED = 'PARTLY_FINISHED'
     NOT_AVAILABLE = 'NOT_AVAILABLE'
     OLD_FILE_RENAMED = 'OLD_FILE_RENAMED'
+    WILL_MOVE_OLD_FILE = 'WILL_MOVE_OLD_FILE'
     WILL_REPLACE_ERROR_ANSWER = 'WILL_REPLACE_ERROR_ANSWER'
     ERROR_ANSWER_STAYS = 'ERROR_ANSWER_STAYS'
     SENDS_TOKEN_UNENCRYPTED = 'SENDS_TOKEN_UNENCRYPTED'
