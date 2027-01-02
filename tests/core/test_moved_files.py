@@ -9,6 +9,7 @@ from pathlib import Path
 
 import pytest
 
+from moodle_dl.core.sync import find_changes
 from moodle_dl.database import StateRecorder, StoredMove
 from moodle_dl.downloader import local_links
 from moodle_dl.downloader.download_service import DownloadService
@@ -87,7 +88,7 @@ def pending_notifications(config, opts):
 
 
 def fetch_changes(config, opts):
-    return asyncio.run(MoodleService(config, opts).fetch_state(StateRecorder(config, opts)))
+    return asyncio.run(find_changes(MoodleService(config, opts), StateRecorder(config, opts)))
 
 
 def assert_next_syncs_do_nothing(config, opts, site):
@@ -533,6 +534,7 @@ def test_link_follows_a_moved_file_that_the_student_had_removed(configured, fake
         # Another file took the place of the first one and then moved too.
         ([('a', 'b'), ('a', 'c')], {'a': 'b'}),
         ([('a', 'b'), ('c', 'a')], {'a': 'b', 'c': 'a'}),
+        ([('a', 'b'), ('c', 'a'), ('a', 'd')], {'a': 'b', 'c': 'd'}),
     ],
 )
 def test_moves_are_joined_per_file(moves, expected):
@@ -1189,3 +1191,87 @@ def test_file_of_the_student_at_the_old_path_of_a_page_is_not_changed(configured
     sync(config, opts)
 
     assert attempt.read_text(encoding='utf-8') == own_text
+
+
+def test_renamed_assignment_moves_its_files_and_notifies(workdir, fake_moodle):
+    config, opts = load_configured(workdir, fake_moodle, download_submissions=True)
+    url = fake_moodle.add_file('1501/mod_assign/introattachment/0/sheet.pdf', b'assignment sheet')
+    intro_file = {
+        'filename': 'sheet.pdf',
+        'filepath': '/',
+        'filesize': len(b'assignment sheet'),
+        'fileurl': url,
+        'timemodified': MODIFIED,
+        'mimetype': 'application/pdf',
+    }
+
+    def set_assignment(name):
+        fake_moodle.ws['mod_assign_get_assignments'] = {
+            'courses': [
+                {
+                    'id': 101,
+                    'assignments': [
+                        {
+                            'id': 1,
+                            'cmid': 501,
+                            'course': 101,
+                            'name': name,
+                            'timemodified': MODIFIED,
+                            'intro': '',
+                            'introfiles': [],
+                            'introattachments': [intro_file],
+                        }
+                    ],
+                }
+            ]
+        }
+        fake_moodle.ws['mod_assign_get_submissions'] = {'assignments': []}
+        fake_moodle.ws['mod_assign_get_submission_status'] = {'lastattempt': {}}
+        set_course(fake_moodle, Week_1=[{'id': 501, 'name': name, 'modname': 'assign'}])
+
+    set_assignment('Assignment 1')
+    sync(config, opts)
+    pending_notifications(config, opts)
+    assert files_on_disk(workdir) == {'Week 1/Assignment 1/sheet.pdf': b'assignment sheet'}
+    downloads = len(fake_moodle.downloads)
+
+    set_assignment('Homework 1')
+    _, failed = sync(config, opts)
+
+    assert failed == []
+    assert files_on_disk(workdir) == {'Week 1/Homework 1/sheet.pdf': b'assignment sheet'}
+    assert stored_paths(config, opts) == ['Week 1/Homework 1/sheet.pdf']
+    reported = pending_notifications(config, opts)
+    assert [
+        (file.moved, Path(file.saved_to).parent.name, Path(file.new_file.saved_to).parent.name) for file in reported
+    ] == [(True, 'Assignment 1', 'Homework 1')]
+    assert len(fake_moodle.downloads) == downloads
+    assert_next_syncs_do_nothing(config, opts, fake_moodle)
+
+
+def test_renamed_folder_moves_its_files_and_notifies(configured, fake_moodle, workdir):
+    config, opts = configured
+    activity = folder(fake_moodle, 501, {'/week1/slides.pdf': b'slides'})
+    activity['name'] = 'Old Folder'
+    fake_moodle.ws['mod_folder_get_folders_by_courses']['folders'][0]['name'] = 'Old Folder'
+    set_course(fake_moodle, Week_1=[activity])
+    sync(config, opts)
+    pending_notifications(config, opts)
+    assert files_on_disk(workdir) == {'Week 1/Old Folder/week1/slides.pdf': b'slides'}
+    downloads = len(fake_moodle.downloads)
+
+    activity['name'] = 'New Folder'
+    fake_moodle.ws['mod_folder_get_folders_by_courses']['folders'][0]['name'] = 'New Folder'
+    set_course(fake_moodle, Week_1=[activity])
+    _, failed = sync(config, opts)
+
+    assert failed == []
+    assert files_on_disk(workdir) == {'Week 1/New Folder/week1/slides.pdf': b'slides'}
+    assert stored_paths(config, opts) == ['Week 1/New Folder/week1/slides.pdf']
+    reported = pending_notifications(config, opts)
+    assert [
+        (file.moved, Path(file.saved_to).parent.parent.name, Path(file.new_file.saved_to).parent.parent.name)
+        for file in reported
+    ] == [(True, 'Old Folder', 'New Folder')]
+    assert len(fake_moodle.downloads) == downloads
+    assert_next_syncs_do_nothing(config, opts, fake_moodle)

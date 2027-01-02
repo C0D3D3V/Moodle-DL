@@ -160,6 +160,7 @@ source_modules = [
     "moodle_dl.lost_output",
     "moodle_dl.moodle",
     "moodle_dl.moved_database",
+    "moodle_dl.names_of_activities",
     "moodle_dl.notifications",
     "moodle_dl.packaged_program",
     "moodle_dl.part_for_videos",
@@ -211,6 +212,7 @@ layers = [
     lost_output :
     moodle :
     moved_database :
+    names_of_activities :
     notifications :
     packaged_program :
     part_for_videos :

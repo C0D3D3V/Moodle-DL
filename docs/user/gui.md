@@ -175,7 +175,7 @@ Open the page **Download**. Moodle-DL now asks Moodle what is new. This is a sca
    |---|---|
    | **New** | You do not have this file yet. |
    | **Changed** | There is a newer version on Moodle. Your old version is kept next to it, see [Outdated copies](#outdated-copies). |
-   | **Moved** | The file is in another place on Moodle now. Your copy moves too, and nothing is downloaded. |
+   | **Moved** | The file is in another place on Moodle now, or its activity has another name. Your copy moves too, and nothing is downloaded. |
    | **Always skipped** | You decided that you never want this file. It is crossed out. |
 
 2. Press **Start download**. **You do not need to tick anything.** Everything that is not crossed out is downloaded.
