@@ -364,16 +364,23 @@ def test_page_that_is_refused_for_good_is_not_asked_for_for_ever(
     assert pages == [3, 3, 3, 1]
 
 
-def test_refused_page_above_the_known_discussions_is_reported(
-    fake_moodle, configured, now, monkeypatch, forum_with_deep_answer
+def test_refused_page_above_the_known_discussions_costs_no_post(
+    workdir, fake_moodle, configured, now, monkeypatch, caplog, forum_with_deep_answer
 ):
     sync(*configured)
+    before = names(workdir)
     for number in range(46, 60):
         forum_with_deep_answer.add_discussion(number, now - 100 + number)
-    refuse_pages_from(monkeypatch, 1, RequestRejectedError('refused'))
 
-    with pytest.raises(RequestRejectedError, match='refused'):
+    with monkeypatch.context() as patch:
+        refuse_pages_from(patch, 1, RequestRejectedError('refused'))
         sync(*configured)
+    after_the_refusal = names(workdir)
+    sync(*configured)
+
+    assert after_the_refusal == before
+    assert "The forum 'Questions' is left for the next run: refused" in caplog.text
+    assert {f'{number}.pdf' for number in range(46, 60)} <= set(names(workdir))
 
 
 def refuse_discussion(site, number):
@@ -424,16 +431,19 @@ def test_note_that_can_not_be_loaded_once_is_not_replaced(workdir, fake_moodle, 
     assert has_answer(workdir)
 
 
-def test_discussion_that_is_refused_for_good_is_not_asked_for_for_ever(fake_moodle, configured, now, monkeypatch):
+def test_waiting_discussion_that_is_refused_for_good_is_asked_for_once_a_day(fake_moodle, configured, now, wait):
     forum = QuestionForum(fake_moodle, 3)
     answer_question(forum, now - 100)
     sync(*configured)
     refuse_discussion(fake_moodle, 1)
-    end_wait(monkeypatch)
-
     sync(*configured)
 
-    assert count_requests(fake_moodle, configured) == (1, 0)
+    in_the_first_week = count_requests(fake_moodle, configured)
+    wait(8 * DAY)
+    later = [count_requests(fake_moodle, configured) for _ in range(2)]
+
+    assert in_the_first_week == (1, 1)
+    assert later == [(1, 1), (1, 0)]
 
 
 def test_full_sync_that_can_not_read_a_waiting_discussion_does_not_forget_it(workdir, fake_moodle, configured, now):

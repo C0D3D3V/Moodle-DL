@@ -55,7 +55,7 @@ with it today. This is the "parity" list: the goal is that every row is **done**
 |---|---|---|---|---|
 | COV-20 | Assignment: description and attachments | done | `mod_assign_get_assignments` | |
 | COV-21 | Assignment: own submissions, feedback files, grade and comments | done | `mod_assign_get_submission_status`, optional | |
-| COV-22 | Forum: posts and attachments | partial | optional, with pictures in the text; `--full-sync` fetches what older versions missed; new posts are found whatever discussions are pinned, starred or scheduled; answers in question and answer forums arrive when they become visible; one broken discussion aborts the forum load of a normal sync | T-005, #240 |
+| COV-22 | Forum: posts and attachments | partial | optional, with pictures in the text; `--full-sync` fetches what older versions missed; new posts are found whatever discussions are pinned, starred or scheduled; answers in question and answer forums arrive when they become visible; a discussion or a forum that Moodle does not send costs only itself, and its posts arrive when Moodle sends them again; a post edited while its discussion is broken needs a full sync | T-005, #240 |
 | COV-23 | Quiz: own attempts with review | partial | `mod_quiz_get_attempt_review` as HTML, with the files of the student's answers; question media not checked; an open attempt arrives when it is finished, or with an option of its own ([quizzes.md](moodle-api/quizzes.md)) | T-019 |
 | COV-24 | Lesson: pages and own attempts | partial | content pages the student has reached, all with an option; feedback missing | T-019, #148 |
 | COV-25 | Workshop: instructions, own submissions, assessments | done | `mod_workshop_*`, optional | |

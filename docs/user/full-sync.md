@@ -30,8 +30,8 @@ them, and the server of your university has to answer them all.
 - Files you deleted from the disk do not come back, unless they changed on Moodle. A saved post keeps its name and folder, also if the author or the discussion has
   another name now.
 - If an old post or event was edited since, you get the new text. The old one stays next to it, usually with the ending `_old`.
-- A discussion that Moodle can not send is skipped with a warning, and the next full sync tries it again. If it has new posts, the
-  run leaves out all posts of this forum that are as new or newer. The next normal run asks for them, so none is lost.
+- A discussion that Moodle can not send is skipped with a warning in the log, as in a normal run. The next runs ask for it again
+  ([more](download-folder.md)).
 - The name and the page of an event have the time of your Moodle, on every computer and in Docker. The page names the time zone. If your Moodle does
   not tell its time zone, the time of the computer counts.
 - Saved events keep their names, also if they have the time of another time zone. If such an event is edited later, its file keeps the name with the
