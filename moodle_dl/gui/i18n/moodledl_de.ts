@@ -1741,16 +1741,16 @@
         <translation>Die gespeicherten Seiten werden bereinigt, {} von {} fertig...</translation>
     </message>
     <message>
-        <source>Moodle-DL is working in this folder right now. Try again when it has finished. Nothing was changed.</source>
-        <translation>Moodle-DL arbeitet gerade in diesem Ordner. Versuche es noch einmal, wenn es fertig ist. Es wurde nichts geändert.</translation>
-    </message>
-    <message>
         <source>Cancel</source>
         <translation>Abbrechen</translation>
     </message>
 </context>
 <context>
     <name>GoOnAnyway</name>
+    <message>
+        <source>Moodle-DL is working in this folder right now. Try again when it has finished. Nothing was changed.</source>
+        <translation>Moodle-DL arbeitet gerade in diesem Ordner. Versuche es noch einmal, wenn es fertig ist. Es wurde nichts geändert.</translation>
+    </message>
     <message>
         <source>It was started by another user of this computer or drive. That can also be a run in the background. This window can not see whether it is still working there. Whoever set it up can end it.</source>
         <translation>Gestartet hat es ein anderer Benutzer dieses Computers oder Laufwerks. Das kann auch ein Lauf im Hintergrund sein. Dieses Fenster kann nicht sehen, ob es dort noch arbeitet. Wer es eingerichtet hat, kann es beenden.</translation>
@@ -3151,10 +3151,6 @@
     <message>
         <source>The files could not be loaded: {}</source>
         <translation>Die Dateien konnten nicht geladen werden: {}</translation>
-    </message>
-    <message>
-        <source>Moodle-DL is working in this folder right now. Try again when it has finished. Nothing was changed.</source>
-        <translation>Moodle-DL arbeitet gerade in diesem Ordner. Versuche es noch einmal, wenn es fertig ist. Es wurde nichts geändert.</translation>
     </message>
     <message>
         <source>Cancel</source>

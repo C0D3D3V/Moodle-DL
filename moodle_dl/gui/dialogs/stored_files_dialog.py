@@ -13,6 +13,7 @@ from moodle_dl.error_text import describe_error
 from moodle_dl.gui.accessibility import show_full_text
 from moodle_dl.gui.dialogs.go_on_anyway import (
     CanNotGoOnError,
+    describe_another_run,
     doubt_about_the_other_run,
     go_on_anyway_button,
     make_folder_free,
@@ -253,10 +254,7 @@ class StoredFilesDialog(QDialog):
         self._load_files()
 
     def _show_that_another_run_works(self, doubt: str, can_go_on: bool) -> None:
-        text = self.tr(
-            'Moodle-DL is working in this folder right now. Try again when it has finished. Nothing was changed.'
-        )
-        self.status_label.show_text(f'{text} {doubt}'.strip(), 'warning')
+        self.status_label.show_text(describe_another_run(doubt), 'warning')
         self.go_on_btn.setVisible(can_go_on)
 
     def _on_go_on_anyway(self) -> None:

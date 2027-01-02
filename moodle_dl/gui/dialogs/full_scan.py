@@ -9,6 +9,7 @@ from moodle_dl.gui.accessibility import announce
 from moodle_dl.gui.dialogs.confirm import MessageDialog
 from moodle_dl.gui.dialogs.go_on_anyway import (
     CanNotGoOnError,
+    describe_another_run,
     doubt_about_the_other_run,
     go_on_anyway_button,
     make_folder_free,
@@ -239,10 +240,7 @@ class FullScanDialog(MessageDialog):
         self._show_that_another_run_works(doubt_about_the_other_run(error), can_go_on=error.leftover is not None)
 
     def _show_that_another_run_works(self, doubt: str, can_go_on: bool) -> None:
-        text = self.tr(
-            'Moodle-DL is working in this folder right now. Try again when it has finished. Nothing was changed.'
-        )
-        self._show_that_nothing_was_cleaned(f'{text} {doubt}'.strip(), 'warning')
+        self._show_that_nothing_was_cleaned(describe_another_run(doubt), 'warning')
         self.go_on_btn.setVisible(can_go_on)
 
     def _on_paths_lost(self) -> None:
