@@ -47,6 +47,7 @@ from moodle_dl.moodle.request_helper import (
     RequestRejectedError,
     RetryableRequestError,
 )
+from moodle_dl.sqlite_transaction import error_code
 from moodle_dl.version import __version__
 
 _PACKAGE_FOLDER = Path(__file__).parent
@@ -418,7 +419,7 @@ def _is_refused_certificate(error: BaseException | None) -> bool:
 
 def _is_full_disk(error: BaseException | None) -> bool:
     if isinstance(error, sqlite3.Error):
-        return _sqlite_code(error) == sqlite3.SQLITE_FULL
+        return error_code(error) == sqlite3.SQLITE_FULL
     return isinstance(error, OSError) and error.errno in _FULL_DISK
 
 
@@ -435,13 +436,8 @@ def find_folder_of_problem(error: BaseException, download_folder: str, database_
 
 def _is_not_writable(error: BaseException | None) -> bool:
     if isinstance(error, sqlite3.Error):
-        return _sqlite_code(error) in (sqlite3.SQLITE_READONLY, sqlite3.SQLITE_CANTOPEN)
+        return error_code(error) in (sqlite3.SQLITE_READONLY, sqlite3.SQLITE_CANTOPEN)
     return isinstance(error, OSError) and error.errno in _NOT_WRITABLE
-
-
-def _sqlite_code(error: sqlite3.Error) -> int:
-    # The lower byte is the kind of the error.
-    return (getattr(error, 'sqlite_errorcode', None) or 0) & 0xFF
 
 
 def _describe(error: BaseException) -> str:

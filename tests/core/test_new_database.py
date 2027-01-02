@@ -8,11 +8,11 @@ from contextlib import closing
 import pytest
 
 from moodle_dl.database import StateRecorder
-from tests.conftest import load_configured
+from moodle_dl.database_schema import CURRENT_VERSION
+from tests.conftest import load_configured, run_cli
+from tests.old_databases import OLDER_VERSIONS, load_old_database
 from tests.waiting import LIMIT_SECONDS
 
-OLDER_VERSIONS = range(6)
-CURRENT_VERSION = 6
 # In every version. Each value is another one, so that no column can take the place of another.
 ROW = {
     'course_id': 1,
@@ -72,31 +72,29 @@ def open_and_end_after(statements: int | None, monkeypatch, config, opts) -> int
             return super().cursor(cursor_that_ends(is_last))
 
     with monkeypatch.context() as patch:
-        patch.setattr(sqlite3, 'connect', lambda path: connect(path, factory=Connection))
+        # What is built in the memory to compare with is no work on the database.
+        patch.setattr(
+            sqlite3, 'connect', lambda path: connect(path) if path == ':memory:' else connect(path, factory=Connection)
+        )
         StateRecorder(config, opts)
     return count
 
 
 def create_old_database(path, version: int) -> list[dict]:
     "@return: Its rows, as the current version has to show them"
-    last_statement = f'PRAGMA user_version = {version};' if version else 'documents_with_updated_links'
-    with closing(sqlite3.connect(path)) as connection:
-        with pytest.raises(_Ended):
-            StateRecorder._create_or_update_tables(
-                connection.cursor(cursor_that_ends(lambda statement: last_statement in statement))
-            )
-        rows = [ROW, ROW | {'content_filename': "it's new.pdf", 'saved_to': '/courses/new.pdf', 'deleted': 0}]
-        if version >= 1:
-            rows = [row | {'hash': 'abc'} for row in rows]
-        if version >= 2:
-            rows = [row | {'moved': 8} for row in rows]
-        if version >= 5:
-            rows = [row | {'section_id': 9} for row in rows]
+    load_old_database(path, version)
+    rows = [ROW, ROW | {'content_filename': "it's new.pdf", 'saved_to': '/courses/new.pdf', 'deleted': 0}]
+    if version >= 1:
+        rows = [row | {'hash': 'abc'} for row in rows]
+    if version >= 2:
+        rows = [row | {'moved': 8} for row in rows]
+    if version >= 5:
+        rows = [row | {'section_id': 9} for row in rows]
+    with closing(sqlite3.connect(path)) as connection, connection:
+        connection.execute('DELETE FROM files;')
         for row in rows:
             places = ', '.join(f':{name}' for name in row)
             connection.execute(f'INSERT INTO files ({", ".join(row)}) VALUES ({places});', row)
-        connection.commit()
-        assert connection.execute('PRAGMA user_version;').fetchone() == (version,)
     return [{'hash': None, 'moved': 0, 'section_id': 0, 'parent_section_name': ''} | row for row in rows]
 
 
@@ -185,7 +183,7 @@ def test_the_update_of_an_older_database_waits_for_a_program_that_writes(configu
 
 
 def test_a_complete_database_opens_beside_a_program_that_writes(configured, database, monkeypatch):
-    complete_the_database(configured)
+    StateRecorder(*configured)
     connect = sqlite3.connect
     with closing(connect(database)) as other_program, monkeypatch.context() as patch:
         other_program.execute('BEGIN IMMEDIATE;')
@@ -196,7 +194,7 @@ def test_a_complete_database_opens_beside_a_program_that_writes(configured, data
 
 @pytest.mark.skipif(sys.platform == 'win32', reason='Windows has no read only folders')
 def test_a_complete_database_opens_in_a_read_only_folder(configured, database, workdir):
-    complete_the_database(configured)
+    StateRecorder(*configured)
     database.chmod(0o444)
     workdir.chmod(0o555)
     try:
@@ -206,7 +204,24 @@ def test_a_complete_database_opens_in_a_read_only_folder(configured, database, w
         database.chmod(0o644)
 
 
-def complete_the_database(configured) -> None:
-    # The update to version 4 drops the indexes with the old table, and the second start creates them again.
-    for _ in range(2):
-        StateRecorder(*configured)
+@pytest.mark.parametrize(
+    ('version', 'change', 'reason'),
+    [
+        (CURRENT_VERSION + 1, 'ALTER TABLE files RENAME COLUMN hash TO checksum;', 'A newer Moodle-DL made it'),
+        (1, 'ALTER TABLE files RENAME COLUMN file_id TO id;', 'Its tables are not those of version 1'),
+    ],
+)
+def test_a_run_changes_nothing_in_a_database_that_it_can_not_use(
+    configured, database, workdir, version, change, reason
+):
+    StateRecorder(*configured)
+    with closing(sqlite3.connect(database)) as connection, connection:
+        connection.execute(change)
+        connection.execute(f'PRAGMA user_version = {version};')
+    content = database.read_bytes()
+
+    result = run_cli('--path', str(workdir))
+
+    assert result.returncode == 1
+    assert reason in result.stdout + result.stderr
+    assert database.read_bytes() == content

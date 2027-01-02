@@ -40,21 +40,23 @@ def always_skip(session: Session, plan: SyncPlan, files: Collection[ListedFile])
     @raise OSError: config.json could not be written, so they are not skipped
     """
     _note_for_later_scans(plan, files)
-    entries = set(session.config.get_always_skip_files())
-    entries.update(identify(course, file) for course, file in files)
-    session.config.set_property('always_skip_files', sorted(entries))
+    with session.config.in_one_write():
+        entries = set(session.config.get_always_skip_files())
+        entries.update(identify(course, file) for course, file in files)
+        session.config.set_property('always_skip_files', sorted(entries))
 
 
 def stop_skipping(session: Session, files: Collection[ListedFile]) -> None:
     "@raise OSError: config.json could not be written, so they are still skipped"
     _check(files)
-    entries = set(session.config.get_always_skip_files())
-    for course, file in files:
-        entry = identify(course, file)
-        # An older entry without a type can belong to another file with the same name, so it goes only if the file has
-        # no entry of its own.
-        entries.discard(entry if entry in entries else always_skip_key_without_type(course.id, file))
-    session.config.set_property('always_skip_files', sorted(entries))
+    with session.config.in_one_write():
+        entries = set(session.config.get_always_skip_files())
+        for course, file in files:
+            entry = identify(course, file)
+            # An older entry without a type can belong to another file with the same name, so it goes only if the file
+            # has no entry of its own.
+            entries.discard(entry if entry in entries else always_skip_key_without_type(course.id, file))
+        session.config.set_property('always_skip_files', sorted(entries))
 
 
 def _note_for_later_scans(plan: SyncPlan, files: Collection[ListedFile]) -> None:

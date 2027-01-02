@@ -101,8 +101,8 @@ def test_empty_or_malformed_channel_counts_as_not_configured(load_config, value)
 
 def test_saving_over_an_unreadable_file_keeps_a_copy(workdir):
     config_path = workdir / 'config.json'
-    config = ConfigHelper(make_opts(workdir))
     for content in ('{"token": "old",', '{"token": "older",'):
+        config = ConfigHelper(make_opts(workdir))
         config_path.write_text(content, encoding='utf-8')
         with pytest.raises(ConfigHelper.NoConfigError):
             config.load()
@@ -112,3 +112,12 @@ def test_saving_over_an_unreadable_file_keeps_a_copy(workdir):
     assert saved_config(workdir) == {'token': 'new', 'userid': 7}
     assert (workdir / 'config.json.broken').read_text(encoding='utf-8') == '{"token": "old",'
     assert (workdir / 'config.json.broken2').read_text(encoding='utf-8') == '{"token": "older",'
+
+
+def test_an_old_form_is_reported_once_and_not_at_every_save(load_config, caplog):
+    config = load_config(telegram_token='1:fake')
+
+    config.set_property('language', 'de')
+    config.load()
+
+    assert caplog.text.count('only work together') == 1

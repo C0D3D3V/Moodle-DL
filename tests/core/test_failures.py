@@ -176,7 +176,7 @@ def test_kind_of_a_failed_run(error, kind):
 
 @pytest.mark.parametrize(('code', 'kind'), [(sqlite3.SQLITE_NOTADB, 'DATABASE'), (sqlite3.SQLITE_FULL, 'DISK_FULL')])
 def test_a_database_that_can_not_be_opened_has_the_kind_of_its_own_error(code, kind):
-    error = RuntimeError('Could not create database!')
+    error = RuntimeError('Could not open the database')
     error.__cause__ = database_error(code)
 
     assert classify_failed_run(error) == RunFailureKind[kind]

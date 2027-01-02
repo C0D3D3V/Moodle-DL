@@ -1,6 +1,8 @@
 import math
 import re
+from collections.abc import Iterable
 from pathlib import Path
+from typing import Any
 
 from PySide6.QtCore import Signal
 from PySide6.QtGui import QKeySequence, QShortcut, QTextCursor
@@ -12,7 +14,7 @@ from moodle_dl.core.unencrypted_servers import LOOKS_LIKE_A_TOKEN, NoServerError
 from moodle_dl.error_text import UNREADABLE_ADDRESS, shorten_addresses
 from moodle_dl.gui.i18n import AVAILABLE_LANGUAGES
 from moodle_dl.gui.theme import SPACE, SPACE_BESIDE_A_PAGE, SPACE_LARGE, WIDEST_FORM
-from moodle_dl.gui.unsaved_changes import describe_loss, values_of_controls
+from moodle_dl.gui.unsaved_changes import describe_loss
 from moodle_dl.gui.updates import Updates
 from moodle_dl.gui.widgets.adaptive import Columns
 from moodle_dl.gui.widgets.folder_card import FolderCard
@@ -42,10 +44,17 @@ from moodle_dl.run_options import (
     save_run_options,
     use_changed_run_options,
 )
+from moodle_dl.shown_settings import ShownSettings
 from moodle_dl.utils import PathTools
 
 _SCHEME = r'\A([a-z][a-z0-9+.\-]*://)?'
 _BEFORE_THE_LAST_AT = re.compile(rf'{_SCHEME}.*@', re.IGNORECASE)
+_KEY_OF_UNENCRYPTED_SERVERS = 'send_token_unencrypted_to'
+_BYTES_OF_A_MB = 1024 * 1024
+
+
+def _entries_in(parts: Iterable[str]) -> list[str]:
+    return [part.strip() for part in parts if part.strip()]
 
 
 def _without_secrets(line: str) -> str:
@@ -72,10 +81,8 @@ class SettingsPage(QWidget):
         self.config = config
         self.opts = opts
         self._updates = updates
-        self._loaded_max_file_size_mb = 0
-        self._shown_paths = '', ''
-        # What the page showed when it was loaded or saved last
-        self._saved_values: list = []
+        # When the page was loaded or saved last
+        self._shown_settings = ShownSettings({}, {})
 
         self._setup_ui()
         self._setup_shortcuts()
@@ -328,7 +335,8 @@ class SettingsPage(QWidget):
         self.discard_changes()
 
     def has_unsaved_changes(self) -> bool:
-        return values_of_controls(self) != self._saved_values
+        has_new_look = self.updates_section.weekly_look.isChecked() != self._updates.is_weekly_look_wanted
+        return has_new_look or self._settings() != self._shown_settings.values
 
     def describe_unsaved_changes(self, is_closing: bool) -> str:
         text = describe_loss(self.tr('Settings'))
@@ -341,10 +349,10 @@ class SettingsPage(QWidget):
     def discard_changes(self) -> None:
         "Shows what is saved."
         self.updates_section.show_saved_look()
-        # Without --path, the folder is only a dot.
-        self.download_path_input.setText(PathTools.absolute_path(self.config.get_download_path()))
-        self.misc_path_input.setText(PathTools.absolute_path(self.config.get_misc_files_path()))
-        self._remember_shown_paths()
+        places_and_size = self._saved_places_and_size()
+        self.download_path_input.setText(places_and_size['download_path'])
+        self.misc_path_input.setText(places_and_size['misc_files_path'])
+        self.spin_max_file_size.setValue(places_and_size['max_file_size'])
 
         lang_index = self.lang_combo.findData(self.config.get_language_choice())
         self.lang_combo.setCurrentIndex(lang_index if lang_index >= 0 else 0)
@@ -369,19 +377,66 @@ class SettingsPage(QWidget):
             exclude_ext = ', '.join(exclude_ext)
         self.exclude_extensions_input.setText(exclude_ext)
 
-        max_size_bytes = self.config.get_property_or('max_file_size', 0)
-        # Rounded up, because 0 means unlimited.
-        max_size_mb = math.ceil(max_size_bytes / (1024 * 1024)) if isinstance(max_size_bytes, (int, float)) else 0
-        self.spin_max_file_size.setValue(max_size_mb)
-        self._loaded_max_file_size_mb = self.spin_max_file_size.value()
-
         # Load domain filtering
         whitelist = self.config.get_download_domains_whitelist()
         self.domain_whitelist_input.setPlainText('\n'.join(whitelist) if whitelist else '')
         blacklist = self.config.get_download_domains_blacklist()
         self.domain_blacklist_input.setPlainText('\n'.join(blacklist) if blacklist else '')
         self._show_unencrypted_servers()
-        self._saved_values = values_of_controls(self)
+        self._note_what_is_shown()
+
+    def _note_what_is_shown(self) -> None:
+        self._shown_settings = self.config.note_what_a_page_shows(self._settings())
+
+    def _saved_places_and_size(self) -> dict[str, Any]:
+        "As the page shows them. config.json can have another form, which only a change by the user replaces."
+        size = self.config.get_property_or('max_file_size', 0)
+        return {
+            # Without --path, the folder is only a dot.
+            'download_path': PathTools.absolute_path(self.config.get_download_path()),
+            'misc_files_path': PathTools.absolute_path(self.config.get_misc_files_path()),
+            # Rounded up, because 0 means unlimited.
+            'max_file_size': math.ceil(size / _BYTES_OF_A_MB) if isinstance(size, (int, float)) else 0,
+        }
+
+    def _settings(self) -> dict[str, Any]:
+        "By their keys in config.json. The folders and the largest file size are as in _saved_places_and_size()."
+        return {
+            'download_path': self.download_path_input.text().strip(),
+            'misc_files_path': self.misc_path_input.text().strip(),
+            'max_file_size': self.spin_max_file_size.value(),
+            'language': self.lang_combo.currentData(),
+            **self._run_options(),
+            'restricted_filenames': self.cb_restricted_filenames.isChecked(),
+            'exclude_file_extensions': _entries_in(self.exclude_extensions_input.text().split(',')),
+            'download_domains_whitelist': _entries_in(self.domain_whitelist_input.toPlainText().splitlines()),
+            'download_domains_blacklist': _entries_in(self.domain_blacklist_input.toPlainText().splitlines()),
+            _KEY_OF_UNENCRYPTED_SERVERS: [
+                line for line in self.unencrypted_servers_input.toPlainText().splitlines() if line.strip()
+            ],
+        }
+
+    def _shows_what_is_saved(self) -> bool:
+        "After a save. Another program can have changed what the user left alone."
+        shown = self._settings()
+        # They are written only if they have changed.
+        del shown[_KEY_OF_UNENCRYPTED_SERVERS]
+        places_and_size = self._saved_places_and_size()
+        if {key: shown.pop(key) for key in places_and_size} != places_and_size:
+            return False
+        return self.config.get_properties(shown) == shown
+
+    def _run_options(self) -> dict[str, Any]:
+        return {
+            'max_parallel_api_calls': self.spin_api_calls.value(),
+            'max_parallel_downloads': self.spin_downloads.value(),
+            'max_parallel_yt_dlp': self.spin_ytdlp.value(),
+            'download_chunk_size': self.spin_chunk.value(),
+            'allow_insecure_ssl': self.cb_allow_insecure.isChecked(),
+            'use_all_ciphers': self.cb_all_ciphers.isChecked(),
+            'skip_cert_verify': self.cb_skip_cert.isChecked(),
+            'verbose': self.cb_verbose.isChecked(),
+        }
 
     def _show_unencrypted_servers(self) -> None:
         servers = '\n'.join(self.config.get_servers_allowed_without_encryption())
@@ -468,15 +523,15 @@ class SettingsPage(QWidget):
         except NoServerError as error:
             self._show_wrong_server(error)
             return False
-        self._show_unencrypted_servers()
         # For this computer and not for this folder, so it is not in config.json.
         self._updates.set_weekly_look(self.updates_section.weekly_look.isChecked())
-        self._loaded_max_file_size_mb = self.spin_max_file_size.value()
-        self._remember_shown_paths()
         use_changed_run_options(self.opts, self.config, changed_run_options)
         set_log_verbosity(self.opts)
-        self._show_flags_of_this_session()
-        self._saved_values = values_of_controls(self)
+        if self._shows_what_is_saved():
+            self._show_unencrypted_servers()
+            self._note_what_is_shown()
+        else:
+            self.discard_changes()
         self.config_saved.emit()
         return True
 
@@ -504,68 +559,33 @@ class SettingsPage(QWidget):
                 return
             block = block.next()
 
-    def _remember_shown_paths(self) -> None:
-        self._shown_paths = self.download_path_input.text(), self.misc_path_input.text()
-
-    def _read_path(self, key: str, path: str, shown_path: str) -> str:
-        if path and path != shown_path.strip():
-            return path
+    def _path_to_save(self, key: str, settings: dict[str, Any]) -> str:
+        if settings[key] and self._shown_settings.is_changed_by_the_user(key, settings):
+            return settings[key]
         # A scan can have corrected it after the page was opened.
         return str(self.config.get_property_or(key, ''))
 
     def _save_all(self) -> set[str]:
         "@return: The names of the run options that changed"
-        self.config.set_property('language', self.lang_combo.currentData())
-
-        # Save paths
-        shown_download_path, shown_misc_path = self._shown_paths
+        settings = self._settings()
         save_places(
             self.config,
             Path(self.opts.path),
-            misc_files_path=self._read_path('misc_files_path', self.misc_path_input.text().strip(), shown_misc_path),
-            download_path=self._read_path(
-                'download_path', self.download_path_input.text().strip(), shown_download_path
-            ),
+            misc_files_path=self._path_to_save('misc_files_path', settings),
+            download_path=self._path_to_save('download_path', settings),
         )
+        if self._shown_settings.is_changed_by_the_user('max_file_size', settings):
+            self.config.set_property('max_file_size', settings['max_file_size'] * _BYTES_OF_A_MB)
+        for key in ('download_path', 'misc_files_path', 'max_file_size'):
+            del settings[key]
 
-        changed_run_options = save_run_options(
-            self.config,
-            {
-                'max_parallel_api_calls': self.spin_api_calls.value(),
-                'max_parallel_downloads': self.spin_downloads.value(),
-                'max_parallel_yt_dlp': self.spin_ytdlp.value(),
-                'download_chunk_size': self.spin_chunk.value(),
-                'allow_insecure_ssl': self.cb_allow_insecure.isChecked(),
-                'use_all_ciphers': self.cb_all_ciphers.isChecked(),
-                'skip_cert_verify': self.cb_skip_cert.isChecked(),
-                'verbose': self.cb_verbose.isChecked(),
-            },
-        )
-        self.config.set_property('restricted_filenames', self.cb_restricted_filenames.isChecked())
-
-        # Save download filters
-        ext_text = self.exclude_extensions_input.text().strip()
-        if ext_text:
-            extensions = [e.strip() for e in ext_text.split(',') if e.strip()]
-            self.config.set_property('exclude_file_extensions', extensions)
-        else:
-            self.config.set_property('exclude_file_extensions', [])
-
-        # The config can hold a size that is no whole number of MB. It only changes if the user changes it.
-        max_size_mb = self.spin_max_file_size.value()
-        if max_size_mb != self._loaded_max_file_size_mb:
-            self.config.set_property('max_file_size', max_size_mb * 1024 * 1024)
-
-        # Save domain filtering
-        wl_text = self.domain_whitelist_input.toPlainText().strip()
-        whitelist = [d.strip() for d in wl_text.splitlines() if d.strip()] if wl_text else []
-        self.config.set_property('download_domains_whitelist', whitelist)
-
-        bl_text = self.domain_blacklist_input.toPlainText().strip()
-        blacklist = [d.strip() for d in bl_text.splitlines() if d.strip()] if bl_text else []
-        self.config.set_property('download_domains_blacklist', blacklist)
-
-        lines = self.unencrypted_servers_input.toPlainText().splitlines()
-        self.config.set_servers_allowed_without_encryption([line for line in lines if line.strip()])
-
-        return changed_run_options
+        to_write = self._shown_settings.leave_out_changes_of_others(settings, self.config.get_properties(settings))
+        if _KEY_OF_UNENCRYPTED_SERVERS in to_write:
+            self.config.set_servers_allowed_without_encryption(
+                to_write.pop(_KEY_OF_UNENCRYPTED_SERVERS), self._shown_settings.values[_KEY_OF_UNENCRYPTED_SERVERS]
+            )
+        run_options = {name: to_write.pop(name) for name in RUN_OPTION_DEFAULTS if name in to_write}
+        for key, value in to_write.items():
+            self.config.set_property(key, value)
+        changed_by_the_user = {name for name in run_options if run_options[name] != self._shown_settings.values[name]}
+        return save_run_options(self.config, run_options) | changed_by_the_user

@@ -1,13 +1,15 @@
 """What the core refuses before it skips a file, and that a file is only skipped if it can be found again."""
 
 import asyncio
+import json
 import sqlite3
 
 import pytest
 
+from moodle_dl.config import ConfigHelper
 from moodle_dl.core.run_control import RunControl
 from moodle_dl.core.session import Session
-from moodle_dl.core.skipping import always_skip, skip_this_time, stop_skipping
+from moodle_dl.core.skipping import always_skip, identify, skip_this_time, stop_skipping
 from moodle_dl.core.sync import plan_sync
 from tests.conftest import load_configured
 from tests.fake_forum import Forum
@@ -57,3 +59,18 @@ def test_a_file_without_its_course_is_refused(session, plan, workdir, skip):
 
     assert (workdir / 'config.json').read_bytes() == before
     assert plan.database.get_pending_files() == []
+
+
+def test_files_that_another_program_skips_stay_skipped(session, plan, workdir):
+    first, second = ((plan.courses[0], file) for file in plan.courses[0].files[:2])
+    other_program = ConfigHelper(session.opts)
+    other_program.load()
+
+    always_skip(Session(session.opts, other_program), plan, [first])
+    always_skip(session, plan, [second])
+    after_both = json.loads((workdir / 'config.json').read_text(encoding='utf-8'))['always_skip_files']
+    stop_skipping(Session(session.opts, other_program), [first])
+
+    assert set(after_both) == {'1::2::file::/::a', identify(*first), identify(*second)}
+    assert set(session.config.get_always_skip_files()) == set(after_both)
+    assert set(other_program.get_always_skip_files()) == {'1::2::file::/::a', identify(*second)}

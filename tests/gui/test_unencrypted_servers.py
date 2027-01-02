@@ -10,7 +10,7 @@ from PySide6.QtCore import Qt  # noqa: E402
 from PySide6.QtGui import QGuiApplication  # noqa: E402
 from PySide6.QtWidgets import QPushButton  # noqa: E402
 
-from moodle_dl.config import ConfigHelper  # noqa: E402
+from moodle_dl.config_file import ConfigFile  # noqa: E402
 from moodle_dl.downloader.task import Task  # noqa: E402
 from moodle_dl.failures import ExpiredLoginError  # noqa: E402
 from moodle_dl.gui.dialogs import confirm as confirm_module  # noqa: E402
@@ -272,7 +272,7 @@ def test_a_permission_that_can_not_be_saved_starts_no_scan(fail_with, answer, wo
     def fail(*_):
         raise OSError('No space left')
 
-    monkeypatch.setattr(ConfigHelper, '_write', fail)
+    monkeypatch.setattr(ConfigFile, 'replace', fail)
     answer('do_it')
 
     page.unencrypted_message.allow_btn.click()

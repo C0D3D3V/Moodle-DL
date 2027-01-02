@@ -201,7 +201,7 @@ def test_the_page_opens_no_window_of_its_own(
     if is_blocked:
         https_moodle.web_login.public_config_answer = Response('Forbidden', 403)
     if is_again:
-        write_config(workdir, https_moodle, use_http=False)
+        write_config(workdir, https_moodle, use_http=False, skip_cert_verify=True)
         login_page.log_in_again(ExpiredLoginError())
         wait_for_the_login(login_page, qtbot)
 
@@ -421,7 +421,7 @@ def fill_the_disk(_site, monkeypatch) -> None:
     def fail(*_):
         raise PermissionError(13, 'Permission denied', 'config.json')
 
-    monkeypatch.setattr('moodle_dl.config.ConfigHelper._write', fail)
+    monkeypatch.setattr('moodle_dl.config_file.ConfigFile.replace', fail)
 
 
 FAILED_LOGINS = {

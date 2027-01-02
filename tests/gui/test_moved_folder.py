@@ -12,14 +12,15 @@ pytest.importorskip('PySide6')
 
 from moodle_dl.config import ConfigHelper  # noqa: E402
 from moodle_dl.core.login import check_password, save_checked_login  # noqa: E402
-from moodle_dl.core.moved_folder import MoveKind, find_move  # noqa: E402
+from moodle_dl.core.moved_folder import MoveKind, find_move, follow  # noqa: E402
 from moodle_dl.core.run_lock import run_lock  # noqa: E402
 from moodle_dl.core.session import Session  # noqa: E402
-from moodle_dl.gui import main_window  # noqa: E402
+from moodle_dl.gui import main_window, workers  # noqa: E402
 from moodle_dl.gui.dialogs import confirm  # noqa: E402
 from moodle_dl.gui.main_window import MainWindow  # noqa: E402
 from moodle_dl.gui.pages.download_page import Phase  # noqa: E402
 from moodle_dl.gui.pages.folder_page import FolderPage, Purpose  # noqa: E402
+from tests.config_on_disk import edit, saved_in  # noqa: E402
 from tests.conftest import load_configured, make_opts, sync  # noqa: E402
 from tests.gui.helpers import WAIT_MS, add_course, let_qt_finish, shot  # noqa: E402
 from tests.gui.layout_checks import cut_off_texts, pages_that_scroll_sideways  # noqa: E402
@@ -416,3 +417,48 @@ def test_card_of_a_moved_folder_names_the_old_place(archive, tmp_path, qtbot):
 
     assert f'Files of Moodle-DL from {archive} are here. It goes on with them.' in page.card.text()
     assert page.continue_btn.text() == 'Continue'
+
+
+@pytest.fixture
+def copy_with_old_settings(archive, tmp_path) -> Path:
+    edit(archive / 'config.json', download_path=str(archive), misc_files_path=str(archive))
+    return Path(shutil.copytree(archive, tmp_path / 'copy'))
+
+
+@pytest.mark.parametrize('moment', ['during the question', 'after the scan has looked'])
+def test_an_answer_does_not_count_for_folders_that_were_chosen_later(
+    archive, copy_with_old_settings, tmp_path, open_window, qtbot, answers, monkeypatch, moment
+):
+    copy, other_folder = copy_with_old_settings, tmp_path / 'other'
+    other_folder.mkdir()
+    paths_before = saved_paths(copy)
+
+    def choose_another_folder() -> None:
+        edit(copy / 'config.json', download_path=str(other_folder))
+
+    def answer_after_a_change() -> str:
+        choose_another_folder()
+        return 'use_files_here'
+
+    def follow_after_a_change(session, move) -> bool:
+        choose_another_folder()
+        return follow(session, move)
+
+    pending, questions = answers
+    if moment == 'during the question':
+        pending += [answer_after_a_change, 'keep']
+    else:
+        monkeypatch.setattr(workers, 'follow', follow_after_a_change)
+        pending += ['use_files_here', 'keep']
+    page = open_window(copy).download_page
+    qtbot.waitUntil(lambda: len(questions) == 2 and not page._workers.is_running, timeout=WAIT_MS)
+    assert saved_paths(copy) == paths_before
+    assert saved_in(copy / 'config.json')['download_path'] == str(other_folder)
+
+    # The last answer was no, so the yes before it is forgotten, also if its folders come back.
+    edit(copy / 'config.json', download_path=str(archive))
+    pending.append('keep')
+    page.scan_btn.click()
+    qtbot.waitUntil(lambda: len(questions) == 3 and not page._workers.is_running, timeout=WAIT_MS)
+
+    assert saved_paths(copy) == paths_before
